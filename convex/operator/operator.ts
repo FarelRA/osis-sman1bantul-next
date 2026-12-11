@@ -370,7 +370,7 @@ export const verifyPaymentManually = mutation({
       },
     });
     await logOperatorEvent(ctx, reg, access, "payment_verified");
-    await verifyRegistration(ctx, reg, form, "operator");
+    await verifyRegistration(ctx, reg, form);
     const fresh = await ctx.db.get("registrations", registrationId);
     return await toParticipant(ctx, fresh as Doc<"registrations">, true);
   },

@@ -1,0 +1,676 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
+import { QRCodeSVG } from "qrcode.react";
+import { api } from "@/convex/_generated/api";
+import { FormRenderer, type FormValues } from "@/features/forms/FormRenderer";
+import {
+  pickLocalized,
+  type LocalizedString,
+  type StepDef,
+} from "@/convex/lib/validators";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { CheckCircle2, Copy, Check, Upload, Clock } from "lucide-react";
+import { formatIDR } from "@/lib/format";
+
+export type PublicForm = {
+  slug: string;
+  title: LocalizedString;
+  description?: LocalizedString;
+  steps: StepDef[];
+  quota: number;
+  isOpen: boolean;
+  closedReason: "not_found" | "paused" | "window" | "full" | null;
+  documentVerification: { title: LocalizedString; timeoutSec: number } | null;
+  payment: {
+    feeIDR: number;
+    onlineEnabled: boolean;
+    offlineEnabled: boolean;
+    accounts: Array<{ bankName: string; accountNumber: string; accountHolder: string }>;
+    offline: { location: string; hours: string; deadline: number } | null;
+    timeoutSec: number;
+    whatsappGroupLink: string | null;
+    completionMessage: LocalizedString;
+  } | null;
+  hasAssignment: boolean;
+};
+
+type Claim = { code: string; claimToken: string };
+
+function storageKey(slug: string) {
+  return `osis:claim:${slug}`;
+}
+
+function readClaim(slug: string): Claim | null {
+  try {
+    const raw = localStorage.getItem(storageKey(slug));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Claim;
+    if (parsed.code && parsed.claimToken) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function Wizard({
+  form,
+  locale,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+}) {
+  const t = useTranslations("Register");
+  const [claim, setClaim] = useState<Claim | null>(() =>
+    typeof window === "undefined" ? null : readClaim(form.slug),
+  );
+  const startedRef = useRef(false);
+  const startRegistration = useMutation(api.registrations.public.startRegistration);
+
+  useEffect(() => {
+    if (claim !== null || startedRef.current || !form.isOpen) return;
+    startedRef.current = true;
+    startRegistration({ formSlug: form.slug })
+      .then((res) => {
+        const next = { code: res.code, claimToken: res.claimToken };
+        localStorage.setItem(storageKey(form.slug), JSON.stringify(next));
+        setClaim(next);
+      })
+      .catch(() => {
+        startedRef.current = false;
+      });
+  }, [claim, form.isOpen, form.slug, startRegistration]);
+
+  if (!form.isOpen) {
+    const reason =
+      form.closedReason === "paused"
+        ? t("closedPaused")
+        : form.closedReason === "full"
+          ? t("closedFull")
+          : t("closedWindow");
+    return (
+      <Card className="mx-auto max-w-lg">
+        <CardHeader><CardTitle>{t("formClosed")}</CardTitle></CardHeader>
+        <CardContent><p className="text-muted-foreground">{reason}</p></CardContent>
+      </Card>
+    );
+  }
+
+  if (!claim) {
+    return <p className="text-center text-muted-foreground">{t("uploading")}</p>;
+  }
+
+  return (
+    <WizardInner
+      form={form}
+      locale={locale}
+      claim={claim}
+      onReset={() => {
+        localStorage.removeItem(storageKey(form.slug));
+        setClaim(null);
+        startedRef.current = false;
+      }}
+    />
+  );
+}
+
+function WizardInner({
+  form,
+  locale,
+  claim,
+  onReset,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+  claim: Claim;
+  onReset: () => void;
+}) {
+  const t = useTranslations("Register");
+  const mine = useQuery(api.registrations.public.getMine, {
+    code: claim.code,
+    claimToken: claim.claimToken,
+  });
+
+  if (mine === undefined) {
+    return <p className="text-center text-muted-foreground">{t("restoring")}</p>;
+  }
+  if (mine === null) {
+    return (
+      <Card className="mx-auto max-w-lg">
+        <CardHeader><CardTitle>{t("invalidLink")}</CardTitle></CardHeader>
+        <CardContent>
+          <Button onClick={onReset}>{t("restart")}</Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const stageLabel =
+    mine.stage.kind === "form"
+      ? pickLocalized(form.steps[mine.stage.formStepIndex ?? 0]?.title ?? { id: "" }, locale)
+      : mine.stage.kind === "document"
+        ? t("documentStage")
+        : mine.stage.kind === "payment"
+          ? t("paymentStage")
+          : t("order");
+  const progress = Math.round(
+    ((mine.currentStepIndex + 1) / mine.totalStages) * 100,
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-6">
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h1 className="text-xl font-bold">
+            {pickLocalized(form.title, locale)}
+          </h1>
+          <Badge variant="secondary">{mine.code}</Badge>
+        </div>
+        <Progress value={progress} aria-label={t("steps")} />
+        <div className="mt-2 flex items-center justify-between text-sm text-muted-foreground">
+          <span>
+            {t("steps")} {Math.min(mine.currentStepIndex + 1, mine.totalStages)}/
+            {mine.totalStages} — {stageLabel}
+          </span>
+          {mine.expiresAt ? (
+            <span className="inline-flex items-center gap-1">
+              <Clock className="size-3.5" />
+              {t("expiresIn")}{" "}
+              {Math.floor((mine.remainingSec ?? 0) / 60)}m
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <StageBody form={form} locale={locale} code={claim.code} claimToken={claim.claimToken} mine={mine} />
+    </div>
+  );
+}
+
+type Mine = {
+  code: string;
+  slug: string;
+  status:
+    | "in_progress"
+    | "awaiting_document"
+    | "awaiting_payment_online"
+    | "awaiting_payment_offline"
+    | "verified"
+    | "rejected"
+    | "expired"
+    | "failed";
+  currentStepIndex: number;
+  totalStages: number;
+  stage: {
+    kind: "form" | "document" | "payment" | "complete";
+    formStepIndex: number | null;
+  };
+  data: Record<string, string | number | boolean | string[]>;
+  identity: { name: string; phone?: string; studentNumber?: string };
+  paymentMethod: "online" | "offline" | null;
+  hasDocument: boolean;
+  hasPaymentProof: boolean;
+  documentUrl: string | null;
+  paymentProofUrl: string | null;
+  fileUrls: Record<string, string>;
+  assignedClass: string | null;
+  assignedGate: string | null;
+  reviewerNote: string | null;
+  aiAttempts: { document: number; payment: number };
+  expiresAt: number | null;
+  remainingSec: number | null;
+  createdAt: number;
+  completedAt: number | null;
+};
+
+function StageBody({
+  form,
+  locale,
+  code,
+  claimToken,
+  mine,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+  code: string;
+  claimToken: string;
+  mine: Mine;
+}) {
+  const t = useTranslations("Register");
+
+  if (mine.status === "rejected" || mine.status === "expired" || mine.status === "failed") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            {mine.status === "rejected"
+              ? t("rejected")
+              : mine.status === "expired"
+                ? t("expired")
+                : t("failed")}
+          </CardTitle>
+        </CardHeader>
+        {mine.reviewerNote ? (
+          <CardContent><p className="text-muted-foreground">{mine.reviewerNote}</p></CardContent>
+        ) : null}
+      </Card>
+    );
+  }
+
+  if (mine.stage.kind === "complete" || mine.status === "verified") {
+    return <Completion form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+  }
+
+  if (mine.stage.kind === "form") {
+    return <FormStage form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+  }
+
+  if (mine.stage.kind === "document") {
+    return <DocumentStage form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+  }
+
+  return <PaymentStage form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+}
+
+function useClaimUpload(code: string, claimToken: string) {
+  const generateUploadUrl = useMutation(api.registrations.public.generateUploadUrl);
+  return async function uploadFile(file: File): Promise<string> {
+    let toUpload: File | Blob = file;
+    if (file.type.startsWith("image/")) {
+      const imageCompression = (await import("browser-image-compression")).default;
+      toUpload = await imageCompression(file, {
+        maxSizeMB: 1,
+        maxWidthOrHeight: 1600,
+        useWebWorker: true,
+      });
+    }
+    const url = await generateUploadUrl({ code, claimToken });
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": toUpload.type || file.type },
+      body: toUpload,
+    });
+    if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+    const { storageId } = (await res.json()) as { storageId: string };
+    return storageId;
+  };
+}
+
+function FormStage({
+  form,
+  locale,
+  code,
+  claimToken,
+  mine,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+  code: string;
+  claimToken: string;
+  mine: Mine;
+}) {
+  const t = useTranslations("Register");
+  const saveStep = useMutation(api.registrations.public.saveStep);
+  const uploadFile = useClaimUpload(code, claimToken);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [fileIds, setFileIds] = useState<Record<string, string>>({});
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepIndex = mine.stage.formStepIndex ?? 0;
+  const step = form.steps[stepIndex];
+  if (!step) return null;
+
+  async function handleSubmit(values: FormValues) {
+    setServerErrors({});
+    try {
+      const clean: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(values)) {
+        if (v !== "__uploaded__" && v !== undefined) clean[k] = v;
+      }
+      await saveStep({
+        code,
+        claimToken,
+        stepIndex,
+        values: clean as never,
+        fileStorageIds: fileIds as never,
+      });
+    } catch (e) {
+      if (e instanceof ConvexError && e.data && typeof e.data === "object" && "fieldErrors" in e.data) {
+        setServerErrors(e.data.fieldErrors as Record<string, string>);
+      } else {
+        setServerErrors({ _form: e instanceof Error ? e.message : t("uploading") });
+      }
+    }
+  }
+
+  function handleChange(values: FormValues) {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      const clean: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(values)) {
+        if (v !== "__uploaded__" && v !== undefined) clean[k] = v;
+      }
+      void saveStep({
+        code,
+        claimToken,
+        stepIndex,
+        values: clean as never,
+        fileStorageIds: fileIds as never,
+        autosave: true,
+      }).catch(() => {});
+    }, 1500);
+  }
+
+  async function onFileSelected(fieldKey: string, file: File) {
+    const storageId = await uploadFile(file);
+    setFileIds((prev) => ({ ...prev, [fieldKey]: storageId }));
+  }
+
+  return (
+    <Card>
+      <CardContent className="pt-6">
+        <FormRenderer
+          step={step}
+          locale={locale}
+          defaultValues={mine.data as FormValues}
+          onSubmit={handleSubmit}
+          onValuesChange={handleChange}
+          onFileSelected={onFileSelected}
+          filePreviews={mine.fileUrls}
+          submitLabel={t("continue")}
+          serverErrors={serverErrors}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function DocumentStage({
+  form,
+  locale,
+  code,
+  claimToken,
+  mine,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+  code: string;
+  claimToken: string;
+  mine: Mine;
+}) {
+  const t = useTranslations("Register");
+  const attach = useMutation(api.registrations.public.attachDocument);
+  const uploadFile = useClaimUpload(code, claimToken);
+  const [busy, setBusy] = useState(false);
+  const title = form.documentVerification
+    ? pickLocalized(form.documentVerification.title, locale)
+    : t("documentStage");
+
+  return (
+    <Card>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        {mine.hasDocument ? (
+          <div className="space-y-3">
+            {mine.documentUrl ? (
+              <a href={mine.documentUrl} target="_blank" rel="noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={mine.documentUrl} alt="" className="max-h-64 rounded-lg object-contain" />
+              </a>
+            ) : null}
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Upload className="size-4" /> {t("processingAi")}
+            </p>
+          </div>
+        ) : null}
+        <UploadControl
+          label={t("uploadId")}
+          busy={busy}
+          onFile={async (file) => {
+            setBusy(true);
+            try {
+              const storageId = await uploadFile(file);
+              await attach({ code, claimToken, storageId: storageId as never });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function PaymentStage({
+  form,
+  locale,
+  code,
+  claimToken,
+  mine,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+  code: string;
+  claimToken: string;
+  mine: Mine;
+}) {
+  const t = useTranslations("Register");
+  const saveMethod = useMutation(api.registrations.public.savePaymentMethod);
+  const attachProof = useMutation(api.registrations.public.attachPaymentProof);
+  const uploadFile = useClaimUpload(code, claimToken);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const payment = form.payment;
+  if (!payment) return null;
+
+  const offlineExpired =
+    payment.offline !== null &&
+    mine.expiresAt !== null &&
+    mine.remainingSec === 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("paymentStage")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <p className="text-lg font-semibold">{formatIDR(payment.feeIDR, locale)}</p>
+
+        {mine.paymentMethod === null ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Button
+              type="button"
+              disabled={!payment.onlineEnabled}
+              onClick={async () => {
+                await saveMethod({ code, claimToken, method: "online" });
+              }}
+            >
+              {t("online")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!payment.offlineEnabled || offlineExpired}
+              onClick={async () => {
+                await saveMethod({ code, claimToken, method: "offline" });
+              }}
+            >
+              {t("offline")}
+            </Button>
+          </div>
+        ) : mine.paymentMethod === "online" ? (
+          <div className="space-y-4">
+            <ul className="space-y-2">
+              {payment.accounts.map((a) => (
+                <li key={a.accountNumber} className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
+                  <span>
+                    <strong>{a.bankName}</strong> · {a.accountNumber} · {a.accountHolder}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(a.accountNumber).catch(() => {});
+                      setCopied(a.accountNumber);
+                    }}
+                  >
+                    {copied === a.accountNumber ? <Check className="size-4" /> : <Copy className="size-4" />}
+                    {copied === a.accountNumber ? t("copied") : t("copyAccount")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {mine.hasPaymentProof ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Upload className="size-4" /> {t("processingAi")}
+              </p>
+            ) : null}
+            <UploadControl
+              label={t("uploadProof")}
+              busy={busy}
+              onFile={async (file) => {
+                setBusy(true);
+                try {
+                  const storageId = await uploadFile(file);
+                  await attachProof({ code, claimToken, storageId: storageId as never });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          </div>
+        ) : payment.offline ? (
+          <div className="space-y-2 text-sm">
+            <p><strong>{t("payAt")}:</strong> {payment.offline.location}</p>
+            <p><strong>{t("hours")}:</strong> {payment.offline.hours}</p>
+            <p><strong>{t("deadline")}:</strong> {new Date(payment.offline.deadline).toLocaleString(locale === "en" ? "en-US" : "id-ID")}</p>
+            <p className="text-muted-foreground">{t("awaitingOffline")}</p>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function UploadControl({
+  label,
+  busy,
+  onFile,
+}: {
+  label: string;
+  busy: boolean;
+  onFile: (file: File) => Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="wizard-upload">{label}</Label>
+      <Input
+        ref={inputRef}
+        id="wizard-upload"
+        type="file"
+        accept="image/*"
+        disabled={busy}
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (file) await onFile(file);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+function Completion({
+  form,
+  locale,
+  code,
+  claimToken,
+  mine,
+}: {
+  form: PublicForm;
+  locale: "id" | "en";
+  code: string;
+  claimToken: string;
+  mine: Mine;
+}) {
+  const t = useTranslations("Register");
+  const mintRestore = useMutation(api.registrations.public.mintRestoreToken);
+  const [restoreUrl, setRestoreUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function makeRestoreLink() {
+    const { token } = await mintRestore({ code, claimToken });
+    const prefix = locale === "en" ? "/en" : "";
+    setRestoreUrl(`${window.location.origin}${prefix}/restore/${token}`);
+  }
+
+  const completionMessage: LocalizedString | undefined =
+    form.payment?.completionMessage;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <CheckCircle2 className="size-6 text-green-600" />
+          {t("verified")}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="flex flex-col items-center gap-4 sm:flex-row">
+          <div className="rounded-xl bg-white p-3">
+            <QRCodeSVG value={code} size={144} />
+          </div>
+          <div className="space-y-1 text-center sm:text-left">
+            <p className="text-xs text-muted-foreground">{t("yourCode")}</p>
+            <p className="text-2xl font-bold tracking-wide">{code}</p>
+            {mine.assignedClass ? (
+              <p className="text-sm">{t("classLabel")}: <strong>{mine.assignedClass}</strong></p>
+            ) : null}
+            {mine.assignedGate ? (
+              <p className="text-sm">{t("gateLabel")}: <strong>{mine.assignedGate}</strong></p>
+            ) : null}
+          </div>
+        </div>
+        {completionMessage ? (
+          <p className="text-muted-foreground">{pickLocalized(completionMessage, locale)}</p>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {form.payment?.whatsappGroupLink ? (
+            <Button asChild>
+              <a href={form.payment.whatsappGroupLink} target="_blank" rel="noreferrer">
+                {t("whatsappGroup")}
+              </a>
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={makeRestoreLink}>
+            {t("copyRestoreLink")}
+          </Button>
+          {restoreUrl ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(restoreUrl).catch(() => {});
+                setCopied(true);
+              }}
+            >
+              {copied ? <Check className="mr-1 size-4" /> : <Copy className="mr-1 size-4" />}
+              {restoreUrl}
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-xs text-muted-foreground">{t("saveLink")}</p>
+      </CardContent>
+    </Card>
+  );
+}
+

@@ -124,7 +124,7 @@ export const applyAiResult = internalMutation({
       if (stage?.kind === "document") {
         await advanceAfterDocument(ctx, reg, form);
       } else if (stage?.kind === "payment") {
-        await verifyRegistration(ctx, reg, form, "ai");
+        await verifyRegistration(ctx, reg, form);
       }
       return null;
     }
@@ -165,7 +165,7 @@ async function advanceAfterDocument(
   const nextStage = stageAt(form, nextIndex);
   if (!nextStage) return;
   if (nextStage.kind === "complete") {
-    await verifyRegistration(ctx, reg, form, "ai");
+    await verifyRegistration(ctx, reg, form);
     return;
   }
   await ctx.db.patch(reg._id, {
@@ -179,7 +179,6 @@ export async function verifyRegistration(
   ctx: MutationCtx,
   reg: import("../_generated/dataModel").Doc<"registrations">,
   form: import("../_generated/dataModel").Doc<"forms">,
-  _actor: "ai" | "admin" | "operator",
 ) {
   const completeIndex = totalStages(form) - 1;
   await ctx.db.patch(reg._id, {

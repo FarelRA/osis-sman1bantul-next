@@ -323,7 +323,7 @@ export const saveStep = mutation({
           toStatus: "verified",
           detail: "simple form submitted",
         });
-        await verifyRegistration(ctx, updated, form, "admin");
+        await verifyRegistration(ctx, updated, form);
       }
       const done = await ctx.db.get("registrations", reg._id);
       return {
@@ -357,7 +357,7 @@ async function advanceFromDocument(ctx: MutationCtx, reg: Doc<"registrations">, 
   const nextStage = stageAt(form, nextIndex);
   if (!nextStage) return;
   if (nextStage.kind === "complete") {
-    await verifyRegistration(ctx, reg, form, "admin");
+    await verifyRegistration(ctx, reg, form);
     return;
   }
   const nextStatus = statusForStage(nextStage);

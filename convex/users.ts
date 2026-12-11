@@ -3,7 +3,12 @@ import { components } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { env } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { requireSignedIn, requireSiteAdmin, type Ctx } from "./lib/authz";
+import {
+  requireFormAdminOrSite,
+  requireSignedIn,
+  requireSiteAdmin,
+  type Ctx,
+} from "./lib/authz";
 import { normalizeEmail } from "./lib/locale";
 import { localeValidator, roleValidator } from "./lib/validators";
 import type { Id } from "./_generated/dataModel";
@@ -244,6 +249,34 @@ export const listInvites = query({
       expiresAt: r.expiresAt,
       acceptedAt: r.acceptedAt,
     }));
+  },
+});
+
+/** Users a form admin may assign as operators (emails resolved for picker). */
+export const listAssignableUsers = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      _id: v.id("users"),
+      name: v.optional(v.string()),
+      email: v.union(v.string(), v.null()),
+      role: roleValidator,
+    }),
+  ),
+  handler: async (ctx) => {
+    await requireFormAdminOrSite(ctx);
+    const rows = await ctx.db.query("users").take(300);
+    const out = [];
+    for (const u of rows) {
+      if (u.role === "pending") continue;
+      out.push({
+        _id: u._id,
+        name: u.name,
+        email: await primaryEmail(ctx, u._id),
+        role: u.role,
+      });
+    }
+    return out;
   },
 });
 

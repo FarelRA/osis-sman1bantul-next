@@ -289,7 +289,7 @@ export const approveRegistration = mutation({
       fromStatus: reg.status,
       toStatus: "verified",
     });
-    await verifyRegistration(ctx, reg, form, "admin");
+    await verifyRegistration(ctx, reg, form);
     const fresh = await ctx.db.get("registrations", registrationId);
     return fresh?.status ?? "verified";
   },

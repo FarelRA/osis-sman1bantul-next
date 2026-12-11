@@ -7,6 +7,73 @@ import { v } from "convex/values";
  * Never run against a deployment whose content admins have entered for real
  * (guard: any existing post aborts the seed).
  */
+/** Idempotent simple-form seed for wizard testing (dev/preview only). */
+export const seedSimpleForm = internalMutation({
+  args: {},
+  returns: v.object({ seeded: v.boolean(), slug: v.string() }),
+  handler: async (ctx) => {
+    const slug = "pendaftaran-sintesa-2026";
+    const existing = await ctx.db
+      .query("forms")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (existing) return { seeded: false, slug };
+    const admin = await ctx.db.query("users").take(1);
+    const createdBy =
+      admin[0]?._id ??
+      (await ctx.db.insert("users", {
+        role: "site_admin",
+        preferredLocale: "id",
+        name: "Seed Admin (dev placeholder)",
+      }));
+    const now = Date.now();
+    await ctx.db.insert("forms", {
+      slug,
+      title: { id: "Pendaftaran SINTESA 2026", en: "SINTESA 2026 Registration" },
+      description: { id: "Formulir pendaftaran peserta SINTESA 2026 (contoh)." },
+      status: "active",
+      quota: 0,
+      steps: [
+        {
+          id: "seed-step-1",
+          title: { id: "Identitas", en: "Identity" },
+          fields: [
+            { id: "sf1", key: "full_name", label: { id: "Nama lengkap", en: "Full name" }, type: "text", required: true },
+            { id: "sf2", key: "whatsapp", label: { id: "Nomor WhatsApp", en: "WhatsApp number" }, type: "phone", required: true, placeholder: { id: "08xxxxxxxxxx" } },
+            { id: "sf3", key: "school_origin", label: { id: "Asal sekolah", en: "School" }, type: "text", required: true },
+            { id: "sf4", key: "nomor_induk", label: { id: "Nomor induk siswa", en: "Student number" }, type: "text", required: false },
+          ],
+        },
+        {
+          id: "seed-step-2",
+          title: { id: "Pilihan", en: "Choices" },
+          fields: [
+            {
+              id: "sf5", key: "shirt_size", label: { id: "Ukuran kaos", en: "Shirt size" }, type: "select", required: true,
+              options: [
+                { value: "S", label: { id: "S" } },
+                { value: "M", label: { id: "M" } },
+                { value: "L", label: { id: "L" } },
+                { value: "XL", label: { id: "XL" } },
+              ],
+            },
+            { id: "sf6", key: "motivation", label: { id: "Motivasi (opsional)", en: "Motivation (optional)" }, type: "textarea", required: false },
+          ],
+        },
+      ],
+      settings: {
+        uniqueFieldKeys: ["whatsapp"],
+        identityFieldKeys: { name: "full_name", phone: "whatsapp", studentNumber: "nomor_induk" },
+        stepTimeoutSec: 900,
+      },
+      createdBy,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { seeded: true, slug };
+  },
+});
+
 export const seedDev = internalMutation({
   args: {},
   returns: v.object({ seeded: v.boolean(), reason: v.string() }),
