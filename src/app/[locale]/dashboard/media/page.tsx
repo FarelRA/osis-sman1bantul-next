@@ -1,5 +1,5 @@
 import { setRequestLocale } from "next-intl/server";
-import { BlogAdmin } from "@/features/admin/BlogAdmin";
+import { MediaAdmin } from "@/features/dashboard/MediaAdmin";
 import { toLocale } from "@/i18n/routing";
 
 export default async function Page({
@@ -9,5 +9,5 @@ export default async function Page({
 }) {
   const { locale: rawLocale } = await params;
   setRequestLocale(toLocale(rawLocale));
-  return <BlogAdmin />;
+  return <MediaAdmin />;
 }

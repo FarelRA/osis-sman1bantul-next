@@ -65,8 +65,8 @@ function CompleteWithCode({ emailCode }: { emailCode: string }) {
     if (state.status !== "complete" || claimedRef.current) return;
     claimedRef.current = true;
     claimRole()
-      .then(() => router.replace("/admin"))
-      .catch(() => router.replace("/admin"));
+      .then(() => router.replace("/dashboard"))
+      .catch(() => router.replace("/dashboard"));
   }, [state.status, claimRole, router]);
 
   if (state.status === "loading" || state.status === "complete") {

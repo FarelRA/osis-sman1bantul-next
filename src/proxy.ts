@@ -4,7 +4,7 @@ import { convexAuthNextjsProxy, nextjsProxyRedirect } from "@/lib/convexAuth";
 
 const intlMiddleware = createMiddleware(routing);
 
-const PROTECTED_PREFIXES = ["/admin", "/operator"];
+const PROTECTED_PREFIXES = ["/dashboard", "/operator"];
 
 /**
  * Single Next 16 proxy file: next-intl locale negotiation composed with the
@@ -36,7 +36,7 @@ export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
     return nextjsProxyRedirect(request, `${prefix}/login`);
   }
   if (rest === "/login" && authed) {
-    return nextjsProxyRedirect(request, `${prefix}/admin`);
+    return nextjsProxyRedirect(request, `${prefix}/dashboard`);
   }
 
   return intlResponse;

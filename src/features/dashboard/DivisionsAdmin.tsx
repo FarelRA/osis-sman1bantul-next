@@ -20,8 +20,8 @@ import {
   LocaleTabsList,
   TextField,
   TextareaField,
-} from "@/features/admin/fields";
-import { ImageUploadField } from "@/features/admin/useMediaUpload";
+} from "@/features/dashboard/fields";
+import { ImageUploadField } from "@/features/dashboard/useMediaUpload";
 import { Plus, Trash2 } from "lucide-react";
 
 type RoleKey = "chair" | "vice_chair" | "secretary" | "treasurer" | "coordinator" | "member";

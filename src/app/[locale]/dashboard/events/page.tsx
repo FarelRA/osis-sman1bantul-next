@@ -1,5 +1,5 @@
 import { setRequestLocale } from "next-intl/server";
-import { UsersAdmin } from "@/features/admin/UsersAdmin";
+import { EventsAdmin } from "@/features/dashboard/EventsAdmin";
 import { toLocale } from "@/i18n/routing";
 
 export default async function Page({
@@ -9,5 +9,5 @@ export default async function Page({
 }) {
   const { locale: rawLocale } = await params;
   setRequestLocale(toLocale(rawLocale));
-  return <UsersAdmin />;
+  return <EventsAdmin />;
 }

@@ -1,5 +1,5 @@
 import { setRequestLocale } from "next-intl/server";
-import { TwibbonsAdmin } from "@/features/admin/TwibbonsAdmin";
+import { BlogAdmin } from "@/features/dashboard/BlogAdmin";
 import { toLocale } from "@/i18n/routing";
 
 export default async function Page({
@@ -9,5 +9,5 @@ export default async function Page({
 }) {
   const { locale: rawLocale } = await params;
   setRequestLocale(toLocale(rawLocale));
-  return <TwibbonsAdmin />;
+  return <BlogAdmin />;
 }

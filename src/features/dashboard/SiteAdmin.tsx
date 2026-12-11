@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { FormSection, LocaleTabsList, TextField, TextareaField } from "@/features/admin/fields";
+import { FormSection, LocaleTabsList, TextField, TextareaField } from "@/features/dashboard/fields";
 
 type Form = {
   name: string; tagline: string; vision: string; mission: string; aboutMarkdown: string;

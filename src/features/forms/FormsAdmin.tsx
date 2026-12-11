@@ -31,7 +31,7 @@ import {
   SwitchField,
   TextField,
   TextareaField,
-} from "@/features/admin/fields";
+} from "@/features/dashboard/fields";
 import { FormRenderer } from "@/features/forms/FormRenderer";
 import { Link } from "@/i18n/navigation";
 import {
@@ -263,7 +263,7 @@ export function FormsAdmin() {
                 </SelectContent>
               </Select>
               <Button asChild size="sm" variant="outline">
-                <Link href={{ pathname: "/admin/forms/[formId]/registrations", params: { formId: f._id } }}>
+                <Link href={{ pathname: "/dashboard/forms/[formId]/registrations", params: { formId: f._id } }}>
                   <ClipboardList className="mr-1 size-4" /> {t("registrations")}
                 </Link>
               </Button>

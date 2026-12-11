@@ -42,25 +42,25 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 type Item = {
-  href: "/admin" | "/admin/events" | "/admin/blog" | "/admin/organizations" | "/admin/divisions" | "/admin/twibbons" | "/admin/about" | "/admin/media" | "/admin/users" | "/admin/forms" | "/admin/analytics" | "/admin/security";
+  href: "/dashboard" | "/dashboard/events" | "/dashboard/blog" | "/dashboard/organizations" | "/dashboard/divisions" | "/dashboard/twibbons" | "/dashboard/about" | "/dashboard/media" | "/dashboard/users" | "/dashboard/forms" | "/dashboard/analytics" | "/dashboard/security";
   labelKey: "dashboard" | "events" | "blog" | "organizations" | "divisions" | "twibbons" | "about" | "media" | "users" | "forms" | "analytics" | "security";
   Icon: LucideIcon;
   siteAdminOnly?: boolean;
 };
 
 const ITEMS: Item[] = [
-  { href: "/admin", labelKey: "dashboard", Icon: LayoutDashboard },
-  { href: "/admin/events", labelKey: "events", Icon: CalendarDays, siteAdminOnly: true },
-  { href: "/admin/blog", labelKey: "blog", Icon: Newspaper, siteAdminOnly: true },
-  { href: "/admin/organizations", labelKey: "organizations", Icon: Shapes, siteAdminOnly: true },
-  { href: "/admin/divisions", labelKey: "divisions", Icon: Trophy, siteAdminOnly: true },
-  { href: "/admin/twibbons", labelKey: "twibbons", Icon: FileImage, siteAdminOnly: true },
-  { href: "/admin/about", labelKey: "about", Icon: Settings, siteAdminOnly: true },
-  { href: "/admin/media", labelKey: "media", Icon: Images, siteAdminOnly: true },
-  { href: "/admin/users", labelKey: "users", Icon: Users, siteAdminOnly: true },
-  { href: "/admin/forms", labelKey: "forms", Icon: ClipboardList },
-  { href: "/admin/analytics", labelKey: "analytics", Icon: BarChart3, siteAdminOnly: true },
-  { href: "/admin/security", labelKey: "security", Icon: KeyRound },
+  { href: "/dashboard", labelKey: "dashboard", Icon: LayoutDashboard },
+  { href: "/dashboard/events", labelKey: "events", Icon: CalendarDays, siteAdminOnly: true },
+  { href: "/dashboard/blog", labelKey: "blog", Icon: Newspaper, siteAdminOnly: true },
+  { href: "/dashboard/organizations", labelKey: "organizations", Icon: Shapes, siteAdminOnly: true },
+  { href: "/dashboard/divisions", labelKey: "divisions", Icon: Trophy, siteAdminOnly: true },
+  { href: "/dashboard/twibbons", labelKey: "twibbons", Icon: FileImage, siteAdminOnly: true },
+  { href: "/dashboard/about", labelKey: "about", Icon: Settings, siteAdminOnly: true },
+  { href: "/dashboard/media", labelKey: "media", Icon: Images, siteAdminOnly: true },
+  { href: "/dashboard/users", labelKey: "users", Icon: Users, siteAdminOnly: true },
+  { href: "/dashboard/forms", labelKey: "forms", Icon: ClipboardList },
+  { href: "/dashboard/analytics", labelKey: "analytics", Icon: BarChart3, siteAdminOnly: true },
+  { href: "/dashboard/security", labelKey: "security", Icon: KeyRound },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {

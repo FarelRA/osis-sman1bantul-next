@@ -65,7 +65,7 @@ function ResetForm({ emailCode }: { emailCode: string }) {
   const [error, setError] = useState<string | null>(null);
 
   if (state.status === "complete") {
-    router.replace("/admin");
+    router.replace("/dashboard");
     return null;
   }
   if (state.status === "loading") {
@@ -107,7 +107,7 @@ function ResetForm({ emailCode }: { emailCode: string }) {
             }
             const result = await state.completePasswordRecovery({ newPassword: password });
             if (result.status === "complete") {
-              router.replace("/admin");
+              router.replace("/dashboard");
               return;
             }
             if (result.status === "error") {

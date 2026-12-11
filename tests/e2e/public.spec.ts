@@ -34,7 +34,7 @@ test.describe("public site", () => {
   });
 
   test("admin is guarded (redirects to login)", async ({ page }) => {
-    await page.goto("/en/admin");
+    await page.goto("/en/dashboard");
     await expect(page).toHaveURL(/\/en\/login$/);
   });
 });

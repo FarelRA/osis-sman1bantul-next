@@ -64,7 +64,7 @@ export function LoginForm() {
     setError(null);
     const result = await signIn({ email, password });
     if (result.status === "complete") {
-      router.replace("/admin");
+      router.replace("/dashboard");
       return;
     }
     if (result.status === "error") {

@@ -43,8 +43,8 @@ export const ingestPageView = action({
     }
     const cleanPath = args.path.split("?")[0]?.slice(0, 300) ?? "/";
     if (
-      cleanPath.startsWith("/admin") ||
-      cleanPath.startsWith("/en/admin") ||
+      cleanPath.startsWith("/dashboard") ||
+      cleanPath.startsWith("/en/dashboard") ||
       cleanPath.startsWith("/operator") ||
       cleanPath.startsWith("/en/operator") ||
       cleanPath.startsWith("/login") ||

@@ -15,8 +15,8 @@ import {
   SwitchField,
   TextField,
   TextareaField,
-} from "@/features/admin/fields";
-import { ImageUploadField } from "@/features/admin/useMediaUpload";
+} from "@/features/dashboard/fields";
+import { ImageUploadField } from "@/features/dashboard/useMediaUpload";
 import { Plus } from "lucide-react";
 
 type Tr = { slug: string; title: string; excerpt: string; contentMarkdown: string };

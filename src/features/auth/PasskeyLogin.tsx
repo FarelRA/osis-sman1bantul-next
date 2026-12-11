@@ -25,7 +25,7 @@ export function PasskeyLogin() {
   );
 
   useEffect(() => {
-    if (isAuthenticated) router.replace("/admin");
+    if (isAuthenticated) router.replace("/dashboard");
   }, [isAuthenticated, router]);
 
   return (
@@ -42,7 +42,7 @@ export function PasskeyLogin() {
           setError(null);
           const result = await signIn({ username });
           if (result.status === "complete") {
-            router.replace("/admin");
+            router.replace("/dashboard");
             return;
           }
           if (result.status === "error") {

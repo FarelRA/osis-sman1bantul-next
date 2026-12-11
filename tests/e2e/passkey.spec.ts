@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
  * Passkey sign-up against the dev deployment with a CDP virtual
  * authenticator (no hardware key in CI). Proves the username+passkey
  * method wiring (SSR allowlist, RP/origin env, hook) end-to-end:
- * register -> authenticated session -> /admin pending-role view.
+ * register -> authenticated session -> /dashboard pending-role view.
  */
 // Browser is configured in playwright.config.ts (Helium locally, bundled
 // Chromium in CI). Virtual WebAuthn authenticator via CDP below.
@@ -42,10 +42,10 @@ test.describe("passkey sign-in (virtual authenticator)", () => {
     await page.locator("#passkey-username").fill(username);
     await page.getByRole("button", { name: /passkey/i }).click();
 
-    // Authenticated via the new passkey account -> /admin, pending role card.
+    // Authenticated via the new passkey account -> /dashboard, pending role card.
     await expect(page.getByText(/Waiting for an admin|Menunggu persetujuan/)).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page).toHaveURL(/\/en\/admin$/);
+    await expect(page).toHaveURL(/\/en\/dashboard$/);
   });
 });
