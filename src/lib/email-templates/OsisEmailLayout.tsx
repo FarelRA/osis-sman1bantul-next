@@ -75,7 +75,7 @@ export function OsisEmailLayout({
                   <tr>
                     <td style={{ paddingRight: 14, verticalAlign: "middle" }}>
                       <Img
-                        src={`${EMAIL_SITE_URL}/logo.webp`}
+                        src={`${EMAIL_SITE_URL}/osis-circle.webp`}
                         width={46}
                         height={46}
                         alt="Logo OSIS"

@@ -46,11 +46,11 @@ export function SiteHeader() {
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-2 font-bold">
           <Image
-            src="/logo.webp"
+            src="/osis-square.webp"
             alt="OSIS SMAN 1 Bantul"
             width={36}
             height={36}
-            className="size-9 rounded-lg object-contain"
+            className="size-9 rounded-full object-cover"
             priority
           />
           <span

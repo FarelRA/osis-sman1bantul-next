@@ -36,13 +36,12 @@ export async function generateMetadata({
   return {
     metadataBase: origin,
     icons: {
-      // PNG/WebP first: the school-domain proxy 404s .ico requests, while
-      // these pass through. The .ico remains for agents that only fetch
-      // /favicon.ico unaided (served correctly on the canonical domain).
+      // PNG/WebP only here: the school-domain proxy 404s .ico requests,
+      // while these pass through. The app/favicon.ico file convention
+      // still serves unaided /favicon.ico fetches on the canonical domain.
       icon: [
+        { url: "/osis-circle.webp", type: "image/webp" },
         { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
-        { url: "/logo.webp", type: "image/webp" },
-        { url: "/favicon.ico", sizes: "any" },
       ],
       apple: "/apple-touch-icon.png",
     },
@@ -63,7 +62,7 @@ export async function generateMetadata({
       type: "website",
       images: [
         {
-          url: "/logo.webp",
+          url: "/osis-square.webp",
           width: 680,
           height: 680,
           alt: "Logo OSIS SMAN 1 Bantul",
