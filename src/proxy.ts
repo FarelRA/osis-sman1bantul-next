@@ -10,13 +10,13 @@ const intlMiddleware = createMiddleware(routing);
 /**
  * The school domain is served through a server-side proxy that answers
  * every upstream 3xx with a generic 500 (verified 2026-12-11 across locale
- * and canonicalization redirects; 200/404 pass through fine) — and we
- * cannot change that server. So: no HTTP redirects are emitted at all.
+ * and canonicalization redirects; 200/404 pass through fine). We cannot
+ * change that server, so no HTTP redirects are emitted at all.
  * Any redirect the intl middleware produces (locale detection, /id-prefix
  * strip, localized-path canonicalization) is converted here into an
  * immediate client redirect (HTTP 200 document: meta refresh + JS
- * location.replace) to the same target. Document requests only — RSC /
- * server-action requests keep the real response untouched.
+ * location.replace) to the same target. Only document requests are
+ * converted. RSC and server-action requests keep the real response.
  */
 function toClientRedirect(request: NextRequest, response: NextResponse) {
   if (response.status < 300 || response.status >= 400) return response;

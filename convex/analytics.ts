@@ -187,8 +187,9 @@ export const prunePageViews = internalMutation({
 });
 
 /**
- * Daily cron (plan F2): anonymize terminal registrations older than 90 days —
- * delete stored files + field values, keep an anonymized skeleton row.
+ * Daily cron (plan F2): anonymize terminal registrations older than 90
+ * days by deleting stored files and field values, keeping an anonymized
+ * skeleton row.
  */
 export const purgeTerminalRegistrations = internalMutation({
   args: {},
@@ -222,7 +223,7 @@ export const purgeTerminalRegistrations = internalMutation({
         for (const r of values) await ctx.db.delete(r._id);
         await ctx.db.patch(reg._id, {
           data: {},
-          identity: { name: "—" },
+          identity: { name: "Deleted" },
           documentStorageId: undefined,
           paymentProofStorageId: undefined,
           reviewerNote: undefined,

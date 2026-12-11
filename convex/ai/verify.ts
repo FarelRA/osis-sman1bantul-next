@@ -32,7 +32,7 @@ const paymentSchema = z.object({
 /**
  * Prompt-engineered structured output via the /api/ai-verify proxy
  * (gateway rejects response_format=json_schema AND blocks Convex egress
- * at its Cloudflare edge; the proxy connects direct-to-origin — see
+ * at its Cloudflare edge; the proxy connects direct-to-origin (see
  * DECISIONS "AI gateway egress"). We instruct "ONLY a JSON object",
  * extract the outermost {...}, and zod-parse. Any failure throws, which the
  * caller records as an AI error -> human review queue (never auto-fail).

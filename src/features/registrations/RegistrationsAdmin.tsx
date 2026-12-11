@@ -138,9 +138,9 @@ export function RegistrationsAdmin({
               </TableCell>
               <TableCell><Badge variant="secondary">{r.status}</Badge></TableCell>
               <TableCell className="text-sm">
-                {r.assignedClass ?? "—"} / {r.assignedGate ?? "—"}
+                {[r.assignedClass, r.assignedGate].filter(Boolean).join(" / ")}
               </TableCell>
-              <TableCell className="text-sm">{r.paymentMethod ?? "—"}</TableCell>
+              <TableCell className="text-sm">{r.paymentMethod ?? ""}</TableCell>
               <TableCell>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(r._id)}>
                   <Eye className="size-4" />
@@ -190,7 +190,7 @@ function RegistrationDetail({
   if (detail === null) {
     return (
       <Dialog open onOpenChange={(o) => !o && onClose()}>
-        <DialogContent><DialogHeader><DialogTitle>—</DialogTitle></DialogHeader></DialogContent>
+        <DialogContent><DialogHeader><DialogTitle>…</DialogTitle></DialogHeader></DialogContent>
       </Dialog>
     );
   }
@@ -201,7 +201,8 @@ function RegistrationDetail({
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {reg.code} — {pickLocalized(detail.formTitle, locale)}
+            <span className="block font-mono text-sm">{reg.code}</span>
+            <span className="block">{pickLocalized(detail.formTitle, locale)}</span>
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-5">
@@ -290,7 +291,7 @@ function RegistrationDetail({
                 Save assignment
               </Button>
               <p className="text-xs text-muted-foreground">
-                Current: {reg.assignedClass ?? "—"} / {reg.assignedGate ?? "—"}
+                Current: {[reg.assignedClass, reg.assignedGate].filter(Boolean).join(" / ")}
               </p>
             </CardContent>
           </Card>
@@ -337,7 +338,7 @@ function RegistrationDetail({
                 <p key={e._id} className="text-muted-foreground">
                   <span className="font-mono text-xs">{formatDateTime(e.createdAt, locale)}</span>{" "}
                   <strong className="text-foreground">{e.type}</strong> ({e.actorKind})
-                  {e.detail ? ` — ${e.detail}` : ""}
+                  {e.detail ? ` (${e.detail})` : ""}
                 </p>
               ))}
             </CardContent>

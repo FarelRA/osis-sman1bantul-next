@@ -13,8 +13,8 @@ import {
 } from "./lib/validators";
 
 /**
- * Legacy-content import primitives (internal only — driven by
- * scripts/import-legacy.ts with a deployment admin key). The transform
+ * Legacy-content import primitives. Internal only, driven by
+ * scripts/import-legacy.ts with a deployment admin key. The transform
  * (mapping/cleaning old JSON into the new model) lives in the script;
  * these mutations only insert validated bulk payloads.
  */

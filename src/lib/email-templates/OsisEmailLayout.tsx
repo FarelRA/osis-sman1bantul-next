@@ -24,8 +24,8 @@ const FOOTER: Record<EmailLocale, string> = {
 
 /**
  * Shared branded shell for every auth email. Rendered to static HTML at
- * build time (scripts/generate-email-templates.tsx) — mail clients need
- * inlined styles, which the Tailwind wrapper produces from the classes.
+ * build time (scripts/generate-email-templates.tsx), because mail clients
+ * need inlined styles. The Tailwind wrapper produces them from the classes.
  * Theme variants come from the saved preference captured at registration.
  */
 export function OsisEmailLayout({

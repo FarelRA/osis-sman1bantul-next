@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-/** Brand icons removed from lucide-react — minimal stroke glyphs, same API. */
+/** Brand icons removed from lucide-react. Minimal stroke glyphs with the same API. */
 export function InstagramIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg

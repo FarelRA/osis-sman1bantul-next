@@ -8,7 +8,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
  * Bot Fight JS challenge that rejects datacenter egress (Vercel/Convex)
  * on POST /v1/* regardless of UA (verified 2026-12-11). When
  * AI_ORIGIN_IP is set, connect straight to the origin IP with SNI/Host
- * set to the public hostname — still TLS-verified, still authenticated
+ * set to the public hostname. The connection stays TLS-verified and authenticated
  * by the API key. Falls back to global fetch when unset.
  */
 function originFetch(input: string | URL, init?: RequestInit): Promise<Response> {
@@ -51,7 +51,7 @@ function originFetch(input: string | URL, init?: RequestInit): Promise<Response>
  *
  * Why this exists: the owner's OpenAI-compatible gateway sits behind
  * Cloudflare bot rules that reject Convex-cloud egress IPs (403 at the CF
- * edge even with browser UA — verified 2026-12-11), while Vercel egress
+ * edge even with a browser UA, verified 2026-12-11), while Vercel egress
  * passes (200). Convex actions therefore delegate the gateway call here;
  * the route is gated by AI_PROXY_SECRET shared with the Convex deployment.
  * Errors anywhere degrade to the human review queue (never auto-fail).

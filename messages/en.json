@@ -1,7 +1,7 @@
 {
   "Metadata": {
     "title": "OSIS SMAN 1 Bantul",
-    "description": "Official website of the OSIS (Student Council) of SMAN 1 Bantul — activities, divisions, events, clubs, and online registration."
+    "description": "The official website of the OSIS (Student Council) of SMAN 1 Bantul, covering activities, divisions, events, clubs, and online registration."
   },
   "Common": {
     "appName": "OSIS SMAN 1 Bantul",
@@ -96,7 +96,7 @@
     "goHome": "Go home"
   },
   "Site": {
-    "footerOrg": "OSIS SMAN 1 Bantul — SMAN 1 Bantul, Yogyakarta",
+    "footerOrg": "OSIS SMAN 1 Bantul, SMAN 1 Bantul, Yogyakarta",
     "menu": "Menu",
     "close": "Close"
   },
@@ -208,7 +208,7 @@
     "draft": "Draft",
     "title": "Title",
     "slug": "Slug",
-    "description": "Description",
+    "description": "The official website of the OSIS (Student Council) of SMAN 1 Bantul, covering activities, divisions, events, clubs, and online registration.",
     "date": "Date",
     "location": "Location",
     "image": "Image",
@@ -241,7 +241,7 @@
     "addMember": "Add member",
     "addProgram": "Add programme",
     "frame": "Frame",
-    "captionTemplate": "Caption template — use {key} placeholders",
+    "captionTemplate": "Caption template. Use {key} placeholders.",
     "fields": "Caption fields",
     "fieldKey": "Key",
     "fieldLabel": "Label",
@@ -258,7 +258,7 @@
     "address": "Address",
     "localeId": "Bahasa Indonesia",
     "localeEn": "English",
-    "translationsNote": "Translations are optional — empty ones fall back to Bahasa Indonesia.",
+    "translationsNote": "Translations are optional. Empty ones fall back to Bahasa Indonesia.",
     "name": "Name",
     "email": "Email",
     "invite": "Invite",
@@ -270,7 +270,8 @@
     "roleOperator": "Operator",
     "noUsers": "No users yet.",
     "contact": "Contact",
-    "security": "Security"
+    "security": "Security",
+    "noEvents": "No events yet."
   },
   "Forms": {
     "title": "Forms",
@@ -295,7 +296,10 @@
     "archived": "Archived",
     "openWindow": "Open/close window",
     "saveForm": "Save form",
-    "loadError": "Failed to load."
+    "loadError": "Failed to load.",
+    "noForms": "No forms yet.",
+    "opens": "Opens",
+    "closes": "Closes"
   },
   "Register": {
     "steps": "Step",

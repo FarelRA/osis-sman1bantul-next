@@ -80,7 +80,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     await addEntities("/communities/[slug]", communities);
     await addEntities("/blog/[slug]", posts);
     await addEntities("/twibbon/[slug]", twibbons);
-    break; // entity slugs per locale resolved via fallback — one pass per slug set is enough with canonical host
+    break; // entity slugs per locale resolved via fallback. One pass per slug set is enough with the canonical host.
   }
 
   return entries;

@@ -1,4 +1,4 @@
-# secrets — NEVER commit (created before any git init; .env.local already present)
+# Secrets must never be committed. This file was created before any git init, with .env.local already present.
 .env
 .env.*
 !.env.example
@@ -10,7 +10,7 @@ node_modules/
 out/
 dist/
 .vercel/
-# NOTE: convex/_generated/ IS committed (Convex convention — fresh clones typecheck without codegen)
+# NOTE: convex/_generated/ IS committed by Convex convention, so fresh clones typecheck without codegen.
 
 # convex local
 .convex/

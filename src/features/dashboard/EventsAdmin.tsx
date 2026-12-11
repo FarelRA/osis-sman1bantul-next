@@ -189,7 +189,7 @@ export function EventsAdmin() {
         ) : (
           <Card>
             <CardHeader><CardTitle>{t("events")}</CardTitle></CardHeader>
-            <CardContent className="text-sm text-muted-foreground">—</CardContent>
+            <CardContent className="text-sm text-muted-foreground">{t("noEvents")}</CardContent>
           </Card>
         )}
       </div>

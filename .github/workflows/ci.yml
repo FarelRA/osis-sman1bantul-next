@@ -19,7 +19,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
-      - name: Build (dev Convex URL placeholder — public client URL, not a secret)
+      - name: Build (dev Convex URL placeholder, a public client URL and not a secret)
         run: pnpm build
         env:
           NEXT_PUBLIC_CONVEX_URL: https://energized-eel-526.convex.cloud

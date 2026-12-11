@@ -9,8 +9,8 @@ import {
 } from "./OsisEmailLayout";
 
 export const VERIFY_SUBJECTS: Record<EmailLocale, string> = {
-  id: "Verifikasi email kamu — OSIS SMAN 1 Bantul",
-  en: "Verify your email — OSIS SMAN 1 Bantul",
+  id: "Verifikasi email akun OSIS SMAN 1 Bantul kamu",
+  en: "Verify your email for OSIS SMAN 1 Bantul",
 };
 
 const COPY: Record<

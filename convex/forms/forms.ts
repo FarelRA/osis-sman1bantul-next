@@ -112,7 +112,7 @@ const publicForm = v.object({
   hasAssignment: v.boolean(),
 });
 
-/** Public projection for the wizard — no internal ids, keys, or admin settings. */
+/** Public projection for the wizard. Internal ids, keys, and admin settings are stripped. */
 export const getPublicForm = query({
   args: { slug: v.string() },
   returns: v.union(publicForm, v.null()),

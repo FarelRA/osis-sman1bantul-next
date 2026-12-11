@@ -1,7 +1,7 @@
 {
   "Metadata": {
     "title": "OSIS SMAN 1 Bantul",
-    "description": "Website resmi OSIS SMA Negeri 1 Bantul — kegiatan, divisi, acara, ekstrakurikuler, dan pendaftaran daring."
+    "description": "Website resmi OSIS SMA Negeri 1 Bantul yang berisi kegiatan, divisi, acara, ekstrakurikuler, dan pendaftaran daring."
   },
   "Common": {
     "appName": "OSIS SMAN 1 Bantul",
@@ -96,7 +96,7 @@
     "goHome": "Ke beranda"
   },
   "Site": {
-    "footerOrg": "OSIS SMAN 1 Bantul — SMA Negeri 1 Bantul, DI Yogyakarta",
+    "footerOrg": "OSIS SMAN 1 Bantul, SMA Negeri 1 Bantul, DI Yogyakarta",
     "menu": "Menu",
     "close": "Tutup"
   },
@@ -208,7 +208,7 @@
     "draft": "Draf",
     "title": "Judul",
     "slug": "Slug",
-    "description": "Deskripsi",
+    "description": "Website resmi OSIS SMA Negeri 1 Bantul yang berisi kegiatan, divisi, acara, ekstrakurikuler, dan pendaftaran daring.",
     "date": "Tanggal",
     "location": "Lokasi",
     "image": "Gambar",
@@ -241,7 +241,7 @@
     "addMember": "Tambah anggota",
     "addProgram": "Tambah program",
     "frame": "Bingkai (frame)",
-    "captionTemplate": "Template caption — pakai {key} untuk placeholder",
+    "captionTemplate": "Template caption. Pakai {key} untuk placeholder.",
     "fields": "Field caption",
     "fieldKey": "Key",
     "fieldLabel": "Label",
@@ -258,7 +258,7 @@
     "address": "Alamat",
     "localeId": "Bahasa Indonesia",
     "localeEn": "English",
-    "translationsNote": "Terjemahan opsional — yang kosong memakai Bahasa Indonesia.",
+    "translationsNote": "Terjemahan bersifat opsional. Yang kosong memakai Bahasa Indonesia.",
     "name": "Nama",
     "email": "Email",
     "invite": "Undang",
@@ -270,7 +270,8 @@
     "roleOperator": "Operator",
     "noUsers": "Belum ada pengguna.",
     "contact": "Kontak",
-    "security": "Keamanan"
+    "security": "Keamanan",
+    "noEvents": "Belum ada acara."
   },
   "Forms": {
     "title": "Formulir",
@@ -295,7 +296,10 @@
     "archived": "Arsip",
     "openWindow": "Jadwal buka/tutup",
     "saveForm": "Simpan formulir",
-    "loadError": "Gagal memuat."
+    "loadError": "Gagal memuat.",
+    "noForms": "Belum ada formulir.",
+    "opens": "Buka",
+    "closes": "Tutup"
   },
   "Register": {
     "steps": "Langkah",

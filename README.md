@@ -1,12 +1,12 @@
-# OSIS SMAN 1 Bantul — Next
+# OSIS SMAN 1 Bantul, Next
 
 New platform for OSIS SMAN 1 Bantul (Next.js 16 + Convex + Tailwind CSS v4), built from scratch.
 Licence: GPL-3.0 (see `LICENSE`).
 
 ## Documents
 
-- `IMPLEMENTATION_PLAN.md` — the full build contract (architecture, schema, milestones M0–M9)
-- `DECISIONS.md` — every owner decision/credential/convention, recorded 2026-12-11
+- `IMPLEMENTATION_PLAN.md`, the full build contract (architecture, schema, milestones M0 to M9)
+- `DECISIONS.md` (every owner decision/credential/convention, recorded 2026-12-11)
 
 ## Development
 

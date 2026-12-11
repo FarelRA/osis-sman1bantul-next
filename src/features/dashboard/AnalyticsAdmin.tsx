@@ -55,7 +55,7 @@ export function AnalyticsAdmin() {
         <CardHeader><CardTitle>Top pages (7d)</CardTitle></CardHeader>
         <CardContent>
           {stats.topPaths.length === 0 ? (
-            <p className="text-sm text-muted-foreground">—</p>
+            <p className="text-sm text-muted-foreground">No data yet.</p>
           ) : (
             <Table>
               <TableHeader>

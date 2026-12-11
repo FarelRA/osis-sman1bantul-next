@@ -271,7 +271,7 @@ export function FormsAdmin() {
           </div>
         ))}
         {forms.length === 0 ? (
-          <p className="text-sm text-muted-foreground">—</p>
+          <p className="text-sm text-muted-foreground">{t("noForms")}</p>
         ) : null}
       </div>
 
@@ -344,7 +344,7 @@ function BasicSection({
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           id="form-title"
-          label={t("fieldLabel") + " — Title"}
+          label={`${t("fieldLabel")} (Title)`}
           value={form.title[locTab] ?? ""}
           onChange={(v) => setLocString("title", locTab, v)}
         />
@@ -382,14 +382,14 @@ function BasicSection({
         </div>
         <TextField
           id="form-opens"
-          label={`${t("openWindow")} — opens`}
+          label={`${t("openWindow")} (${t("opens")})`}
           type="datetime-local"
           value={toLocalInput(form.opensAt)}
           onChange={(v) => setForm((f) => ({ ...f, opensAt: v ? new Date(v).getTime() : undefined }))}
         />
         <TextField
           id="form-closes"
-          label={`${t("openWindow")} — closes`}
+          label={`${t("openWindow")} (${t("closes")})`}
           type="datetime-local"
           value={toLocalInput(form.closesAt)}
           onChange={(v) => setForm((f) => ({ ...f, closesAt: v ? new Date(v).getTime() : undefined }))}
@@ -618,7 +618,7 @@ function SortableStep({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={isDragging ? "opacity-60" : undefined}
     >
-      <FormSection title={`${t("preview")} — ${step.title.id || `Step ${stepIndex + 1}`}`}>
+      <FormSection title={`${step.title.id || `Step ${stepIndex + 1}`} (${t("preview")})`}>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"

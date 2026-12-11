@@ -183,7 +183,7 @@ function WizardInner({
         <div className="mt-2 flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {t("steps")} {Math.min(mine.currentStepIndex + 1, mine.totalStages)}/
-            {mine.totalStages} — {stageLabel}
+            ({stageLabel})
           </span>
           {mine.expiresAt ? (
             <span className="inline-flex items-center gap-1">

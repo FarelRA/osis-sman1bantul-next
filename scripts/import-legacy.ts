@@ -1,12 +1,12 @@
 /**
  * Legacy OSIS site -> Convex import (improved transform, not a verbatim copy).
  *
- * Reads the OLD site's runtime JSON (content files only — never
+ * Reads the OLD site's runtime JSON (content files only, never
  * registrations/submissions/orchestrator/analytics/credentials) and its
  * public/assets images, transforms them into the new schema, uploads media
  * to Convex storage, and bulk-inserts via convex/importLegacy.ts internal
  * mutations. Secrets in the legacy forms.json settings (AI keys) are never
- * read into the payload — fields are picked explicitly.
+ * read into the payload because fields are picked explicitly.
  *
  * Usage (values via env, never printed):
  *   CONVEX_URL=https://<deployment>.convex.cloud \

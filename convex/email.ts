@@ -12,7 +12,7 @@ import {
 /**
  * Branded, personalized auth email sending.
  *
- * All auth mail flows through one choke point — the `sendEmail` reference
+ * All auth mail flows through one choke point, the `sendEmail` reference
  * handed to the email-password method (see auth.ts). The library sends
  * text-only templates with a TODO to let apps customize them, so this
  * wrapper keeps the library's links/TTLs (parsed from its text) and
@@ -65,7 +65,7 @@ export function translateDuration(en: string): string {
 /**
  * Extract the library's raw English duration ("1 hour", "10 minutes").
  * Localization to Indonesian happens in renderBrandedEmail, per recipient
- * locale — English emails must never show "1 jam".
+ * locale, because English emails must never show "1 jam".
  */
 export function extractTtlText(text: string): string | null {
   const match = text.match(/stops working after ([^,]+),/);
@@ -153,10 +153,10 @@ const themeValidator = v.union(
 );
 
 /**
- * Capture (or refresh) the caller's email personalization. Called from the
- * client at register/login/recovery submit — before the auth mutation that
- * triggers the email — and synced while signed in on locale/theme/domain
- * changes. The origin is validated against the host allowlist so a prefs
+ * Capture (or refresh) the caller's email personalization. The client
+ * calls this at register/login/recovery submit, before the auth mutation
+ * that triggers the email. It also stays synced while signed in whenever
+ * locale, theme, or domain changes. The origin is validated against the host allowlist so a prefs
  * row can never point mail at a foreign domain.
  */
 export const rememberEmailPreferences = mutation({

@@ -2,7 +2,7 @@
 
 /**
  * Root-layout failure boundary (must define its own html/body).
- * Bilingual static text — no providers available at this level.
+ * Bilingual static text, because no providers are available at this level.
  */
 export default function GlobalError({
   reset,

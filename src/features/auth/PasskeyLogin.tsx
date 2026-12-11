@@ -20,8 +20,8 @@ import {
 /**
  * Passkey sign-in on every host: ceremonies run against the multi-origin
  * mutations (convex/passkeyMultiOrigin.ts), which derive the RP ID from
- * this page's origin — so the same account sign-in works on the canonical
- * domain, the school domain, and localhost. There is deliberately no
+ * this page's origin. The same account sign-in therefore works on the
+ * canonical domain, the school domain, and localhost. There is deliberately no
  * passkey registration here: accounts are created by email+password
  * registration first, then enrol a passkey while signed in.
  */

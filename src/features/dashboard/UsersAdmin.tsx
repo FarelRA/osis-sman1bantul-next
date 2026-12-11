@@ -127,7 +127,7 @@ export function UsersAdmin() {
             {users.map((u) => (
               <TableRow key={u._id}>
                 <TableCell>
-                  <div className="font-medium">{u.name ?? "—"}</div>
+                  <div className="font-medium">{u.name ?? ""}</div>
                   <div className="text-xs text-muted-foreground">
                     {u.email ?? ""}
                   </div>
@@ -153,7 +153,7 @@ export function UsersAdmin() {
                   </Select>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
-                  {u.lastSignInAt ? formatDateTime(u.lastSignInAt, "id") : "—"}
+                  {u.lastSignInAt ? formatDateTime(u.lastSignInAt, "id") : ""}
                 </TableCell>
               </TableRow>
             ))}

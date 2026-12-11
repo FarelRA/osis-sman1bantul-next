@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 import fs from "node:fs";
 
-// Local dev drives the system Helium browser (Chromium fork) — no Playwright
-// browser downloads on this machine. CI has no Helium and falls back to the
+// Local dev drives the system Helium browser (a Chromium fork), so no
+// Playwright browser downloads land on this machine. CI has no Helium and falls back to the
 // Playwright-managed Chromium installed by the workflow step.
 const HELIUM_PATH = "/usr/bin/helium-browser";
 const useHelium = fs.existsSync(HELIUM_PATH);

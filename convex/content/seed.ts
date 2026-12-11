@@ -2,7 +2,7 @@ import { internalMutation } from "../_generated/server";
 import { v } from "convex/values";
 
 /**
- * DEV SEED — sample content for local/preview deployments only.
+ * DEV SEED. Sample content for local and preview deployments only.
  * Idempotent: refuses to run when content already exists.
  * Never run against a deployment whose content admins have entered for real
  * (guard: any existing post aborts the seed).
@@ -403,7 +403,7 @@ export const seedDev = internalMutation({
         locale: "id",
         slug: def.slug,
         title: def.titleId,
-        excerpt: `${def.titleId} — ringkasan contoh.`,
+        excerpt: `Ringkasan contoh untuk ${def.titleId}.`,
         contentMarkdown: `# ${def.titleId}\n\nKonten contoh. Ganti lewat panel admin.`,
       });
       await ctx.db.insert("postTranslations", {
@@ -411,7 +411,7 @@ export const seedDev = internalMutation({
         locale: "en",
         slug: def.slug,
         title: def.titleEn,
-        excerpt: `${def.titleEn} — sample summary.`,
+        excerpt: `Sample summary for ${def.titleEn}.`,
         contentMarkdown: `# ${def.titleEn}\n\nSample content. Replace via the admin panel.`,
       });
     }

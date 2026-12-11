@@ -3,7 +3,7 @@
  * convex-test cannot load the WASM glue ("Cannot find package 'wbg'"), so
  * Vitest aliases both subpaths here. Semantics preserved within a test run:
  * hashPassword/verifyPassword are consistent inverses. Production Convex
- * runtime uses the real argon2id WASM — never alias this outside tests.
+ * runtime uses the real argon2id WASM. Never alias this outside tests.
  */
 async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest(
@@ -26,6 +26,6 @@ export async function verifyPassword(
   if (phc.startsWith("$stub-sha256$")) {
     return phc === (await hashPassword(password));
   }
-  // Legacy scrypt hashes: none exist in tests — always reject.
+  // Legacy scrypt hashes never appear in tests, so always reject.
   return false;
 }

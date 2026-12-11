@@ -17,8 +17,8 @@ import { components } from "./_generated/api";
  * ceremony (startAuthentication / finishAuthentication, then
  * `completeSignIn` via the method-bound `authMutation` built in auth.ts),
  * deriving the RP ID server-side from an allowlist keyed by the exact
- * client origin. Sign-in identifies the account by its verified email —
- * there is no passkey sign-up: an account is created with email+password
+ * client origin. Sign-in identifies the account by its verified email.
+ * There is no passkey sign-up because an account is created with email+password
  * (email verification completes registration), its owner logs in, and only
  * then enrols a passkey per origin on the same account (passkeyEnroll.ts).
  */
@@ -122,7 +122,7 @@ const finishSignInResultValidator = v.union(
 /**
  * Start a passkey sign-in for an account identified by its verified email.
  * Accounts exist only via email+password registration, so an unknown or
- * rate-limited lookup is a plain error — never a registration ceremony.
+ * rate-limited lookup is a plain error and never a registration ceremony.
  */
 export const startPasskeySignIn = mutation({
   args: { email: v.string(), origin: v.string() },

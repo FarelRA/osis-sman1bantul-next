@@ -7,8 +7,8 @@ import {
 } from "./OsisEmailLayout";
 
 export const PASSWORD_CHANGED_SUBJECTS: Record<EmailLocale, string> = {
-  id: "Kata sandi kamu diubah — OSIS SMAN 1 Bantul",
-  en: "Your password was changed — OSIS SMAN 1 Bantul",
+  id: "Kata sandi akun OSIS SMAN 1 Bantul kamu diubah",
+  en: "Your OSIS SMAN 1 Bantul password was changed",
 };
 
 const COPY: Record<EmailLocale, { preview: string; title: string; intro: string; notice: string }> = {

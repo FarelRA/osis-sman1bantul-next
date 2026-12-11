@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 /**
  * Passkey sign-in is enrolment-only: accounts are created by
  * email+password registration (email verification), then enrol a passkey
- * while signed in. There is no passkey registration path — an unknown
+ * while signed in. There is no passkey registration path, so an unknown
  * email gets a plain error and stays on the login page. (Successful
  * passkey sign-in after enrolment is covered by the convex-test suite's
  * start-ceremony checks and manual headed verification; CI has no

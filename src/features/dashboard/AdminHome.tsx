@@ -39,7 +39,7 @@ export function AdminHome() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-3">
-            {me.name ?? me.email ?? "—"}
+            {me.name ?? me.email ?? ""}
             <Badge variant="secondary">{me.role}</Badge>
           </CardTitle>
           <CardDescription>{me.email ?? ""}</CardDescription>

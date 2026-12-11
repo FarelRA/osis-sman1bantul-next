@@ -41,7 +41,7 @@ async function main() {
         content: [
           {
             type: "text",
-            text: 'You are verifying a bank transfer confirmation screenshot. Expected fee: Rp150000. Valid accounts: BCA - 1234567890 - OSIS. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), amount_match (boolean), account_match (boolean), is_completed_transaction (boolean), detected_amount (number or null), detected_account (string or null), issues (array of strings). This image may not be a payment screenshot — judge honestly.',
+            text: 'You are verifying a bank transfer confirmation screenshot. Expected fee: Rp150000. Valid accounts: BCA - 1234567890 - OSIS. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), amount_match (boolean), account_match (boolean), is_completed_transaction (boolean), detected_amount (number or null), detected_account (string or null), issues (array of strings). This image may not be a payment screenshot. Judge honestly.',
           },
           { type: "file", mediaType: "image/png", data: bytes },
         ],
