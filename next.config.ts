@@ -4,6 +4,9 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
+  // Automatic trailing-slash redirects disabled; src/proxy.ts handles
+  // trailing slashes itself (the school-domain proxy 500s on 3xx).
+  skipTrailingSlashRedirect: true,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

@@ -1,19 +1,86 @@
 import createMiddleware from "next-intl/middleware";
+import { NextRequest, NextResponse } from "next/server";
 import { routing } from "./i18n/routing";
 import { convexAuthNextjsProxy } from "@/lib/convexAuth";
 
 const intlMiddleware = createMiddleware(routing);
 
 /**
+ * The school domain is served through a server-side proxy that answers
+ * every upstream 3xx with a generic 500 (verified 2026-12-11 across locale
+ * and canonicalization redirects; 200/404 pass through fine) — and we
+ * cannot change that server. So: no HTTP redirects are emitted at all.
+ * Any redirect the intl middleware produces (locale detection, /id-prefix
+ * strip, localized-path canonicalization) is converted here into an
+ * immediate client redirect (HTTP 200 document: meta refresh + JS
+ * location.replace) to the same target. Document requests only — RSC /
+ * server-action requests keep the real response untouched.
+ */
+function toClientRedirect(request: NextRequest, response: NextResponse) {
+  if (response.status < 300 || response.status >= 400) return response;
+  const location = response.headers.get("location");
+  if (!location) return response;
+  if (
+    request.headers.get("rsc") ||
+    request.headers.get("next-router-state-tree") ||
+    request.headers.get("next-action")
+  ) {
+    return response;
+  }
+  // Relative target: stays on whatever host the browser is actually on
+  // (the app itself only ever sees the canonical host upstream of the
+  // school-domain proxy).
+  const targetUrl = new URL(location, request.url);
+  const target = targetUrl.pathname + targetUrl.search + targetUrl.hash;
+  const jsTarget = JSON.stringify(target).replace(/</g, "\\u003c");
+  const metaTarget = target.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const headers = new Headers(response.headers);
+  for (const cookie of response.headers.getSetCookie()) {
+    headers.append("set-cookie", cookie);
+  }
+  headers.set("content-type", "text/html; charset=utf-8");
+  headers.set("cache-control", "private, no-cache, no-store");
+  headers.delete("content-length");
+  headers.delete("location");
+  // Blank page only (no UI): background matches the app theme
+  // (next-themes "theme" key in localStorage, system preference as
+  // fallback) so the client redirect never flashes content.
+  return new NextResponse(
+    `<!doctype html><html><head><meta charset="utf-8">` +
+      `<meta http-equiv="refresh" content="0;url=${metaTarget}">` +
+      `<meta name="color-scheme" content="light dark">` +
+      `<style>html,body{margin:0;height:100%;background:#fff}` +
+      `@media (prefers-color-scheme:dark){html,body{background:#252525}}</style>` +
+      `</head><body><script>` +
+      `try{var t=localStorage.getItem("theme");` +
+      `if(t==="dark"||((!t||t==="system")&&matchMedia("(prefers-color-scheme: dark)").matches))` +
+      `document.documentElement.style.background="#252525";}catch(e){}` +
+      `location.replace(${jsTarget});</script></body></html>`,
+    { status: 200, headers },
+  );
+}
+
+/**
  * Single Next 16 proxy file: next-intl locale negotiation composed with the
  * Convex Auth session refresh. Authentication enforcement lives in the
  * protected layouts (/dashboard, /operator), which render the sign-in view
- * in place (HTTP 200) when unauthenticated — deliberately no HTTP redirects
- * for protected routes: the school-domain proxy returns 500 for any 3xx
- * upstream response, so document flows must be direct 200s there.
+ * in place (HTTP 200) when unauthenticated.
  */
+/**
+ * Trailing-slash normalization in the proxy itself (skipTrailingSlashRedirect
+ * stays off): a request for /acara/ is handed to the intl middleware as
+ * /acara, so no 308 is ever emitted; the page serves at the slash URL.
+ */
+function stripTrailingSlash(request: NextRequest): NextRequest {
+  const { pathname } = request.nextUrl;
+  if (pathname.length < 2 || !pathname.endsWith("/")) return request;
+  const url = request.nextUrl.clone();
+  url.pathname = pathname.replace(/\/+$/, "") || "/";
+  return new NextRequest(url, { headers: request.headers, method: request.method });
+}
+
 export default convexAuthNextjsProxy(async (request) => {
-  return intlMiddleware(request);
+  return toClientRedirect(request, intlMiddleware(stripTrailingSlash(request)));
 });
 
 export const config = {
