@@ -16,12 +16,9 @@ const app = defineApp({
     SITE_URL: v.string(),
     ADMIN_EMAIL: v.string(),
     ADMIN_NAME: v.string(),
-    // Classified by the Next.js AI proxy route only; Convex reads just the
-    // proxy secret/URL and the model name it records.
+    AI_API_KEY: v.string(),
+    AI_API_URL: v.string(),
     AI_MODEL: v.string(),
-    AI_PROXY_SECRET: v.string(),
-    AI_PROXY_URL: v.string(),
-    TRACKING_SECRET: v.string(),
   },
 });
 

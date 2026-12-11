@@ -1,7 +1,5 @@
 import { v } from "convex/values";
-import { action, internalMutation, query } from "./_generated/server";
-import { internal } from "./_generated/api";
-import { env } from "./_generated/server";
+import { mutation, internalMutation, query } from "./_generated/server";
 import { requireSiteAdmin } from "./lib/authz";
 import { clientKey, consume } from "./lib/rateLimits";
 
@@ -14,19 +12,19 @@ function jakartaDay(ts: number): string {
   }).format(new Date(ts));
 }
 
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** Ingest one pageview. Called only from the Next.js /api/track route with the shared secret. */
-export const ingestPageView = action({
+/**
+ * Record one pageview. Public mutation called directly from the browser
+ * (PageViewTracker over the app websocket): no shared secret and no proxy
+ * hop, because the Convex deployment URL is public anyway, so a secret
+ * forwarded through a Next.js route never authenticated anything. Abuse
+ * control is the per-IP rate limit (real client IP from request metadata)
+ * plus strict validators and server-side sanitization below. Only
+ * privacy-light fields are stored: cleaned path, referrer host, UTM tags.
+ */
+export const recordPageView = mutation({
   args: {
-    secret: v.string(),
     path: v.string(),
-    referrerHost: v.optional(v.string()),
+    referrer: v.optional(v.string()),
     utm: v.optional(
       v.object({
         source: v.optional(v.string()),
@@ -37,10 +35,6 @@ export const ingestPageView = action({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const expected = env.TRACKING_SECRET;
-    if (!expected || !constantTimeEqual(args.secret, expected)) {
-      throw new Error("Unauthorized");
-    }
     const cleanPath = args.path.split("?")[0]?.slice(0, 300) ?? "/";
     if (
       cleanPath.startsWith("/dashboard") ||
@@ -54,34 +48,24 @@ export const ingestPageView = action({
     ) {
       return null;
     }
+    let referrerHost: string | undefined;
+    if (args.referrer) {
+      try {
+        referrerHost = new URL(args.referrer).host.slice(0, 120);
+      } catch {
+        referrerHost = undefined;
+      }
+    }
+    const utmField = (v: string | undefined) => v?.slice(0, 80);
     await consume(ctx as never, "pageView", await clientKey(ctx as never));
-    await ctx.runMutation(internal.analytics.insertPageView, {
-      path: cleanPath,
-      referrerHost: args.referrerHost?.slice(0, 120),
-      utm: args.utm,
-    });
-    return null;
-  },
-});
-
-export const insertPageView = internalMutation({
-  args: {
-    path: v.string(),
-    referrerHost: v.optional(v.string()),
-    utm: v.optional(
-      v.object({
-        source: v.optional(v.string()),
-        medium: v.optional(v.string()),
-        campaign: v.optional(v.string()),
-      }),
-    ),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
     await ctx.db.insert("pageViews", {
-      path: args.path,
-      referrerHost: args.referrerHost,
-      utm: args.utm,
+      path: cleanPath,
+      referrerHost,
+      utm: {
+        source: utmField(args.utm?.source),
+        medium: utmField(args.utm?.medium),
+        campaign: utmField(args.utm?.campaign),
+      },
       day: jakartaDay(Date.now()),
     });
     return null;
