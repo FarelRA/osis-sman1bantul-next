@@ -13,7 +13,9 @@ export const auth = setupConvexAuthServer({
   refreshSession: api.auth.refreshSession,
   signOut: api.auth.signOut,
   signIn: [
-    api.auth.signInWithEmailMagicLink,
+    api.auth.signInWithEmailPassword,
+    api.auth.completeSignUpWithEmailPassword,
+    api.auth.completePasswordRecovery,
     api.auth.finishSignUpWithUsernamePasskey,
     api.auth.finishSignInWithUsernamePasskey,
   ],

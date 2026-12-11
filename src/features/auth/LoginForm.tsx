@@ -2,8 +2,13 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { useSendEmailMagicLink } from "@convex-dev/auth/methods/email-magic-link/react";
+import {
+  useSignInWithEmailPassword,
+  useSignUpWithEmailPassword,
+  useStartPasswordRecovery,
+} from "@convex-dev/auth/methods/email-password/react";
 import { api } from "@/convex/_generated/api";
+import { useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,12 +21,85 @@ import {
 } from "@/components/ui/card";
 import { MailCheck } from "lucide-react";
 
+type Mode = "login" | "register";
+
 export function LoginForm() {
   const t = useTranslations("Auth");
-  const { sendMagicLink, pending } = useSendEmailMagicLink(api.auth);
+  const router = useRouter();
+  const { signIn, pending: signInPending } = useSignInWithEmailPassword(api.auth);
+  const { signUp, pending: signUpPending } = useSignUpWithEmailPassword(api.auth);
+  const { startPasswordRecovery, pending: recoveryPending } =
+    useStartPasswordRecovery(api.auth);
+
+  const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const pending = signInPending || signUpPending || recoveryPending;
+
+  function mapError(code: string, extra?: unknown): string {
+    switch (code) {
+      case "INVALID_CREDENTIALS":
+        return t("errInvalidCredentials");
+      case "EMAIL_TAKEN":
+        return t("errEmailTaken");
+      case "PASSWORD_TOO_SHORT": {
+        const min =
+          extra && typeof extra === "object" && "minimumLength" in extra
+            ? String((extra as { minimumLength: unknown }).minimumLength)
+            : "8";
+        return t("errPasswordTooShort", { min });
+      }
+      case "RATE_LIMITED":
+        return t("genericError");
+      default:
+        return t("genericError");
+    }
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const result = await signIn({ email, password });
+    if (result.status === "complete") {
+      router.replace("/admin");
+      return;
+    }
+    if (result.status === "error") {
+      setError(mapError(result.userError.error, result.userError));
+    }
+  }
+
+  async function handleRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password !== confirm) {
+      setError(t("passwordMismatch"));
+      return;
+    }
+    const result = await signUp({ email, password });
+    if (result.success) {
+      setSentTo(email);
+      return;
+    }
+    setError(mapError(result.userError.error, result.userError));
+  }
+
+  async function handleForgot() {
+    setError(null);
+    if (!email.includes("@")) {
+      setError(t("invalidEmail"));
+      return;
+    }
+    const result = await startPasswordRecovery({ email });
+    if (result.success) {
+      setSentTo(email);
+      return;
+    }
+    setError(mapError(result.userError.error, result.userError));
+  }
 
   if (sentTo !== null) {
     return (
@@ -29,9 +107,7 @@ export function LoginForm() {
         <CardHeader>
           <MailCheck className="mb-2 size-8 text-navy-700 dark:text-navy-300" />
           <CardTitle>{t("sentTitle")}</CardTitle>
-          <CardDescription>
-            {t("sentBody", { email: sentTo })}
-          </CardDescription>
+          <CardDescription>{t("sentBody", { email: sentTo })}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">{t("sameBrowser")}</p>
@@ -46,37 +122,31 @@ export function LoginForm() {
   return (
     <Card className="w-full max-w-md">
       <CardHeader>
-        <CardTitle>{t("title")}</CardTitle>
+        <div className="mb-2 flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "login" ? "default" : "outline"}
+            onClick={() => { setMode("login"); setError(null); }}
+          >
+            {t("loginTab")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "register" ? "default" : "outline"}
+            onClick={() => { setMode("register"); setError(null); }}
+          >
+            {t("registerTab")}
+          </Button>
+        </div>
+        <CardTitle>{mode === "login" ? t("title") : t("registerTab")}</CardTitle>
         <CardDescription>{t("subtitle")}</CardDescription>
       </CardHeader>
       <CardContent>
         <form
           className="space-y-4"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError(null);
-            const result = await sendMagicLink({ email });
-            if (result.success) {
-              setSentTo(email);
-              return;
-            }
-            setError(() => {
-              switch (result.userError.error) {
-                case "INVALID_EMAIL":
-                  return t("invalidEmail");
-                case "RATE_LIMITED":
-                  return t("rateLimited", {
-                    minutes: Math.ceil(result.userError.retryAfterMs / 60_000),
-                  });
-                case "OTHER_ERROR":
-                  console.error("Sign-in failed:", result.userError.cause);
-                  return t("genericError");
-                default:
-                  result.userError satisfies never;
-                  return t("genericError");
-              }
-            });
-          }}
+          onSubmit={mode === "login" ? handleLogin : handleRegister}
         >
           <div className="space-y-2">
             <Label htmlFor="login-email">{t("emailLabel")}</Label>
@@ -92,14 +162,58 @@ export function LoginForm() {
               placeholder={t("emailPlaceholder")}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="login-password">{t("passwordLabel")}</Label>
+            <Input
+              id="login-password"
+              name="password"
+              type="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              disabled={pending}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            {mode === "register" ? (
+              <p className="text-xs text-muted-foreground">{t("passwordMinHint")}</p>
+            ) : null}
+          </div>
+          {mode === "register" ? (
+            <div className="space-y-2">
+              <Label htmlFor="login-confirm">{t("confirmPasswordLabel")}</Label>
+              <Input
+                id="login-confirm"
+                name="confirm-password"
+                type="password"
+                autoComplete="new-password"
+                required
+                disabled={pending}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </div>
+          ) : null}
           {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
+            <p role="alert" className="text-sm text-destructive">{error}</p>
           ) : null}
           <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? t("sending") : t("sendLink")}
+            {pending
+              ? t("sending")
+              : mode === "login"
+                ? t("title")
+                : t("registerSubmit")}
           </Button>
+          {mode === "login" ? (
+            <Button
+              type="button"
+              variant="link"
+              className="w-full"
+              onClick={handleForgot}
+              disabled={pending}
+            >
+              {t("forgotPassword")}
+            </Button>
+          ) : null}
         </form>
       </CardContent>
     </Card>

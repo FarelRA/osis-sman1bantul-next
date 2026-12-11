@@ -96,6 +96,7 @@ export const formSettingsValidator = v.object({
       maxAttempts: v.number(),
       whatsappGroupLink: v.optional(v.string()),
       completionMessage: localizedStringValidator,
+      eventPdfStorageId: v.optional(v.id("_storage")),
     }),
   ),
   assignment: v.optional(

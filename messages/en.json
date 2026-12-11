@@ -51,11 +51,35 @@
     "linkNotLatest": "This is not the latest link. Open the newest email we sent you.",
     "backToLogin": "Ask for a new link",
     "passkeyTitle": "Or sign in with a passkey",
-    "passkeyUsername": "Username",
+    "passkeyUsername": "Email",
     "passkeyContinue": "Continue with a passkey",
     "passkeyWaiting": "Waiting for your passkey…",
-    "passkeyNote": "A passkey is created for a new username or used for an existing passkey account. New accounts wait for admin approval.",
-    "passkeySchoolNote": "On the school domain, please use the email link. Passkeys are available on the main domain."
+    "passkeyNote": "Sign in with a passkey enrolled on this email account. Legacy username passkey accounts also still work.",
+    "passkeySchoolNote": "On the school domain, please use the email link. Passkeys are available on the main domain.",
+    "passwordLabel": "Password",
+    "confirmPasswordLabel": "Confirm password",
+    "loginTab": "Sign in",
+    "registerTab": "Register",
+    "registerSubmit": "Create account",
+    "forgotPassword": "Forgot password?",
+    "resetTitle": "Reset password",
+    "resetSubmit": "Save new password",
+    "newPasswordLabel": "New password",
+    "passwordMismatch": "Passwords do not match",
+    "securityTitle": "Security & Passkey",
+    "enrollTitle": "Passkey",
+    "enrollPasswordLabel": "Password (to verify)",
+    "enrollButton": "Add a passkey",
+    "enrolledNote": "Once enrolled, sign in with email + passkey on the login page (main domain).",
+    "removePasskey": "Remove",
+    "noPasskeysYet": "No passkeys enrolled yet.",
+    "passkeyAdded": "Passkey added",
+    "canonicalHostNote": "Passkeys can only be created and used on the main domain (osis.farel.is-a.dev / localhost).",
+    "errInvalidCredentials": "Incorrect email or password.",
+    "errEmailTaken": "This email is already registered. Please sign in.",
+    "errPasswordTooShort": "Password must be at least {min} characters.",
+    "errWrongPassword": "Incorrect password.",
+    "passwordMinHint": "At least 8 characters."
   },
   "Pending": {
     "title": "Waiting for an admin",
@@ -68,7 +92,11 @@
   },
   "Errors": {
     "notFoundTitle": "Page not found",
-    "notFoundBody": "The page you're looking for doesn't exist or has moved."
+    "notFoundBody": "The page you're looking for doesn't exist or has moved.",
+    "errorTitle": "This page couldn't load",
+    "errorBody": "Something went wrong loading this page. Try reloading.",
+    "reload": "Reload",
+    "goHome": "Go home"
   },
   "Site": {
     "footerOrg": "OSIS SMAN 1 Bantul — SMAN 1 Bantul, Yogyakarta",
@@ -244,7 +272,8 @@
     "roleFormAdmin": "Form Admin",
     "roleOperator": "Operator",
     "noUsers": "No users yet.",
-    "contact": "Contact"
+    "contact": "Contact",
+    "security": "Security"
   },
   "Forms": {
     "title": "Forms",

@@ -117,6 +117,7 @@ export const listPublic = query({
 
 const adminDivision = v.object({
   _id: v.id("divisions"),
+  _creationTime: v.number(),
   kind: v.union(v.literal("core"), v.literal("division")),
   number: v.optional(v.number()),
   imageStorageId: v.optional(v.id("_storage")),
@@ -125,6 +126,8 @@ const adminDivision = v.object({
   translations: v.array(
     v.object({
       _id: v.id("divisionTranslations"),
+      _creationTime: v.number(),
+      divisionId: v.id("divisions"),
       locale: localeValidator,
       slug: v.string(),
       name: v.string(),
@@ -136,6 +139,8 @@ const adminDivision = v.object({
   members: v.array(
     v.object({
       _id: v.id("members"),
+      _creationTime: v.number(),
+      divisionId: v.id("divisions"),
       name: v.string(),
       roleKey: roleKeyValidator,
       customRole: v.optional(v.string()),

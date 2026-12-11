@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link, usePathname } from "@/i18n/navigation";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -44,13 +45,14 @@ export function SiteHeader() {
     >
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-2 font-bold">
-          <span
-            className={cn(
-              "flex size-9 items-center justify-center rounded-lg bg-navy-700 text-sm text-white",
-            )}
-          >
-            OSIS
-          </span>
+          <Image
+            src="/logo.webp"
+            alt="OSIS SMAN 1 Bantul"
+            width={36}
+            height={36}
+            className="size-9 rounded-lg object-contain"
+            priority
+          />
           <span
             className={cn(
               "leading-tight",

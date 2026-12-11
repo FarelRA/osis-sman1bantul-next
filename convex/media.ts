@@ -8,6 +8,8 @@ const ALLOWED_PREFIXES = ["image/", "application/pdf"];
 
 export const mediaAsset = v.object({
   _id: v.id("mediaAssets"),
+  _creationTime: v.number(),
+  uploadedBy: v.id("users"),
   storageId: v.id("_storage"),
   name: v.string(),
   mimeType: v.string(),

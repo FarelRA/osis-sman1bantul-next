@@ -44,6 +44,7 @@ export const listAdmin = query({
   returns: v.array(
     v.object({
       _id: v.id("siteSettings"),
+      _creationTime: v.number(),
       locale: localeValidator,
       name: v.string(),
       tagline: v.optional(v.string()),

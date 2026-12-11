@@ -37,12 +37,13 @@ import {
   Users,
   ClipboardList,
   Images,
+  KeyRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 type Item = {
-  href: "/admin" | "/admin/events" | "/admin/blog" | "/admin/organizations" | "/admin/divisions" | "/admin/twibbons" | "/admin/about" | "/admin/media" | "/admin/users" | "/admin/forms" | "/admin/analytics";
-  labelKey: "dashboard" | "events" | "blog" | "organizations" | "divisions" | "twibbons" | "about" | "media" | "users" | "forms" | "analytics";
+  href: "/admin" | "/admin/events" | "/admin/blog" | "/admin/organizations" | "/admin/divisions" | "/admin/twibbons" | "/admin/about" | "/admin/media" | "/admin/users" | "/admin/forms" | "/admin/analytics" | "/admin/security";
+  labelKey: "dashboard" | "events" | "blog" | "organizations" | "divisions" | "twibbons" | "about" | "media" | "users" | "forms" | "analytics" | "security";
   Icon: LucideIcon;
   siteAdminOnly?: boolean;
 };
@@ -59,6 +60,7 @@ const ITEMS: Item[] = [
   { href: "/admin/users", labelKey: "users", Icon: Users, siteAdminOnly: true },
   { href: "/admin/forms", labelKey: "forms", Icon: ClipboardList },
   { href: "/admin/analytics", labelKey: "analytics", Icon: BarChart3, siteAdminOnly: true },
+  { href: "/admin/security", labelKey: "security", Icon: KeyRound },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {

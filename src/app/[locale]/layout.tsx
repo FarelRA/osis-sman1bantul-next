@@ -34,6 +34,7 @@ export async function generateMetadata({
   const origin = await getRequestOrigin();
   return {
     metadataBase: origin,
+    icons: { icon: "/logo.webp", apple: "/logo.webp" },
     title: t("title"),
     description: t("description"),
     alternates: {

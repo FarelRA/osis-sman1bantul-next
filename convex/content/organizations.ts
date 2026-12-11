@@ -127,6 +127,7 @@ export const listAdmin = query({
   returns: v.array(
     v.object({
       _id: v.id("organizations"),
+      _creationTime: v.number(),
       kind: kindValidator,
       imageStorageId: v.optional(v.id("_storage")),
       logoStorageId: v.optional(v.id("_storage")),
@@ -136,6 +137,8 @@ export const listAdmin = query({
       translations: v.array(
         v.object({
           _id: v.id("organizationTranslations"),
+          _creationTime: v.number(),
+          organizationId: v.id("organizations"),
           locale: localeValidator,
           slug: v.string(),
           name: v.string(),

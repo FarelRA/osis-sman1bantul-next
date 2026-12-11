@@ -17,7 +17,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const createUserMethodValidator = v.union(
   v.object({
-    name: v.literal("emailMagicLink"),
+    name: v.literal("emailPassword"),
     profile: v.object({}),
   }),
   v.object({

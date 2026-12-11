@@ -36,6 +36,7 @@ export const routing = defineRouting({
     "/twibbon": "/twibbon",
     "/twibbon/[slug]": "/twibbon/[slug]",
     "/login": "/login",
+    "/reset-password": "/reset-password",
     "/sign-in-with-link": "/sign-in-with-link",
     "/register/[formSlug]": "/register/[formSlug]",
     "/register/[formSlug]/status/[code]": "/register/[formSlug]/status/[code]",
@@ -50,6 +51,7 @@ export const routing = defineRouting({
     "/admin/media": "/admin/media",
     "/admin/users": "/admin/users",
     "/admin/analytics": "/admin/analytics",
+    "/admin/security": "/admin/security",
     "/admin/forms": "/admin/forms",
     "/admin/forms/[formId]": "/admin/forms/[formId]",
     "/admin/forms/[formId]/registrations":

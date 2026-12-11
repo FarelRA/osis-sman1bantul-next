@@ -92,12 +92,15 @@ export const listAdmin = query({
   returns: v.array(
     v.object({
       _id: v.id("twibbons"),
+      _creationTime: v.number(),
       frameStorageId: v.id("_storage"),
       published: v.boolean(),
       sortOrder: v.number(),
       translations: v.array(
         v.object({
           _id: v.id("twibbonTranslations"),
+          _creationTime: v.number(),
+          twibbonId: v.id("twibbons"),
           locale: localeValidator,
           slug: v.string(),
           name: v.string(),

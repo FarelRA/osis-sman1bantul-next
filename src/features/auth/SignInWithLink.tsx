@@ -1,10 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation } from "convex/react";
-import { useSignInWithEmailMagicLink } from "@convex-dev/auth/methods/email-magic-link/react";
+import { useCompleteSignUpWithEmailPassword } from "@convex-dev/auth/methods/email-password/react";
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
 import { Loader2 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 
+/** Landing page for the registration validation email (?code=…). */
 export function SignInWithLink() {
   return (
     <Suspense fallback={null}>
@@ -31,11 +32,9 @@ function Inner() {
   const emailCode = params.get("code");
   const t = useTranslations("Auth");
   if (emailCode === null) {
-    return (
-      <ErrorCard title={t("linkIncomplete")} body={null} />
-    );
+    return <ErrorCard title={t("linkIncomplete")} body={null} />;
   }
-  return <SignInWithCode emailCode={emailCode} />;
+  return <CompleteWithCode emailCode={emailCode} />;
 }
 
 function ErrorCard({ title, body }: { title: string; body: string | null }) {
@@ -55,39 +54,27 @@ function ErrorCard({ title, body }: { title: string; body: string | null }) {
   );
 }
 
-function SignInWithCode({ emailCode }: { emailCode: string }) {
+function CompleteWithCode({ emailCode }: { emailCode: string }) {
   const t = useTranslations("Auth");
   const router = useRouter();
   const claimRole = useMutation(api.users.claimRole);
   const claimedRef = useRef(false);
-  const [claimFailed, setClaimFailed] = useState(false);
-  const state = useSignInWithEmailMagicLink(api.auth, { emailCode });
+  const state = useCompleteSignUpWithEmailPassword(api.auth, { emailCode });
 
   useEffect(() => {
     if (state.status !== "complete" || claimedRef.current) return;
     claimedRef.current = true;
     claimRole()
       .then(() => router.replace("/admin"))
-      .catch(() => setClaimFailed(true));
+      .catch(() => router.replace("/admin"));
   }, [state.status, claimRole, router]);
 
-  if (state.status === "loading") {
+  if (state.status === "loading" || state.status === "complete") {
     return (
       <Card className="w-full max-w-md">
         <CardContent className="flex items-center gap-3 py-10">
           <Loader2 className="size-5 animate-spin" />
           <p>{t("signingIn")}</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (state.status === "complete") {
-    return (
-      <Card className="w-full max-w-md">
-        <CardContent className="flex items-center gap-3 py-10">
-          <Loader2 className="size-5 animate-spin" />
-          <p>{claimFailed ? t("genericError") : t("signingIn")}</p>
         </CardContent>
       </Card>
     );
@@ -101,8 +88,10 @@ function SignInWithCode({ emailCode }: { emailCode: string }) {
         return t("linkInvalid");
       case "INCORRECT_CODE":
         return t("linkNotLatest");
+      case "EMAIL_TAKEN":
+        return t("errEmailTaken");
       case "OTHER_ERROR":
-        console.error("Sign-in failed:", state.userError.cause);
+        console.error("Complete sign-up failed:", state.userError.cause);
         return t("genericError");
       default:
         state.userError satisfies never;

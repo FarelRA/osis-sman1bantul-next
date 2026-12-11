@@ -12,6 +12,7 @@ import {
 
 const formDoc = v.object({
   _id: v.id("forms"),
+  _creationTime: v.number(),
   slug: v.string(),
   title: localizedStringValidator,
   description: v.optional(localizedStringValidator),
@@ -27,6 +28,9 @@ const formDoc = v.object({
   ),
   steps: v.array(stepDefValidator),
   settings: formSettingsValidator,
+  createdBy: v.id("users"),
+  createdAt: v.number(),
+  updatedAt: v.number(),
   registrationCount: v.number(),
 });
 
@@ -101,6 +105,7 @@ const publicForm = v.object({
       timeoutSec: v.number(),
       whatsappGroupLink: v.union(v.string(), v.null()),
       completionMessage: localizedStringValidator,
+      eventPdfUrl: v.union(v.string(), v.null()),
     }),
     v.null(),
   ),
@@ -155,6 +160,9 @@ export const getPublicForm = query({
             timeoutSec: s.payment.timeoutSec,
             whatsappGroupLink: s.payment.whatsappGroupLink ?? null,
             completionMessage: s.payment.completionMessage,
+            eventPdfUrl: s.payment.eventPdfStorageId
+              ? await ctx.storage.getUrl(s.payment.eventPdfStorageId)
+              : null,
           }
         : null,
       hasAssignment: Boolean(s.assignment),

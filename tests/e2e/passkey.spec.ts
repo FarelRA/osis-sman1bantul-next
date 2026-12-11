@@ -6,9 +6,8 @@ import { expect, test } from "@playwright/test";
  * method wiring (SSR allowlist, RP/origin env, hook) end-to-end:
  * register -> authenticated session -> /admin pending-role view.
  */
-// Full Chromium (not headless shell): virtual WebAuthn authenticator
-// ceremonies require the full build's WebAuthn implementation.
-test.use({ launchOptions: { channel: "chromium" } });
+// Browser is configured in playwright.config.ts (Helium locally, bundled
+// Chromium in CI). Virtual WebAuthn authenticator via CDP below.
 
 // Headless CI: conditional-mediation autofill deadlocks against the virtual
 // authenticator (verified locally 2026-12-11). Run headed locally instead:

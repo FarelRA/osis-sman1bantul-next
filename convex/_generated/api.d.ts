@@ -20,6 +20,7 @@ import type * as content_site from "../content/site.js";
 import type * as content_twibbons from "../content/twibbons.js";
 import type * as crons from "../crons.js";
 import type * as forms_forms from "../forms/forms.js";
+import type * as importLegacy from "../importLegacy.js";
 import type * as lib_assignment from "../lib/assignment.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_authz from "../lib/authz.js";
@@ -33,6 +34,7 @@ import type * as lib_storage from "../lib/storage.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as media from "../media.js";
 import type * as operator_operator from "../operator/operator.js";
+import type * as passkeyEnroll from "../passkeyEnroll.js";
 import type * as registrations_admin from "../registrations/admin.js";
 import type * as registrations_internal from "../registrations/internal.js";
 import type * as registrations_public from "../registrations/public.js";
@@ -57,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   "content/twibbons": typeof content_twibbons;
   crons: typeof crons;
   "forms/forms": typeof forms_forms;
+  importLegacy: typeof importLegacy;
   "lib/assignment": typeof lib_assignment;
   "lib/audit": typeof lib_audit;
   "lib/authz": typeof lib_authz;
@@ -70,6 +73,7 @@ declare const fullApi: ApiFromModules<{
   "lib/validators": typeof lib_validators;
   media: typeof media;
   "operator/operator": typeof operator_operator;
+  passkeyEnroll: typeof passkeyEnroll;
   "registrations/admin": typeof registrations_admin;
   "registrations/internal": typeof registrations_internal;
   "registrations/public": typeof registrations_public;
@@ -105,6 +109,7 @@ export declare const internal: FilterApi<
 export declare const components: {
   auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
   authEmail: import("@convex-dev/auth/components/email/_generated/component.js").ComponentApi<"authEmail">;
+  authPassword: import("@convex-dev/auth/components/password/_generated/component.js").ComponentApi<"authPassword">;
   authPasskey: import("@convex-dev/auth/components/passkey/_generated/component.js").ComponentApi<"authPasskey">;
   authUsername: import("@convex-dev/auth/components/username/_generated/component.js").ComponentApi<"authUsername">;
   resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;

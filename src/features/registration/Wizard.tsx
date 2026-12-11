@@ -39,6 +39,7 @@ export type PublicForm = {
     timeoutSec: number;
     whatsappGroupLink: string | null;
     completionMessage: LocalizedString;
+    eventPdfUrl: string | null;
   } | null;
   hasAssignment: boolean;
 };
@@ -332,6 +333,7 @@ function FormStage({
   if (!step) return null;
 
   async function handleSubmit(values: FormValues) {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     setServerErrors({});
     try {
       const clean: Record<string, unknown> = {};
@@ -652,6 +654,13 @@ function Completion({
             <Button asChild>
               <a href={form.payment.whatsappGroupLink} target="_blank" rel="noreferrer">
                 {t("whatsappGroup")}
+              </a>
+            </Button>
+          ) : null}
+          {form.payment?.eventPdfUrl ? (
+            <Button asChild variant="outline">
+              <a href={form.payment.eventPdfUrl} target="_blank" rel="noreferrer">
+                {t("downloadPdf")}
               </a>
             </Button>
           ) : null}

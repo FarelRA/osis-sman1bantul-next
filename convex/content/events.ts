@@ -118,6 +118,7 @@ export const getPublic = query({
 
 const adminEvent = v.object({
   _id: v.id("events"),
+  _creationTime: v.number(),
   date: v.number(),
   location: v.optional(v.string()),
   imageStorageId: v.optional(v.id("_storage")),
@@ -128,6 +129,8 @@ const adminEvent = v.object({
   translations: v.array(
     v.object({
       _id: v.id("eventTranslations"),
+      _creationTime: v.number(),
+      eventId: v.id("events"),
       locale: localeValidator,
       slug: v.string(),
       title: v.string(),

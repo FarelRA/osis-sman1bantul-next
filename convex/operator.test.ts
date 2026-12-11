@@ -1,6 +1,9 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
+import { registerPassword } from "@convex-dev/auth/components/password/test";
+import { registerPasskey } from "@convex-dev/auth/components/passkey/test";
+import { registerUsername } from "@convex-dev/auth/components/username/test";
 import {
   registerEmail,
   registerResendStub,
@@ -25,7 +28,10 @@ function setup() {
   const t = convexTest(schema, modules);
   registerCore(t);
   registerEmail(t);
+  registerPassword(t);
   registerResendStub(t);
+  registerPasskey(t);
+  registerUsername(t);
   registerRateLimiter(t);
   return t;
 }
@@ -35,18 +41,26 @@ async function signInAs(t: ReturnType<typeof setup>, email: string) {
     ip: "127.0.0.1",
     userAgent: "convex-test",
   });
-  const sent = await client.mutation(api.auth.sendEmailMagicLink, { email });
-  if (!sent.success) throw new Error("send failed");
+  const signedUp = await client.mutation(api.auth.signUpWithEmailPassword, {
+    email,
+    password: "correct horse battery staple",
+  });
+  if (!signedUp.success) throw new Error("signUp failed");
   const emails = await sentEmails(t);
   const last = emails[emails.length - 1];
   const body = `${last?.html ?? ""}\n${last?.text ?? ""}`;
   const match = body.match(/code=([^"&<\s]+)/);
-  if (!match) throw new Error("no code in email");
-  const result = await client.mutation(api.auth.signInWithEmailMagicLink, {
-    emailCode: decodeURIComponent(match[1] as string),
-    browserSecret: sent.browserSecret,
-  });
-  if (result.status !== "complete") throw new Error("sign-in failed");
+  if (!match) throw new Error("no code in validation email");
+  const result = await client.mutation(
+    api.auth.completeSignUpWithEmailPassword,
+    {
+      emailCode: decodeURIComponent(match[1] as string),
+      browserSecret: signedUp.browserSecret,
+    },
+  );
+  if (result.status !== "complete") {
+    throw new Error(`sign-up completion failed: ${JSON.stringify(result)}`);
+  }
   return client.withIdentity(sessionIdentity(result.tokens));
 }
 

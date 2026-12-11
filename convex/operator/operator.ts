@@ -496,7 +496,15 @@ export const getStats = query({
 
 export const listLocations = query({
   args: { formId: v.id("forms") },
-  returns: v.array(v.object({ _id: v.id("formLocations"), name: v.string(), sortOrder: v.number() })),
+  returns: v.array(
+    v.object({
+      _id: v.id("formLocations"),
+      _creationTime: v.number(),
+      formId: v.id("forms"),
+      name: v.string(),
+      sortOrder: v.number(),
+    }),
+  ),
   handler: async (ctx, { formId }) => {
     await requireStaffForm(ctx, formId);
     return await ctx.db

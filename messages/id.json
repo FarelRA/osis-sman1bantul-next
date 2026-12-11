@@ -51,11 +51,35 @@
     "linkNotLatest": "Ini bukan tautan terbaru. Buka email terakhir yang kami kirim.",
     "backToLogin": "Minta tautan baru",
     "passkeyTitle": "Atau masuk dengan passkey",
-    "passkeyUsername": "Username",
+    "passkeyUsername": "Email",
     "passkeyContinue": "Lanjutkan dengan passkey",
     "passkeyWaiting": "Menunggu passkey…",
-    "passkeyNote": "Passkey dibuat dengan username baru atau dipakai untuk akun passkey yang sudah ada. Akun baru berstatus menunggu persetujuan admin.",
-    "passkeySchoolNote": "Di domain sekolah, gunakan tautan email. Passkey hanya tersedia di domain utama."
+    "passkeyNote": "Masuk dengan passkey yang terdaftar pada akun email ini. Akun passkey lama (username) juga tetap bisa dipakai.",
+    "passkeySchoolNote": "Di domain sekolah, gunakan tautan email. Passkey hanya tersedia di domain utama.",
+    "passwordLabel": "Kata sandi",
+    "confirmPasswordLabel": "Konfirmasi kata sandi",
+    "loginTab": "Masuk",
+    "registerTab": "Daftar",
+    "registerSubmit": "Buat akun",
+    "forgotPassword": "Lupa kata sandi?",
+    "resetTitle": "Atur ulang kata sandi",
+    "resetSubmit": "Simpan kata sandi baru",
+    "newPasswordLabel": "Kata sandi baru",
+    "passwordMismatch": "Konfirmasi kata sandi tidak sama",
+    "securityTitle": "Keamanan & Passkey",
+    "enrollTitle": "Passkey",
+    "enrollPasswordLabel": "Kata sandi (untuk verifikasi)",
+    "enrollButton": "Tambahkan passkey",
+    "enrolledNote": "Setelah terdaftar, kamu bisa masuk dengan email + passkey di halaman login (domain utama).",
+    "removePasskey": "Hapus",
+    "noPasskeysYet": "Belum ada passkey terdaftar.",
+    "passkeyAdded": "Passkey berhasil ditambahkan",
+    "canonicalHostNote": "Passkey hanya dapat dibuat dan dipakai di domain utama (osis.farel.is-a.dev / localhost).",
+    "errInvalidCredentials": "Email atau kata sandi salah.",
+    "errEmailTaken": "Email ini sudah terdaftar. Silakan masuk.",
+    "errPasswordTooShort": "Kata sandi minimal {min} karakter.",
+    "errWrongPassword": "Kata sandi salah.",
+    "passwordMinHint": "Minimal 8 karakter."
   },
   "Pending": {
     "title": "Menunggu persetujuan admin",
@@ -68,7 +92,11 @@
   },
   "Errors": {
     "notFoundTitle": "Halaman tidak ditemukan",
-    "notFoundBody": "Halaman yang kamu cari tidak ada atau sudah dipindahkan."
+    "notFoundBody": "Halaman yang kamu cari tidak ada atau sudah dipindahkan.",
+    "errorTitle": "Halaman tidak dapat dimuat",
+    "errorBody": "Terjadi kesalahan saat memuat halaman ini. Coba muat ulang.",
+    "reload": "Muat ulang",
+    "goHome": "Ke beranda"
   },
   "Site": {
     "footerOrg": "OSIS SMAN 1 Bantul — SMA Negeri 1 Bantul, DI Yogyakarta",
@@ -244,7 +272,8 @@
     "roleFormAdmin": "Admin Formulir",
     "roleOperator": "Operator",
     "noUsers": "Belum ada pengguna.",
-    "contact": "Kontak"
+    "contact": "Kontak",
+    "security": "Keamanan"
   },
   "Forms": {
     "title": "Formulir",

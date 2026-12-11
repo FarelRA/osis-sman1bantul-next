@@ -143,6 +143,7 @@ export const getPublic = query({
 
 const adminPost = v.object({
   _id: v.id("posts"),
+  _creationTime: v.number(),
   category: v.string(),
   authorName: v.string(),
   coverStorageId: v.optional(v.id("_storage")),
@@ -151,6 +152,8 @@ const adminPost = v.object({
   translations: v.array(
     v.object({
       _id: v.id("postTranslations"),
+      _creationTime: v.number(),
+      postId: v.id("posts"),
       locale: localeValidator,
       slug: v.string(),
       title: v.string(),

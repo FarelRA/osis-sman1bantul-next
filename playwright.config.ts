@@ -1,4 +1,11 @@
 import { defineConfig } from "@playwright/test";
+import fs from "node:fs";
+
+// Local dev drives the system Helium browser (Chromium fork) — no Playwright
+// browser downloads on this machine. CI has no Helium and falls back to the
+// Playwright-managed Chromium installed by the workflow step.
+const HELIUM_PATH = "/usr/bin/helium-browser";
+const useHelium = fs.existsSync(HELIUM_PATH);
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -10,6 +17,9 @@ export default defineConfig({
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",
+    ...(useHelium
+      ? { launchOptions: { executablePath: HELIUM_PATH } }
+      : {}),
   },
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
