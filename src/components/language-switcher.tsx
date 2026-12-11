@@ -64,7 +64,7 @@ export function LanguageSwitcher() {
       variant="ghost"
       size="sm"
       onClick={handleSwitch}
-      aria-label={locale === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
+      aria-label={locale === "id" ? "EN: Switch to English" : "ID: Ganti ke Bahasa Indonesia"}
     >
       <Globe className="size-4" />
       {locale === "id" ? "EN" : "ID"}

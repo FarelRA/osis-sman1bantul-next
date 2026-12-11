@@ -13,10 +13,14 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
+  // E2E runs against the shared Convex dev deployment; allow retries in CI
+  // so transient deployment/data races do not fail the whole gate.
+  retries: process.env.CI ? 2 : 0,
   reporter: "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",
+    screenshot: "only-on-failure",
     ...(useHelium
       ? { launchOptions: { executablePath: HELIUM_PATH } }
       : {}),

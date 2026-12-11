@@ -55,7 +55,7 @@ async function switchFrom(locale: "id" | "en", path: string, suffix = "") {
 describe("LanguageSwitcher", () => {
   it("id home shows EN button and navigates to /en", async () => {
     const target = await switchFrom("id", "/");
-    expect(screen.getByRole("button")).toHaveAccessibleName("Switch to English");
+    expect(screen.getByRole("button")).toHaveAccessibleName("EN: Switch to English");
     expect(target).toBe("/en");
   });
 
