@@ -36,7 +36,10 @@ function toClientRedirect(request: NextRequest, response: NextResponse) {
   const target = targetUrl.pathname + targetUrl.search + targetUrl.hash;
   const jsTarget = JSON.stringify(target).replace(/</g, "\\u003c");
   const metaTarget = target.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const headers = new Headers(response.headers);
+  const headers = new Headers();
+  for (const [name, value] of response.headers) {
+    if (name.toLowerCase() !== "set-cookie") headers.append(name, value);
+  }
   for (const cookie of response.headers.getSetCookie()) {
     headers.append("set-cookie", cookie);
   }
@@ -78,22 +81,25 @@ function toClientRedirect(request: NextRequest, response: NextResponse) {
 function stripTrailingSlash(request: NextRequest): NextRequest {
   const { pathname } = request.nextUrl;
   if (pathname.length < 2 || !pathname.endsWith("/")) return request;
-  const url = request.nextUrl.clone();
+  // Plain URL, not a NextURL clone: constructing a NextRequest from a
+  // NextURL instance re-adds the trailing slash, so the strip would be lost.
+  const url = new URL(request.url);
   url.pathname = pathname.replace(/\/+$/, "") || "/";
   return new NextRequest(url, { headers: request.headers, method: request.method });
 }
 
 export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
-  const intlResponse = intlMiddleware(stripTrailingSlash(request));
+  const stripped = stripTrailingSlash(request);
+  const intlResponse = intlMiddleware(stripped);
   if (intlResponse.status >= 300 && intlResponse.status < 400) {
     return toClientRedirect(request, intlResponse);
   }
 
-  const segments = request.nextUrl.pathname.split("/").filter(Boolean);
+  const segments = stripped.nextUrl.pathname.split("/").filter(Boolean);
   const first = segments[0];
   const locale: "id" | "en" = first === "en" ? "en" : "id";
   const rest =
-    first === "en" ? "/" + segments.slice(1).join("/") : request.nextUrl.pathname;
+    first === "en" ? "/" + segments.slice(1).join("/") : stripped.nextUrl.pathname;
   const prefix = locale === "en" ? "/en" : "";
 
   const isProtected = PROTECTED_PREFIXES.some(

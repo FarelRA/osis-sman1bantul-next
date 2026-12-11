@@ -119,7 +119,7 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
                           passkeyId: p.passkeyId,
                           password,
                         });
-                        if (ok) toast.success(t("passkeyAdded"));
+                        if (ok) toast.success(t("passkeyRemoved"));
                       } catch (e) {
                         toast.error(
                           e instanceof Error ? e.message : t("errWrongPassword"),
