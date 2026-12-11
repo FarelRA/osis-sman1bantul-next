@@ -277,7 +277,14 @@
     "upcomingEvents": "Upcoming events",
     "totalForms": "Total forms",
     "noDataYet": "No data yet.",
-    "analyticsRetention": "Retention: 180 days. No IP/UA stored."
+    "analyticsRetention": "Retention: 180 days. No IP/UA stored.",
+    "membersNote": "Members note",
+    "logo": "Logo",
+    "number": "Number",
+    "teamPhoto": "Team photo",
+    "customRole": "Custom role",
+    "instagramUrl": "Instagram URL",
+    "frameRequired": "Frame image is required"
   },
   "Forms": {
     "title": "Forms",

@@ -170,7 +170,7 @@ export function OrganizationsDashboard() {
               <TextField id="org-tag" label={t("tagline")} value={tr.tagline} onChange={(v) => setTr({ ...tr, tagline: v })} />
               <TextareaField id="org-desc" label={t("description")} value={tr.description} onChange={(v) => setTr({ ...tr, description: v })} />
               <TextareaField id="org-content" label={t("content")} value={tr.content} onChange={(v) => setTr({ ...tr, content: v })} rows={6} />
-              <TextField id="org-members-note" label="Members note" value={tr.membersNote} onChange={(v) => setTr({ ...tr, membersNote: v })} />
+              <TextField id="org-members-note" label={t("membersNote")} value={tr.membersNote} onChange={(v) => setTr({ ...tr, membersNote: v })} />
               <TextareaField id="org-activities" label={t("activities")} value={tr.activitiesText} onChange={(v) => setTr({ ...tr, activitiesText: v })} />
             </FormSection>
             <FormSection title={t("status")}>
@@ -189,7 +189,7 @@ export function OrganizationsDashboard() {
               </div>
               <TextareaField id="org-socials" label={t("socials")} value={socialsText} onChange={setSocialsText} rows={3} />
               <ImageUploadField id="org-image" label={t("image")} storageId={imageStorageId} onChange={setImageStorageId} />
-              <ImageUploadField id="org-logo" label="Logo" storageId={logoStorageId} onChange={setLogoStorageId} />
+              <ImageUploadField id="org-logo" label={t("logo")} storageId={logoStorageId} onChange={setLogoStorageId} />
               <SwitchField id="org-pub" label={t("published")} checked={published} onCheckedChange={setPublished} />
             </FormSection>
             <div className="flex items-center gap-3">

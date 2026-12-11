@@ -277,7 +277,14 @@
     "upcomingEvents": "Acara mendatang",
     "totalForms": "Total formulir",
     "noDataYet": "Belum ada data.",
-    "analyticsRetention": "Retensi: 180 hari. Tanpa IP/UA tersimpan."
+    "analyticsRetention": "Retensi: 180 hari. Tanpa IP/UA tersimpan.",
+    "membersNote": "Catatan anggota",
+    "logo": "Logo",
+    "number": "Nomor",
+    "teamPhoto": "Foto tim",
+    "customRole": "Peran kustom",
+    "instagramUrl": "URL Instagram",
+    "frameRequired": "Gambar bingkai wajib diisi"
   },
   "Forms": {
     "title": "Formulir",

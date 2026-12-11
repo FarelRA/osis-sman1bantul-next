@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -46,6 +47,7 @@ export function ConfirmDeleteButton({
   confirmLabel: string;
   onConfirm: () => void;
 }) {
+  const common = useTranslations("Common");
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -59,8 +61,10 @@ export function ConfirmDeleteButton({
           <AlertDialogDescription>{confirmLabel}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{label}</AlertDialogAction>
+          <AlertDialogCancel>{common("cancel")}</AlertDialogCancel>
+          <AlertDialogAction aria-label={confirmLabel} onClick={onConfirm}>
+            {label}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

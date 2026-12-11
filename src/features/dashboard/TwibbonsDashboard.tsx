@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   ConfirmDeleteButton,
@@ -65,7 +66,7 @@ export function TwibbonsDashboard() {
 
   async function save() {
     if (!frameStorageId) {
-      toast.error("Frame image is required");
+      toast.error(t("frameRequired"));
       return;
     }
     try {
@@ -182,7 +183,6 @@ export function TwibbonsDashboard() {
   );
 }
 
-import { Input } from "@/components/ui/input";
 function InputFieldPlaceholder({
   value,
   onChange,

@@ -201,7 +201,7 @@ export function DivisionsDashboard() {
             <FormSection title={t("status")}>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Kind</label>
+                  <label className="text-sm font-medium">{t("kind")}</label>
                   <Select value={kind} onValueChange={(v) => setKind(v as "core" | "division")}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -210,11 +210,11 @@ export function DivisionsDashboard() {
                     </SelectContent>
                   </Select>
                 </div>
-                <TextField id="div-num" label="Number" type="number" value={number} onChange={setNumber} />
+                <TextField id="div-num" label={t("number")} type="number" value={number} onChange={setNumber} />
                 <TextField id="div-sort" label={t("sortOrder")} type="number" value={sortOrder} onChange={setSortOrder} />
               </div>
               <ImageUploadField id="div-image" label={t("image")} storageId={imageStorageId} onChange={setImageStorageId} />
-              <ImageUploadField id="div-team" label="Team photo" storageId={teamPhotoStorageId} onChange={setTeamPhotoStorageId} />
+              <ImageUploadField id="div-team" label={t("teamPhoto")} storageId={teamPhotoStorageId} onChange={setTeamPhotoStorageId} />
             </FormSection>
             <div className="flex items-center gap-3">
               <Button onClick={saveDivision}>{t("save")}</Button>
@@ -269,8 +269,8 @@ export function DivisionsDashboard() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <TextField id="mem-custom" label="Custom role" value={memberCustom} onChange={setMemberCustom} />
-                    <TextField id="mem-ig" label="Instagram URL" value={memberIg} onChange={setMemberIg} />
+                    <TextField id="mem-custom" label={t("customRole")} value={memberCustom} onChange={setMemberCustom} />
+                    <TextField id="mem-ig" label={t("instagramUrl")} value={memberIg} onChange={setMemberIg} />
                     <TextField id="mem-sort" label={t("sortOrder")} type="number" value={memberSort} onChange={setMemberSort} />
                   </div>
                   <ImageUploadField id="mem-photo" label={t("image")} storageId={memberPhoto} onChange={setMemberPhoto} />

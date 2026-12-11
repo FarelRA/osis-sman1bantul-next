@@ -82,7 +82,7 @@ export function BlogDashboard() {
           category: category || "Umum",
           authorName: authorName || "OSIS",
           coverStorageId,
-          publishedAt: isPublished ? Date.now() : undefined,
+          publishedAt: isPublished ? (selected?.publishedAt ?? Date.now()) : undefined,
           tags: tagsText.split(",").map((s) => s.trim()).filter(Boolean),
         },
         translations,
