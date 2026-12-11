@@ -30,7 +30,7 @@ export type PublicForm = {
   steps: StepDef[];
   quota: number;
   isOpen: boolean;
-  closedReason: "not_found" | "paused" | "window" | "full" | null;
+  closedReason: "paused" | "window" | "full" | null;
   documentVerification: { title: LocalizedString; timeoutSec: number } | null;
   payment: {
     feeIDR: number;

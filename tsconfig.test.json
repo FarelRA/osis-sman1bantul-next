@@ -7,8 +7,10 @@
   },
   "include": [
     "convex/**/*.test.ts",
+    "convex/**/*.test.tsx",
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
+    "src/test/**/*.ts",
     "vitest.config.ts"
   ],
   "exclude": ["node_modules"]

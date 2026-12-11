@@ -8,9 +8,9 @@ import { headers } from "next/headers";
 export async function getRequestOrigin(): Promise<URL> {
   const h = await headers();
   const forwardedHost = h.get("x-forwarded-host");
-  const host = forwardedHost ?? h.get("host");
+  const host = forwardedHost || h.get("host");
   const proto =
-    h.get("x-forwarded-proto") ??
+    h.get("x-forwarded-proto") ||
     (host?.startsWith("localhost") ? "http" : "https");
   if (host) return new URL(`${proto}://${host}`);
   return new URL("https://osis.farel.is-a.dev");

@@ -272,6 +272,13 @@ export const upsertDivision = mutation({
         });
       }
     }
+    // Delete translations the editor removed, but never the id row:
+    // divisions are always live and id is the fallback locale.
+    for (const row of existing) {
+      if (!seen.has(row.locale) && row.locale !== "id") {
+        await ctx.db.delete(row._id);
+      }
+    }
     return divisionId;
   },
 });
@@ -366,7 +373,10 @@ export const upsertProgram = mutation({
       .query("programTranslations")
       .withIndex("by_entity_locale", (q) => q.eq("programId", programId))
       .collect();
+    const seen = new Set<string>();
     for (const tr of translations) {
+      if (seen.has(tr.locale)) throw new Error("duplicate locale");
+      seen.add(tr.locale);
       const current = existing.find((r) => r.locale === tr.locale);
       if (current) {
         await ctx.db.patch(current._id, {
@@ -380,6 +390,11 @@ export const upsertProgram = mutation({
           title: tr.title,
           description: tr.description,
         });
+      }
+    }
+    for (const row of existing) {
+      if (!seen.has(row.locale) && row.locale !== "id") {
+        await ctx.db.delete(row._id);
       }
     }
     return programId;

@@ -16,7 +16,7 @@ export async function applyAssignment(
   form: Doc<"forms">,
 ): Promise<{ assignedClass?: string; assignedGate?: string }> {
   const settings = form.settings.assignment;
-  if (!settings || settings.classes.length === 0 || settings.gates.length === 0) {
+  if (!settings || (settings.classes.length === 0 && settings.gates.length === 0)) {
     return {};
   }
 
@@ -48,6 +48,7 @@ export async function applyAssignment(
   }
 
   const pick = (options: Array<{ name: string; max: number }>, counts: Map<string, number>) => {
+    if (options.length === 0) return undefined;
     const available = options.filter((o) => (counts.get(o.name) ?? 0) < o.max);
     const pool = available.length > 0 ? available : options;
     return pool[Math.floor(Math.random() * pool.length)]?.name;

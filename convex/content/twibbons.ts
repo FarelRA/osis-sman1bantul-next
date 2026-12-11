@@ -145,7 +145,10 @@ export const upsert = mutation({
     const twibbonId = id ?? (await ctx.db.insert("twibbons", base));
     if (id) await ctx.db.patch(id, base);
     const existing = await translationsFor(ctx, twibbonId);
+    const seen = new Set<string>();
     for (const tr of translations) {
+      if (seen.has(tr.locale)) throw new Error("duplicate locale");
+      seen.add(tr.locale);
       const current = existing.find((r) => r.locale === tr.locale);
       const slug = await uniqueSlug(
         async (locale, candidate) =>
@@ -175,6 +178,12 @@ export const upsert = mutation({
           captionTemplate: tr.captionTemplate,
           fields: tr.fields,
         });
+      }
+    }
+    for (const row of existing) {
+      if (!seen.has(row.locale)) {
+        if (row.locale === "id" && base.published) continue;
+        await ctx.db.delete(row._id);
       }
     }
     return twibbonId;

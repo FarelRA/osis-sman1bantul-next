@@ -50,9 +50,10 @@ export async function uniqueSlug(
     const rows = await findByLocaleSlug(locale, candidate);
     const clash = rows.find((r) => r._id !== excludeTranslationId);
     if (!clash) return candidate;
+    // Keep suffixing until a verified-free slug is found. Never return an
+    // unchecked candidate: two concurrent writers could pick the same one.
     candidate = `${wanted}-${n}`;
     n += 1;
-    if (n > 50) return `${wanted}-${Date.now().toString(36)}`;
   }
 }
 

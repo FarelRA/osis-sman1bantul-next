@@ -129,7 +129,12 @@ export function validateStepValues(
         break;
       }
       case "number": {
-        const n = typeof raw === "number" ? raw : Number(raw);
+        const n =
+          typeof raw === "number"
+            ? raw
+            : typeof raw === "string"
+              ? Number(raw)
+              : Number.NaN;
         if (!Number.isFinite(n)) { errors[field.key] = "invalid_number"; break; }
         if (field.validation?.min !== undefined && n < field.validation.min) errors[field.key] = "too_small";
         else if (field.validation?.max !== undefined && n > field.validation.max) errors[field.key] = "too_large";
@@ -137,7 +142,7 @@ export function validateStepValues(
         break;
       }
       case "date": {
-        if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(raw))) {
+        if (typeof raw !== "string" || !isRealCalendarDate(raw)) {
           errors[field.key] = "invalid_date";
           break;
         }
@@ -166,6 +171,21 @@ export function validateStepValues(
     }
   }
   return { errors, normalized };
+}
+
+/** True only for a real YYYY-MM-DD calendar date (rejects Feb 31 rollovers). */
+export function isRealCalendarDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
 }
 
 function checkLength(field: FieldDef, v: string, errors: Record<string, string>) {

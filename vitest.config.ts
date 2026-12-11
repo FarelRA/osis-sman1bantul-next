@@ -20,5 +20,20 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.{ts,tsx}", "convex/**/*.test.{ts,tsx}"],
     environment: "node",
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}", "convex/**/*.ts"],
+      exclude: [
+        "**/*.test.{ts,tsx}",
+        "**/*.d.ts",
+        "src/test/**",
+        "src/components/ui/**",
+        "convex/_generated/**",
+        "convex/emailTemplates.generated.ts",
+        "src/app/globals.css",
+      ],
+      reporter: ["text-summary", "text", "html", "lcov"],
+      reportsDirectory: "./coverage",
+    },
   },
 });

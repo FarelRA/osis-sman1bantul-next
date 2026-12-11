@@ -62,7 +62,7 @@ const publicForm = v.object({
   steps: v.array(stepDefValidator),
   quota: v.number(),
   isOpen: v.boolean(),
-  closedReason: v.union(v.literal("not_found"), v.literal("paused"), v.literal("window"), v.literal("full"), v.null()),
+  closedReason: v.union(v.literal("paused"), v.literal("window"), v.literal("full"), v.null()),
   documentVerification: v.union(
     v.object({ title: localizedStringValidator, timeoutSec: v.number() }),
     v.null(),
@@ -93,7 +93,11 @@ const publicForm = v.object({
   hasAssignment: v.boolean(),
 });
 
-/** Public projection for the wizard. Internal ids, keys, and admin settings are stripped. */
+/**
+ * Public projection for the wizard. Admin-only settings are stripped
+ * (unique/identity keys, timeouts, AI verification flags and attempt caps);
+ * step and field definitions pass through because the wizard renders them.
+ */
 export const getPublicForm = query({
   args: { slug: v.string() },
   returns: v.union(publicForm, v.null()),
