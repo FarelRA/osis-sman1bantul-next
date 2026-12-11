@@ -9,6 +9,7 @@ import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
 import { isLocale, routing, toLocale } from "@/i18n/routing";
 import { getRequestOrigin } from "@/lib/siteUrl";
 import { ThemeProvider } from "@/components/theme-provider";
+import { EmailPrefsSync } from "@/features/auth/EmailPrefsSync";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import "../globals.css";
@@ -77,7 +78,10 @@ export default async function LocaleLayout({
             <Suspense>
               <ConvexAuthNextjsServerProvider>
                 <NuqsAdapter>
-                  <TooltipProvider>{children}</TooltipProvider>
+                  <TooltipProvider>
+                    <EmailPrefsSync />
+                    {children}
+                  </TooltipProvider>
                 </NuqsAdapter>
               </ConvexAuthNextjsServerProvider>
             </Suspense>

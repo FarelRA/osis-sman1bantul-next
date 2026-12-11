@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useTheme } from "next-themes";
+import { useMutation } from "convex/react";
 import {
   useSignInWithEmailPassword,
   useSignUpWithEmailPassword,
@@ -26,6 +28,25 @@ type Mode = "login" | "register";
 export function LoginForm() {
   const t = useTranslations("Auth");
   const router = useRouter();
+  const locale = useLocale();
+  const { theme } = useTheme();
+  const rememberPrefs = useMutation(api.email.rememberEmailPreferences);
+
+  // Capture language/theme/domain BEFORE the auth mutation that sends mail,
+  // so verification/reset emails are personalized to this session. Best
+  // effort: personalization must never block authentication.
+  async function capturePrefs(address: string) {
+    try {
+      await rememberPrefs({
+        email: address,
+        locale: locale === "en" ? "en" : "id",
+        theme: theme === "light" || theme === "dark" ? theme : "system",
+        origin: window.location.origin,
+      });
+    } catch {
+      // ignore
+    }
+  }
   const { signIn, pending: signInPending } = useSignInWithEmailPassword(api.auth);
   const { signUp, pending: signUpPending } = useSignUpWithEmailPassword(api.auth);
   const { startPasswordRecovery, pending: recoveryPending } =
@@ -62,6 +83,7 @@ export function LoginForm() {
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    await capturePrefs(email);
     const result = await signIn({ email, password });
     if (result.status === "complete") {
       router.replace("/dashboard");
@@ -79,6 +101,7 @@ export function LoginForm() {
       setError(t("passwordMismatch"));
       return;
     }
+    await capturePrefs(email);
     const result = await signUp({ email, password });
     if (result.success) {
       setSentTo(email);
@@ -93,6 +116,7 @@ export function LoginForm() {
       setError(t("invalidEmail"));
       return;
     }
+    await capturePrefs(email);
     const result = await startPasswordRecovery({ email });
     if (result.success) {
       setSentTo(email);

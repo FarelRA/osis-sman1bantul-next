@@ -25,6 +25,18 @@ export default defineSchema({
     lastSignInAt: v.optional(v.number()),
   }),
 
+  // Personalization captured at register/login (and synced while signed
+  // in) so auth emails speak the user's language, link back to the domain
+  // they visited, and match their theme. Keyed by normalized email because
+  // the registration email is sent before any profile row exists.
+  emailPreferences: defineTable({
+    email: v.string(),
+    locale: localeValidator,
+    theme: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
+    origin: v.string(),
+    updatedAt: v.number(),
+  }).index("by_email", ["email"]),
+
   invites: defineTable({
     email: v.string(),
     role: v.union(

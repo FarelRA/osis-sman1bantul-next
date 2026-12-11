@@ -42,7 +42,7 @@ Auth path (single): **email + password** (register → email validation link →
 
 ## Passkeys (all hosts, per-origin RP)
 
-Passkeys are multi-origin: the server derives the RP ID from an exact origin allowlist (`https://osis.farel.is-a.dev` + www -> RP `farel.is-a.dev`, `https://osis.sman1bantul.sch.id` -> RP `sman1bantul.sch.id`, `http://localhost:3000` -> RP `localhost`; see `convex/passkeyMultiOrigin.ts`). One account can hold one passkey per origin — enrol separately on each host you sign in from (`/dashboard/security`). New passkey-only accounts start `pending` — promote them in `/dashboard/users`. Sign-in only — there is no passkey registration: create the account by email+password first (the email verification link completes registration; login itself never needs a link), log in, then enrol at `/dashboard/security`. Verified: convex-test start-ceremony checks per origin (`convex/passkeyMultiOrigin.test.ts`), headed browser round trip on localhost, e2e `tests/e2e/passkey.spec.ts`. Manual check still owed: one hardware-authenticator enrol + sign-in per host on your real devices.
+Passkeys are multi-origin: the server derives the RP ID from an exact origin allowlist (`https://osis.farel.is-a.dev` + www -> RP `farel.is-a.dev`, `https://osis.sman1bantul.sch.id` -> RP `sman1bantul.sch.id`, `http://localhost:3000` -> RP `localhost`; see `convex/passkeyMultiOrigin.ts`). One account can hold one passkey per origin — enrol separately on each host you sign in from (`/dashboard/security`). Sign-in only — there is no passkey registration: create the account by email+password first (the email verification link completes registration; login itself never needs a link), log in, then enrol at `/dashboard/security`. Verified: convex-test start-ceremony checks per origin (`convex/passkeyMultiOrigin.test.ts`), headed browser round trip on localhost, e2e `tests/e2e/passkey.spec.ts`. Manual check still owed: one hardware-authenticator enrol + sign-in per host on your real devices.
 
 ## Content seeding (fresh deployment)
 
@@ -53,6 +53,12 @@ pnpm convex run --prod content/seed:seedDev   # same on prod
 ```
 
 Sample content is replaced through the admin UI; there is **no data migration** from the old PHP site by design.
+
+## Auth emails (personalized, React Email)
+
+All auth mail (verification, password recovery, password-changed notice) is sent through the branded wrapper in `convex/email.ts`, which re-renders the library's text templates from React Email + Tailwind templates in `src/lib/email-templates/` (generated to static HTML/text at build time by `pnpm emails:generate`, which also runs inside `pnpm build`; output committed as `convex/emailTemplates.generated.ts` — regenerate after editing templates, never hand-edit).
+
+Personalization is captured client-side at register/login/recovery submit (`rememberEmailPreferences`: locale, theme, visited origin) and synced while signed in (`EmailPrefsSync`); resolution order at send time: profile `preferredLocale` -> captured prefs -> defaults (id / light / canonical link host). Links are rewritten to the captured origin (allowlisted hosts only). A stored "system" theme renders light.
 
 ## Backups & recovery
 

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useTheme } from "next-themes";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { ConvexHttpClient } from "convex/browser";
-import { useConvex, useConvexAuth } from "convex/react";
+import { useConvex, useConvexAuth, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,9 @@ export function PasskeyLogin() {
     () =>
       typeof window !== "undefined" && !("PublicKeyCredential" in window),
   );
+  const pageLocale = useLocale();
+  const { theme } = useTheme();
+  const rememberPrefs = useMutation(api.email.rememberEmailPreferences);
   // Finish mutations go through the SSR auth proxy (same pattern the
   // library hooks use): it moves the minted refresh token into an
   // httpOnly cookie and returns a slim bundle, which setSession accepts.
@@ -122,6 +126,12 @@ export function PasskeyLogin() {
     setPending(true);
     const origin = window.location.origin;
     try {
+      await rememberPrefs({
+        email,
+        locale: pageLocale === "en" ? "en" : "id",
+        theme: theme === "light" || theme === "dark" ? theme : "system",
+        origin,
+      }).catch(() => {});
       const start = await convex.mutation(api.passkeyMultiOrigin.startPasskeySignIn, {
         email,
         origin,

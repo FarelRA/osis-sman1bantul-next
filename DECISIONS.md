@@ -170,6 +170,11 @@ Owner directive supersedes the canonical-only RP amendment above: **passkeys wor
 
 Owner-directed removals, no legacy paths kept: (1) in-place login rendering at protected routes is gone — the proxy guard redirects to /login again, converted to blank-page client redirects by the proxy converter (school proxy still never sees a raw 3xx); (2) the username+passkey method and passkey sign-up are deleted entirely (library method unmounted, username component unmounted, callback union pruned) — the only path is register (email+password, email verification at registration only) -> login -> enrol passkey while signed in -> passkey sign-in by verified email; (3) the redundant /operator index page is deleted (operators use direct console links; their assigned forms list lives on the dashboard home); (4) verification landing renamed /sign-in-with-link -> /verify-email; (5) dev instant-validation noise disabled via `experimental.instantInsights.validationLevel: "manual-warning"` (routes opt in explicitly; production unaffected).
 
+
+### Amendment 2026-12-11 (night, owner-directed): personalized auth emails
+
+Auth emails are personalized per recipient: language (Indonesian/English), visited domain, and theme are captured at registration (and login/recovery submits, synced while signed in) into `emailPreferences`, resolved at send time (profile `preferredLocale` wins for existing accounts), and rendered from React Email + Tailwind templates (`src/lib/email-templates/`) generated to static HTML/text at build time (`pnpm emails:generate`, runs inside `pnpm build`) and substituted by the Convex wrapper (`convex/email.ts`). Links are rewritten to the captured origin (allowlisted hosts only). A stored "system" theme renders light (React Email inlines `dark:` without media queries, so a system variant would always render dark). TTL text is localized from the library's raw English duration per recipient language.
+
 **All items A1–I7 + Q1/Q2 are now closed. No further questions will be asked; build proceeds M0→M9.**
 
 ### Goal-clause closure notes (2026-12-11, verification round)

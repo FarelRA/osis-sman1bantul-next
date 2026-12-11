@@ -1,19 +1,41 @@
-import { v } from "convex/values";
-import { internalMutation, env } from "./_generated/server";
+import { v, ConvexError } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import { mutation, internalMutation } from "./_generated/server";
 import { components } from "./_generated/api";
+import { RP_ID_BY_ORIGIN } from "./passkeyMultiOrigin";
+import {
+  EMAIL_HTML,
+  EMAIL_SUBJECTS,
+  EMAIL_TEXT,
+} from "./emailTemplates.generated";
 
 /**
- * Branded email sending for every auth email.
+ * Branded, personalized auth email sending.
  *
  * All auth mail flows through one choke point — the `sendEmail` reference
  * handed to the email-password method (see auth.ts). The library sends
  * text-only templates with a TODO to let apps customize them, so this
- * wrapper keeps the library's subjects/links/TTLs (parsed from its text)
- * and re-renders them as styled OSIS HTML + clean plain text, then forwards
- * to the Resend component. Unknown kinds pass through untouched.
+ * wrapper keeps the library's links/TTLs (parsed from its text) and
+ * re-renders them from the React Email templates generated at build time
+ * (scripts/generate-email-templates.tsx), personalized per recipient:
+ *
+ *   locale  users.preferredLocale (synced on language switch), else the
+ *           preference captured at registration, else "id"
+ *   domain  the origin the user registered/visited from (captured in
+ *           emailPreferences), rewritten into the CTA link so mail always
+ *           lands back on the domain the user came from
+ *   theme   the dark/light preference captured at register/login and
+ *           synced while signed in ("system" renders light: mail clients
+ *           cannot be trusted with media-query dark variants)
+ *
+ * Preferences are captured client-side at register/login/recovery submit
+ * (`rememberEmailPreferences`) because the verification email is sent
+ * before any profile row exists; signed-in sync keeps them fresh.
  */
 
 export type EmailKind = "verify" | "recovery" | "passwordChanged" | "unknown";
+export type EmailLocale = "id" | "en";
+export type EmailThemePref = "light" | "dark" | "system";
 
 export function classifyEmail(subject: string, text: string): EmailKind {
   if (subject === "Your password was changed") return "passwordChanged";
@@ -40,10 +62,14 @@ export function translateDuration(en: string): string {
     .replace(/hour/g, "jam");
 }
 
+/**
+ * Extract the library's raw English duration ("1 hour", "10 minutes").
+ * Localization to Indonesian happens in renderBrandedEmail, per recipient
+ * locale — English emails must never show "1 jam".
+ */
 export function extractTtlText(text: string): string | null {
   const match = text.match(/stops working after ([^,]+),/);
-  const captured = match?.[1];
-  return captured ? translateDuration(captured) : null;
+  return match?.[1] ?? null;
 }
 
 function esc(value: string): string {
@@ -54,121 +80,121 @@ function esc(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-interface EmailCopy {
-  subject: string;
-  title: string;
-  intro: string;
-  cta?: string;
-  notice: string;
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
 }
 
-const COPY: Record<Exclude<EmailKind, "unknown">, EmailCopy> = {
-  verify: {
-    subject: "Verifikasi email kamu — OSIS SMAN 1 Bantul",
-    title: "Verifikasi email kamu",
-    intro:
-      "Klik tombol di bawah untuk memverifikasi alamat email ini dan menyelesaikan pendaftaran akun OSIS SMAN 1 Bantul kamu.",
-    cta: "Verifikasi email",
-    notice: "Jika kamu tidak merasa mendaftar, abaikan email ini.",
-  },
-  recovery: {
-    subject: "Atur ulang kata sandi — OSIS SMAN 1 Bantul",
-    title: "Atur ulang kata sandi",
-    intro:
-      "Kami menerima permintaan untuk mengatur ulang kata sandi akun kamu. Klik tombol di bawah untuk membuat kata sandi baru.",
-    cta: "Atur ulang kata sandi",
-    notice: "Jika kamu tidak meminta ini, abaikan email ini — kata sandi kamu tetap aman.",
-  },
-  passwordChanged: {
-    subject: "Kata sandi kamu diubah — OSIS SMAN 1 Bantul",
-    title: "Kata sandi berhasil diubah",
-    intro:
-      "Kata sandi akun OSIS SMAN 1 Bantul kamu baru saja diubah.",
-    notice:
-      "Jika ini bukan kamu, segera masuk dan ubah kata sandi kamu lagi, lalu hubungi pengurus OSIS.",
-  },
-};
+interface PrefsLike {
+  locale: string;
+  theme: string;
+  origin: string;
+}
 
-export function buildBrandedEmail(
+/**
+ * Resolve the personalization for one recipient. Pure, so the precedence
+ * rules are unit-testable: profile locale beats captured prefs; a stored
+ * "system" theme renders light; the link host is rewritten to the captured
+ * origin only when it is in the host allowlist.
+ */
+export function resolveEmailPrefs(args: {
+  profileLocale: string | null | undefined;
+  pref: PrefsLike | null;
+  link: string | null;
+}): { locale: EmailLocale; theme: "light" | "dark"; link: string | null } {
+  const locale: EmailLocale =
+    args.profileLocale === "en" || args.profileLocale === "id"
+      ? args.profileLocale
+      : args.pref?.locale === "en"
+        ? "en"
+        : "id";
+  const theme = args.pref?.theme === "dark" ? "dark" : "light";
+  let link = args.link;
+  if (link && args.pref && RP_ID_BY_ORIGIN[args.pref.origin]) {
+    try {
+      const url = new URL(link);
+      link = `${args.pref.origin}${url.pathname}${url.search}${url.hash}`;
+    } catch {
+      // Keep the library link untouched on any parse surprise.
+    }
+  }
+  return { locale, theme, link };
+}
+
+/** Render one generated template variant with link/TTL substituted. */
+export function renderBrandedEmail(
   kind: Exclude<EmailKind, "unknown">,
+  locale: EmailLocale,
+  theme: "light" | "dark",
   link: string | null,
   ttlText: string | null,
-  siteUrl: string,
-): { subject: string; html: string; text: string } {
-  const copy = COPY[kind];
-  const site = siteUrl.replace(/\/$/, "");
-  const expiryLine = ttlText
-    ? `Tautan berlaku ${ttlText} dan hanya dapat dibuka di browser tempat kamu memintanya.`
-    : "Tautan hanya dapat dibuka di browser tempat kamu memintanya.";
-  const showCta = copy.cta !== undefined && link !== null;
-
-  const html = `<!doctype html>
-<html lang="id"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(copy.subject)}</title></head>
-<body style="margin:0;padding:0;background:#eef1f8;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1c2440;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f8;padding:32px 12px;">
-<tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 8px 30px rgba(22,37,92,0.12);">
-<tr><td style="background:#16255c;padding:26px 32px;">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="padding-right:14px;vertical-align:middle;"><img src="${esc(site)}/logo.webp" width="46" height="46" alt="Logo OSIS" style="display:block;border-radius:10px;background:#ffffff;"></td>
-<td style="vertical-align:middle;">
-<div style="color:#ffffff;font-size:19px;font-weight:700;line-height:1.25;">OSIS SMAN 1 Bantul</div>
-<div style="color:#aebcf0;font-size:12.5px;line-height:1.4;">Situs resmi OSIS SMAN 1 Bantul</div>
-</td></tr></table>
-</td></tr>
-<tr><td style="padding:34px 34px 6px 34px;">
-<h1 style="margin:0 0 14px 0;font-size:22px;line-height:1.3;color:#16255c;">${esc(copy.title)}</h1>
-<p style="margin:0 0 6px 0;font-size:15px;line-height:1.65;color:#39415f;">${esc(copy.intro)}</p>
-</td></tr>
-${
-  showCta
-    ? `<tr><td style="padding:22px 34px 8px 34px;">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="border-radius:11px;background:#1d3a9e;">
-<a href="${esc(link)}" target="_blank" style="display:inline-block;padding:14px 30px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">${esc(copy.cta as string)}</a>
-</td></tr></table>
-</td></tr>`
-    : ""
+): { subject: string; html: string; text: string } | null {
+  const key = `${kind}:${locale}:${theme}`;
+  const html = EMAIL_HTML[key];
+  const text = EMAIL_TEXT[key];
+  const subject = EMAIL_SUBJECTS[`${kind}:${locale}`];
+  if (!html || !text || !subject) return null;
+  const ttl =
+    ttlText === null ? "" : locale === "id" ? translateDuration(ttlText) : ttlText;
+  return {
+    subject,
+    html: html
+      .replaceAll("__OSIS_LINK__", esc(link ?? ""))
+      .replaceAll("__OSIS_TTL__", esc(ttl)),
+    text: text
+      .replaceAll("__OSIS_LINK__", link ?? "")
+      .replaceAll("__OSIS_TTL__", ttl),
+  };
 }
-<tr><td style="padding:14px 34px 0 34px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1fa;border-radius:12px;">
-<tr><td style="padding:14px 18px;font-size:13px;line-height:1.6;color:#42508a;">
-${link ? `${esc(expiryLine)}<br>` : ""}${esc(copy.notice)}
-</td></tr></table>
-</td></tr>
-${
-  link
-    ? `<tr><td style="padding:20px 34px 4px 34px;">
-<p style="margin:0;font-size:12.5px;line-height:1.6;color:#7a83a8;">Tombol tidak berfungsi? Buka tautan ini di browser yang sama:</p>
-<p style="margin:6px 0 0 0;font-size:12.5px;line-height:1.6;word-break:break-all;"><a href="${esc(link)}" style="color:#1d3a9e;text-decoration:underline;">${esc(link)}</a></p>
-</td></tr>`
-    : ""
-}
-<tr><td style="padding:26px 34px 30px 34px;">
-<p style="margin:0;font-size:12px;line-height:1.6;color:#9aa3c4;">Email ini dikirim otomatis oleh sistem akun OSIS SMAN 1 Bantul. Jangan balas email ini.</p>
-</td></tr>
-</table>
-</td></tr>
-</table>
-</body></html>`;
 
-  const text = [
-    `OSIS SMAN 1 Bantul`,
-    ``,
-    copy.title,
-    ``,
-    copy.intro,
-    ``,
-    ...(link ? [copy.cta ? `${copy.cta}: ${link}` : link, ``, expiryLine, ``] : []),
-    copy.notice,
-    ``,
-    `— OSIS SMAN 1 Bantul`,
-  ].join("\n");
+const themeValidator = v.union(
+  v.literal("light"),
+  v.literal("dark"),
+  v.literal("system"),
+);
 
-  return { subject: copy.subject, html, text };
-}
+/**
+ * Capture (or refresh) the caller's email personalization. Called from the
+ * client at register/login/recovery submit — before the auth mutation that
+ * triggers the email — and synced while signed in on locale/theme/domain
+ * changes. The origin is validated against the host allowlist so a prefs
+ * row can never point mail at a foreign domain.
+ */
+export const rememberEmailPreferences = mutation({
+  args: {
+    email: v.string(),
+    locale: v.union(v.literal("id"), v.literal("en")),
+    theme: themeValidator,
+    origin: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { email, locale, theme, origin }) => {
+    if (!RP_ID_BY_ORIGIN[origin]) {
+      throw new ConvexError({
+        code: "INVALID_ORIGIN",
+        message: `Email origin is not allowed: ${origin}`,
+      });
+    }
+    const normalized = normalizeEmail(email);
+    if (!normalized.includes("@")) return null;
+    const existing = await ctx.db
+      .query("emailPreferences")
+      .withIndex("by_email", (q) => q.eq("email", normalized))
+      .unique();
+    const now = Date.now();
+    if (existing) {
+      await ctx.db.patch(existing._id, { locale, theme, origin, updatedAt: now });
+    } else {
+      await ctx.db.insert("emailPreferences", {
+        email: normalized,
+        locale,
+        theme,
+        origin,
+        updatedAt: now,
+      });
+    }
+    return null;
+  },
+});
 
 const sendEmailArgs = v.object({
   options: v.object({
@@ -202,8 +228,9 @@ const sendEmailArgs = v.object({
 
 /**
  * Drop-in replacement for the Resend component's sendEmail in the auth
- * sender config: re-renders library auth emails with branded templates and
- * forwards to the real Resend component. Unknown kinds pass through as-is.
+ * sender config: personalize + re-render library auth emails from the
+ * generated React Email templates, then forward to Resend. Unknown kinds
+ * pass through untouched.
  */
 export const sendBrandedEmail = internalMutation({
   args: sendEmailArgs,
@@ -214,10 +241,40 @@ export const sendBrandedEmail = internalMutation({
     if (kind === "unknown") {
       return await ctx.runMutation(components.resend.lib.sendEmail, args);
     }
-    const link = extractLink(text);
-    const ttlText = extractTtlText(text);
-    const siteUrl = env.SITE_URL ?? "https://osis.farel.is-a.dev";
-    const branded = buildBrandedEmail(kind, link, ttlText, siteUrl);
+
+    const toAddr = args.to[0] ?? "";
+    const normalized = normalizeEmail(toAddr);
+    const lookup = await ctx.runMutation(
+      components.authEmail.verifiedEmails.lookupEmail,
+      { email: normalized },
+    );
+    let profileLocale: string | null = null;
+    if (lookup.success) {
+      const profile = await ctx.db.get("users", lookup.userId as Id<"users">);
+      profileLocale = profile?.preferredLocale ?? null;
+    }
+    const prefRow = await ctx.db
+      .query("emailPreferences")
+      .withIndex("by_email", (q) => q.eq("email", normalized))
+      .unique();
+
+    const resolved = resolveEmailPrefs({
+      profileLocale,
+      pref: prefRow
+        ? { locale: prefRow.locale, theme: prefRow.theme, origin: prefRow.origin }
+        : null,
+      link: extractLink(text),
+    });
+    const branded = renderBrandedEmail(
+      kind,
+      resolved.locale,
+      resolved.theme,
+      resolved.link,
+      extractTtlText(text),
+    );
+    if (!branded) {
+      return await ctx.runMutation(components.resend.lib.sendEmail, args);
+    }
     return await ctx.runMutation(components.resend.lib.sendEmail, {
       ...args,
       subject: branded.subject,
