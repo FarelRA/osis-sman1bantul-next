@@ -99,7 +99,8 @@
       "treasurer": "Bendahara",
       "coordinator": "Koordinator",
       "member": "Anggota"
-    }
+    },
+    "members": "Anggota"
   },
   "Events": {
     "title": "Acara",

@@ -1,0 +1,39 @@
+import { expect, test } from "@playwright/test";
+
+test.describe("public site", () => {
+  test("home renders seeded hero + events (EN)", async ({ page }) => {
+    await page.goto("/en");
+    await expect(page.getByRole("heading", { name: "OSIS SMAN 1 Bantul" })).toBeVisible();
+    await expect(page.getByText("SINTESA 2026").first()).toBeVisible();
+  });
+
+  test("home renders in Indonesian at root locale path", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "OSIS SMAN 1 Bantul" })).toBeVisible();
+  });
+
+  test("events list and detail (RSVP block)", async ({ page }) => {
+    await page.goto("/en/events");
+    await page.getByRole("link", { name: /View event/ }).first().click();
+    await expect(page.getByRole("heading", { name: /SINTESA/, level: 1 })).toBeVisible();
+  });
+
+  test("council page lists divisions", async ({ page }) => {
+    await page.goto("/en/sekbid");
+    await expect(page.getByRole("heading", { name: "Student Council", level: 1 })).toBeVisible();
+  });
+
+  test("blog detail renders markdown", async ({ page }) => {
+    await page.goto("/en/blog");
+    const first = page.getByRole("link", { name: /Read more/ }).first();
+    if (await first.isVisible().catch(() => false)) {
+      await first.click();
+      await expect(page.locator("h1").first()).toBeVisible();
+    }
+  });
+
+  test("admin is guarded (redirects to login)", async ({ page }) => {
+    await page.goto("/en/admin");
+    await expect(page).toHaveURL(/\/en\/login$/);
+  });
+});

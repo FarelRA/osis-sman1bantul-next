@@ -4,7 +4,7 @@ import { Link, redirect } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
-import { TwibbonStudio } from "@/features/twibbon/TwibbonStudio";
+import { TwibbonStudio } from "@/features/twibbon/TwibbonStudioLazy";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 

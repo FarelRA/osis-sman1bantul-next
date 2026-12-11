@@ -89,7 +89,7 @@ function DivisionDetail({ division }: { division: Division }) {
       )}
       {division.members.length > 0 ? (
         <div>
-          <h3 className="mb-4 text-lg font-semibold">{t("title")}</h3>
+          <h3 className="mb-4 text-lg font-semibold">{t("members")}</h3>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {division.members.map((m) => (
               <Card key={m.id}>

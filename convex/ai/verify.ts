@@ -1,6 +1,6 @@
 "use node";
 
-import { generateText, Output } from "ai";
+import { generateText } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
 import { v } from "convex/values";
@@ -30,6 +30,47 @@ const paymentSchema = z.object({
   detected_account: z.string().nullable(),
   issues: z.array(z.string()),
 });
+
+/**
+ * Prompt-engineered structured output: the owner's gateway rejects
+ * response_format=json_schema (verified 2026-12-11 spike: Output.object
+ * fails with "could not parse the response" while plain JSON prompts work
+ * and the model judges images correctly). We instruct "ONLY a JSON object",
+ * extract the outermost {...}, and zod-parse. Any failure throws, which the
+ * caller records as an AI error -> human review queue (never auto-fail).
+ */
+export async function generateStructured<T>(
+  prompt: string,
+  schema: z.ZodType<T>,
+  bytes: Uint8Array,
+  mime: string,
+): Promise<T> {
+  const { model } = provider();
+  const { text } = await generateText({
+    model,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "file", mediaType: mime, data: bytes },
+        ],
+      },
+    ],
+  });
+  return parseStructuredJson(text, schema);
+}
+
+export function parseStructuredJson<T>(text: string, schema: z.ZodType<T>): T {
+  const cleaned = text.replace(/```(?:json)?/gi, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error(`AI response contained no JSON object: ${text.slice(0, 200)}`);
+  }
+  const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+  return schema.parse(parsed);
+}
 
 function provider() {
   const apiKey = process.env.AI_API_KEY;
@@ -84,22 +125,10 @@ export const runStudentIdVerification = internalAction({
       if (!reg?.documentStorageId) throw new Error("No document uploaded");
       const fullName = String(reg.data.full_name ?? reg.data.name ?? "Unknown");
       const school = String(reg.data.school_origin ?? "Unknown");
-      const prompt = `You are verifying a student or child ID card image. Check: (1) real physical card, not screenshot/photocopy/edited; (2) student/child ID; (3) readable name matches "${fullName}" (minor spelling/order differences OK); (4) readable school matches "${school}" (child IDs may omit school). Be lenient about abbreviations.`;
+      const prompt = `You are verifying a student or child ID card image. Check: (1) real physical card, not screenshot/photocopy/edited; (2) student/child ID; (3) readable name matches "${fullName}" (minor spelling/order differences OK); (4) readable school matches "${school}" (child IDs may omit school). Be lenient about abbreviations. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), name_match (boolean), school_match (boolean), is_physical_card (boolean), detected_name (string or null), detected_school (string or null), issues (array of strings).`;
       const { bytes, mime } = await fetchImageBytes(ctx, reg.documentStorageId);
-      const { model, modelId } = provider();
-      const { output } = await generateText({
-        model,
-        output: Output.object({ schema: studentIdSchema }),
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "file", mediaType: mime, data: bytes },
-            ],
-          },
-        ],
-      });
+      const modelId = process.env.AI_MODEL ?? "unknown";
+      const output = await generateStructured(prompt, studentIdSchema, bytes, mime);
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
         kind: "student_id",
@@ -155,22 +184,10 @@ export const runPaymentVerification = internalAction({
       const accounts = reg.bankAccounts
         .map((a, i) => `${i + 1}. ${a.bankName} - ${a.accountNumber} - ${a.accountHolder}`)
         .join("\n");
-      const prompt = `You are verifying a bank/wallet transfer confirmation screenshot. Expected fee: Rp${reg.feeIDR ?? "?"}. Valid destination accounts:\n${accounts || "(none configured)"}\nCheck: (1) real completed transaction screenshot, not edited; (2) status successful/completed; (3) amount matches expected fee; (4) destination matches ANY listed account; (5) transaction is recent. Report detected amount/account or null.`;
+      const prompt = `You are verifying a bank/wallet transfer confirmation screenshot. Expected fee: Rp${reg.feeIDR ?? "?"}. Valid destination accounts:\n${accounts || "(none configured)"}\nCheck: (1) real completed transaction screenshot, not edited; (2) status successful/completed; (3) amount matches expected fee; (4) destination matches ANY listed account; (5) transaction is recent. Report detected amount/account or null. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), amount_match (boolean), account_match (boolean), is_completed_transaction (boolean), detected_amount (number or null), detected_account (string or null), issues (array of strings).`;
       const { bytes, mime } = await fetchImageBytes(ctx, reg.paymentProofStorageId);
-      const { model, modelId } = provider();
-      const { output } = await generateText({
-        model,
-        output: Output.object({ schema: paymentSchema }),
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "file", mediaType: mime, data: bytes },
-            ],
-          },
-        ],
-      });
+      const modelId = process.env.AI_MODEL ?? "unknown";
+      const output = await generateStructured(prompt, paymentSchema, bytes, mime);
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
         kind: "payment",

@@ -28,3 +28,5 @@ Thumbs.db
 playwright-report/
 test-results/
 coverage/
+.vercel
+# (.env.local etc. already covered at top; !.env.example negation lives there)

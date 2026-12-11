@@ -75,6 +75,7 @@ export function Wizard({
   const startedRef = useRef(false);
   const startRegistration = useMutation(api.registrations.public.startRegistration);
 
+  const [startAttempt, setStartAttempt] = useState(0);
   useEffect(() => {
     if (claim !== null || startedRef.current || !form.isOpen) return;
     startedRef.current = true;
@@ -86,8 +87,11 @@ export function Wizard({
       })
       .catch(() => {
         startedRef.current = false;
+        if (startAttempt < 5) {
+          setTimeout(() => setStartAttempt((a) => a + 1), 1500);
+        }
       });
-  }, [claim, form.isOpen, form.slug, startRegistration]);
+  }, [claim, form.isOpen, form.slug, startRegistration, startAttempt]);
 
   if (!form.isOpen) {
     const reason =
@@ -105,7 +109,7 @@ export function Wizard({
   }
 
   if (!claim) {
-    return <p className="text-center text-muted-foreground">{t("uploading")}</p>;
+    return <p className="text-center text-muted-foreground">{t("restoring")}</p>;
   }
 
   return (

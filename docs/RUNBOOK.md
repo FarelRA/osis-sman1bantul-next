@@ -1,0 +1,68 @@
+# RUNBOOK — OSIS SMAN 1 Bantul (osis-sman1bantul-next)
+
+## Topology
+
+| Piece | Value |
+|---|---|
+| GitHub | `FarelRA/osis-sman1bantul-next` (public, GPL-3.0) |
+| Frontend | Vercel project `osis-sman1bantul-next` (team/account `farellrraa`, region sin1, framework nextjs, Node 22 via `.nvmrc`) |
+| App domain | `osis.farel.is-a.dev` (Cloudflare DNS CNAME → Vercel, DNS-only). `www.farel.is-a.dev` → 307 redirect to apex |
+| School domain | `osis.sman1bantul.sch.id` (school-managed; proxies/forwards to `osis.farel.is-a.dev` — school-side behaviour, not ours to configure) |
+| Convex dev | `energized-eel-526.convex.cloud` (team `farel`, project `osis-sman1bantul-next`) |
+| Convex prod | `patient-crab-773.convex.cloud` |
+| Mail | Resend, **only** from `noreply@osis.farelra.my.id` (send-only key; domain `osis.farelra.my.id`) |
+| AI | Owner OpenAI-compatible gateway (`AI_API_URL` env), model from `AI_MODEL` env |
+
+Secrets live in: machine `.env.local` (dev), Convex deployment envs (per deployment), Vercel project envs (production: `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `TRACKING_SECRET`). `.env.production` (gitignored) holds the prod Convex deploy key (`CONVEX_DEPLOY_KEY`). **Never print or commit secret values.**
+
+## Day-to-day deploy
+
+```bash
+pnpm install
+pnpm typecheck && pnpm lint && pnpm test
+pnpm convex dev --once            # push backend to DEV deployment (agent work)
+# prod backend:
+set -a; source .env.production; set +a   # exposes CONVEX_DEPLOY_KEY
+pnpm convex deploy                # pushes to PROD deployment (patient-crab-773)
+pnpm dlx vercel@latest --prod     # build + deploy frontend to prod
+```
+
+CI (`.github/workflows/ci.yml`) runs typecheck/lint/unit/build + Playwright on every push/PR. It does **not** deploy (no deploy secrets in GitHub) — deploys are the CLI commands above; this is deliberate.
+
+## First-admin bootstrap (per deployment)
+
+1. Ensure Convex env `ADMIN_EMAIL` = `farel@farel.is-a.dev`, `ADMIN_NAME` set (`pnpm convex env set --prod ADMIN_EMAIL …` for prod).
+2. Visit `/login`, enter that email, open the magic link **in the same browser** within 10 minutes.
+3. On landing, `users.claimRole` grants `site_admin` automatically. Verify at `/admin`.
+4. Invite everyone else from `/admin/users` (invites are claimed on their first sign-in). Pending users can be promoted manually there.
+5. Dev seed placeholder: `content/seed:seedSimpleForm` creates a `users` row named “Seed Admin (dev placeholder)” if no user exists — demote it to `pending` in `/admin/users` after real bootstrap.
+
+## Content seeding (fresh deployment)
+
+```bash
+pnpm convex run content/seed:seedDev          # sample site/divisions/events/orgs/posts (idempotent guard: refuses if posts exist)
+pnpm convex run content/seed:seedSimpleForm   # demo registration form pendaftaran-sintesa-2026
+pnpm convex run --prod content/seed:seedDev   # same on prod
+```
+
+Sample content is replaced through the admin UI; there is **no data migration** from the old PHP site by design.
+
+## Backups & recovery
+
+- Convex automated backups: enable/verify in dashboard → Settings → Backups (prod). Drill: restore into a scratch deployment, spot-check tables before trusting it.
+- Vercel: previous deployments remain available for instant rollback (dashboard → Deployments → Promote previous). Convex code rollback: `pnpm convex deploy` from the previous git commit (checkout in a worktree, deploy, return).
+- Schema changes are additive-only at launch; never drop a table/field in a rollback.
+
+## Incident basics
+
+- Site down: check `vercel ls`, dashboard deployment health; rollback per above.
+- Convex errors: `pnpm convex logs` (dev) / dashboard Logs for prod; `convex insights` via MCP skill if available.
+- Mail not arriving: Resend dashboard → Emails (key is send-only; check domain `osis.farelra.my.id` status there). OTP link only works in the browser that requested it.
+- School domain misbehaving while `osis.farel.is-a.dev` works: it's the school proxy — escalate to school IT with this runbook; nothing to fix on our side (app derives URLs per-request).
+- AI verification errors: registrations with `status='error'` AI rows fall into the human queue automatically; check gateway status/model envs (`AI_*`) only if errors spike.
+
+## Retention (automated crons)
+
+- Registration expiry: per-registration scheduled timer + hourly sweep.
+- Terminal registrations (rejected/expired/failed): files + field values purged after 90 days (cron).
+- Pageviews: pruned after 180 days (cron). No IP/UA is ever stored.

@@ -99,7 +99,8 @@
       "treasurer": "Treasurer",
       "coordinator": "Coordinator",
       "member": "Member"
-    }
+    },
+    "members": "Members"
   },
   "Events": {
     "title": "Events",
