@@ -326,8 +326,9 @@ export const saveStep = mutation({
         await verifyRegistration(ctx, updated, form);
       }
       const done = await ctx.db.get("registrations", reg._id);
+      if (!done) throw new Error("Registration disappeared during verification");
       return {
-        status: done?.status ?? "verified",
+        status: done.status,
         currentStepIndex: nextIndex,
         expiresAt: null,
       };

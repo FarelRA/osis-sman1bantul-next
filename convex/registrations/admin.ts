@@ -291,7 +291,8 @@ export const approveRegistration = mutation({
     });
     await verifyRegistration(ctx, reg, form);
     const fresh = await ctx.db.get("registrations", registrationId);
-    return fresh?.status ?? "verified";
+    if (!fresh) throw new Error("Registration disappeared during approval");
+    return fresh.status;
   },
 });
 
@@ -338,7 +339,12 @@ export const setAssignment = mutation({
       type: "assigned",
       actorKind: "admin",
       actorId: me._id,
-      detail: `class=${assignedClass ?? "-"} gate=${assignedGate ?? "-"}`,
+      detail: [
+          assignedClass ? `class=${assignedClass}` : null,
+          assignedGate ? `gate=${assignedGate}` : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
     });
     return null;
   },

@@ -23,8 +23,6 @@ function setup() {
   process.env.SITE_URL = "http://localhost:3000";
   process.env.CONVEX_CLOUD_URL =
     process.env.NEXT_PUBLIC_CONVEX_URL ?? "https://example.convex.cloud";
-  process.env.PASSKEY_RP_ID = "localhost";
-  process.env.PASSKEY_ORIGIN = "http://localhost:3000";
   const t = convexTest(schema, modules);
   registerCore(t);
   registerEmail(t);
@@ -34,7 +32,7 @@ function setup() {
   return t;
 }
 
-/** Real magic-link flow against the Resend stub; returns an authed client. */
+/** Real email+password registration flow against the Resend stub; returns an authed client. */
 async function signInAs(t: ReturnType<typeof setup>, email: string) {
   const client = t.withRequestMetadata({
     ip: "127.0.0.1",
@@ -63,7 +61,7 @@ async function signInAs(t: ReturnType<typeof setup>, email: string) {
   return client.withIdentity(sessionIdentity(result.tokens));
 }
 
-describe("magic-link auth + roles", () => {
+describe("email registration auth + roles", () => {
   test("bootstrap ADMIN_EMAIL claims site_admin on first sign-in", async () => {
     const t = setup();
     const asAdmin = await signInAs(t, ADMIN_EMAIL);

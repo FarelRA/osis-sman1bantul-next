@@ -93,7 +93,7 @@ export const getMe = query({
 });
 
 /**
- * Claim a real role after magic-link sign-in:
+ * Claim a real role after email verification sign-in:
  * bootstrap ADMIN_EMAIL -> site_admin; unexpired invite -> invited role
  * (consumed); otherwise stays "pending" until a site admin promotes them.
  */

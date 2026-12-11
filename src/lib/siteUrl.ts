@@ -16,4 +16,3 @@ export async function getRequestOrigin(): Promise<URL> {
   return new URL("https://osis.farel.is-a.dev");
 }
 
-export const FALLBACK_ORIGIN = "https://osis.farel.is-a.dev";

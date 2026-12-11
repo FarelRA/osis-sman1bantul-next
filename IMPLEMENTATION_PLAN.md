@@ -1,7 +1,7 @@
 # OSIS SMAN 1 Bantul, NEW Implementation Plan
 
 **Project:** `osis-sman1bantul-next` (working name, directory `Projects/osis-sman1bantul-next/`)
-**Status:** PLAN ONLY (no application code scaffolded yet). This document is the contract for the build.
+**Status:** Shipped. This document is the historical build contract; current operations live in `docs/RUNBOOK.md`, and later amendments in this file and `DECISIONS.md` supersede the original auth/route decisions recorded here.
 **Date:** 2026-12-11
 **Source of truth for the old system:** `Projects/osis-sman1bantul/` (synced from `farel@nodus:projects/apps/osis-sman1bantul/`, checksum-verified; PHP app, git `main` @ `2fbc230`)
 **This is NOT a rewrite.** It is a new build that uses the old system as junk-drawer reference: keep what is useful, improve it, throw the rest away. No data migration, no API compatibility, no pixel-parity UI. What must survive is *usefulness*.

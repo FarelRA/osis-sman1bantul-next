@@ -370,7 +370,11 @@ function FormStage({
         values: clean as never,
         fileStorageIds: fileIds as never,
         autosave: true,
-      }).catch(() => {});
+      }).catch((err) => {
+        // Autosave is best-effort (the next field change retries, and a
+        // stage mismatch after advancing is expected), but never silent.
+        console.warn("Wizard autosave failed", err);
+      });
     }, 1500);
   }
 

@@ -195,7 +195,12 @@ export async function verifyRegistration(
       await appendRegistrationEvent(ctx, fresh, {
         type: "assigned",
         actorKind: "system",
-        detail: `class=${assigned.assignedClass ?? "-"} gate=${assigned.assignedGate ?? "-"}`,
+        detail: [
+          assigned.assignedClass ? `class=${assigned.assignedClass}` : null,
+          assigned.assignedGate ? `gate=${assigned.assignedGate}` : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
       });
     }
   }

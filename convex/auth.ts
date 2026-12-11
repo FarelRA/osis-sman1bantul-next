@@ -11,7 +11,7 @@ import {
 //   register: email + password -> validation link (completeSignUp)
 //   login:    email + password
 //   then:     enrol a passkey on the SAME account (convex/passkeyEnroll.ts)
-//   later:    email + passkey sign-in (email is bound as the passkey username)
+//   later:    passkey sign-in by verified email (passkeyMultiOrigin.ts)
 // Magic-link sign-in was removed in this rework.
 const SITE_URL = env.SITE_URL ?? "http://localhost:3000";
 

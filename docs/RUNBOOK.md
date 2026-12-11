@@ -31,7 +31,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck/lint/unit/build + Playwright on e
 
 ## First-admin bootstrap (per deployment)
 
-Auth path (single): **email + password** (register → email validation link → land on `/sign-in-with-link`), then optionally enrol a passkey at `/dashboard/security` (password step-up; sign in afterwards with email + passkey on any host).
+Auth path (single): **email + password** (register → email validation link → land on `/verify-email`), then optionally enrol a passkey at `/dashboard/security` (password step-up; sign in afterwards with email + passkey on any host).
 
 1. Ensure Convex env `ADMIN_EMAIL` = `farel@farel.is-a.dev`, `ADMIN_NAME` set (`pnpm convex env set --prod ADMIN_EMAIL …` for prod).
 2. Visit `/login` → *Register*, create the account, open the validation link from your email **in the same browser** within 10 minutes.

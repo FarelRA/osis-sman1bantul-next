@@ -1,7 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
-import type { Doc, Id } from "../_generated/dataModel";
-import { requireFormAdminOrSite, requireRole } from "../lib/authz";
+import { requireFormAdminOrSite } from "../lib/authz";
 import { countsTowardQuota } from "../lib/registrationMachine";
 import { validateFormDefinition } from "../lib/formValidation";
 import {
@@ -53,24 +52,6 @@ export const listForms = query({
       });
     }
     return out;
-  },
-});
-
-export const getFormAdmin = query({
-  args: { id: v.id("forms") },
-  returns: v.union(formDoc, v.null()),
-  handler: async (ctx, { id }) => {
-    await requireFormAdminOrSite(ctx);
-    const f = await ctx.db.get("forms", id);
-    if (!f) return null;
-    const regs = await ctx.db
-      .query("registrations")
-      .withIndex("by_form_status", (q) => q.eq("formId", f._id))
-      .take(5000);
-    return {
-      ...f,
-      registrationCount: regs.filter((r) => countsTowardQuota(r.status)).length,
-    };
   },
 });
 
@@ -227,48 +208,3 @@ export const setFormStatus = mutation({
     return null;
   },
 });
-
-/** Hard delete with cascade (site_admin only). Prefer archiving via status. */
-export const removeForm = mutation({
-  args: { id: v.id("forms") },
-  returns: v.null(),
-  handler: async (ctx, { id }) => {
-    await requireRole(ctx, ["site_admin"]);
-    const regs = await ctx.db
-      .query("registrations")
-      .withIndex("by_form_code", (q) => q.eq("formId", id))
-      .take(5000);
-    for (const reg of regs) {
-      const values = await ctx.db
-        .query("registrationValues")
-        .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
-        .collect();
-      for (const vrow of values) await ctx.db.delete(vrow._id);
-      const events = await ctx.db
-        .query("registrationEvents")
-        .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
-        .collect();
-      for (const e of events) await ctx.db.delete(e._id);
-      const tokens = await ctx.db
-        .query("restoreTokens")
-        .withIndex("by_hash")
-        .take(5000);
-      for (const tok of tokens) {
-        if (tok.registrationId === reg._id) await ctx.db.delete(tok._id);
-      }
-      if (reg.documentStorageId) await ctx.storage.delete(reg.documentStorageId);
-      if (reg.paymentProofStorageId) await ctx.storage.delete(reg.paymentProofStorageId);
-      await ctx.db.delete(reg._id);
-    }
-    const staff = await ctx.db
-      .query("formStaff")
-      .withIndex("by_form_user", (q) => q.eq("formId", id))
-      .collect();
-    for (const s of staff) await ctx.db.delete(s._id);
-    await ctx.db.delete(id);
-    return null;
-  },
-});
-
-export type PublicForm = Doc<"forms">;
-export type { Id };

@@ -40,8 +40,8 @@
 | ID | Item | Default (will be used unless overridden) |
 |---|---|---|
 | C1 | **Locales**: `id` (default) + `en`. No RTL locales in v1 (`dir="ltr"` fixed). Adding a locale later = code change in routing + validator + messages (documented procedure) | Accept |
-| C2 | **URL strategy**: `localePrefix: 'as-needed'`. Indonesian at clean root paths (`/acara`, `/register/<slug>`, `/admin`), English prefixed (`/en/events`, `/en/register/<slug>`). Locale detection from `Accept-Language` + persisted cookie on first visit | Accept |
-| C3 | **Localized pathnames** for public content: ID `/tentang`, `/kontak`, `/acara`, `/ekskul`, `/komunitas` ↔ EN `/about`, `/contact`, `/events`, `/clubs`, `/communities`; shared: `/`, `/sekbid`, `/blog`, `/twibbon`. Functional routes identical both locales: `/login`, `/register/…`, `/restore/…`, `/admin/…`, `/operator/…` | Accept |
+| C2 | **URL strategy**: `localePrefix: 'as-needed'`. Indonesian at clean root paths (`/acara`, `/register/<slug>`, `/dashboard`), English prefixed (`/en/events`, `/en/register/<slug>`). Locale detection from `Accept-Language` + persisted cookie on first visit | Accept |
+| C3 | **Localized pathnames** for public content: ID `/tentang`, `/kontak`, `/acara`, `/ekskul`, `/komunitas` ↔ EN `/about`, `/contact`, `/events`, `/clubs`, `/communities`; shared: `/`, `/sekbid`, `/blog`, `/twibbon`. Functional routes identical both locales: `/login`, `/register/…`, `/restore/…`, `/dashboard/…`, `/operator/…` | Accept |
 | C4 | **Fallback chain**: missing EN translation → ID content shown (lists); detail slug opened under wrong locale → redirect to canonical locale URL. Metadata `hreflang` only for locales that actually have the content (+ `x-default` → ID) | Accept |
 | C5 | **Form content model**: form titles, step titles, field labels/placeholders/help/options **must have ID text**, EN optional (Pattern B embedded locale map; missing EN falls back to ID). Builder edits via an ID/EN toggle. Wizard *chrome* (buttons/errors) always fully localized via message files | Accept |
 | C6 | Date/number/currency formatting follows the URL locale (`Intl` via next-intl formatters); currency is always **IDR**; timezone always **Asia/Jakarta** for deadlines/day boundaries regardless of locale | Accept |
@@ -51,7 +51,7 @@
 | ID | Item | Default / action | Needed by |
 |---|---|---|---|
 | D1 | **First site-admin**: full name + email | **REQUIRED actual value** (no sensible default): `D1 name = …, email = …`, used for the bootstrap invite at M1 (dev) and re-invited on prod at M9 | M1 |
-| D2 | Initial form-admin(s): names + emails | Optional at build time (invite anytime from `/admin/users`). Supply now or later; build does not block | M3+ |
+| D2 | Initial form-admin(s): names + emails | Optional at build time (invite anytime from `/dashboard/users`). Supply now or later; build does not block | M3+ |
 | D3 | Operator pool | Invited per-event by form admins later; no pre-build action | M6+ |
 
 ## E. Content & brand inputs (entered in admin UI during M9, listed so nothing is "asked" later)
@@ -163,7 +163,7 @@ The gateway host (cpa.farel.at.eu.org) sits behind a Cloudflare Bot Fight JS cha
 
 ### Amendment 2026-12-11 (night, owner-requested): passkeys on ALL hosts (multi-origin RP)
 
-Owner directive supersedes the canonical-only RP amendment above: **passkeys work on every host** (canonical, www, school domain, localhost). WebAuthn binds a credential to one RP ID and our hosts share no registrable suffix, so the model is one account with one passkey credential per origin RP: the server derives the RP ID from an exact origin allowlist (`convex/passkeyMultiOrigin.ts`: farel.is-a.dev hosts -> `farel.is-a.dev`, school host -> `sman1bantul.sch.id`, localhost -> `localhost`) and runs the same component ceremonies the library recipe uses, minting sessions via a method-bound `authMutation` (`passkeyMultiOrigin` method, added to the users callback validator union). Enrolment (`convex/passkeyEnroll.ts`) is origin-aware the same way. The library's static-RP ceremonies remain exported for the canonical RP; the web client uses the multi-origin ceremonies on all hosts. School-domain sign-in no longer needs the email-link workaround for passkeys (email+password still fully supported there).
+Owner directive supersedes the canonical-only RP amendment above: **passkeys work on every host** (canonical, www, school domain, localhost). WebAuthn binds a credential to one RP ID and our hosts share no registrable suffix, so the model is one account with one passkey credential per origin RP: the server derives the RP ID from an exact origin allowlist (`convex/passkeyMultiOrigin.ts`: farel.is-a.dev hosts -> `farel.is-a.dev`, school host -> `sman1bantul.sch.id`, localhost -> `localhost`) and runs the same component ceremonies the library recipe uses, minting sessions via a method-bound `authMutation` (`passkeyMultiOrigin` method, added to the users callback validator union). Enrolment (`convex/passkeyEnroll.ts`) is origin-aware the same way. The library's static-RP username-passkey method was later deleted entirely (see latest-path cleanup amendment); the multi-origin ceremonies are the only passkey path. School-domain sign-in no longer needs the email-link workaround for passkeys (email+password still fully supported there).
 
 
 ### Amendment 2026-12-11 (night, owner-directed cleanup): latest-path only
