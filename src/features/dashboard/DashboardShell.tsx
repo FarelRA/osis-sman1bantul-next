@@ -77,13 +77,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   }
   if (me === null) return null;
 
-  // Operators work the form consoles via direct links (QR/bookmarks and
-  // their assigned-forms list on the dashboard home); the form builder
-  // (/dashboard/forms) is for form admins and site admins only.
   const visible = ITEMS.filter(
-    (i) =>
-      (!i.siteAdminOnly || role === "site_admin") &&
-      !(role === "operator" && i.href === "/dashboard/forms"),
+    (i) => !i.siteAdminOnly || role === "site_admin",
   );
 
   return (

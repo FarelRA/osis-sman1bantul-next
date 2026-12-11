@@ -147,17 +147,9 @@ export const roleValidator = v.union(
   v.literal("pending"),
   v.literal("site_admin"),
   v.literal("form_admin"),
-  v.literal("operator"),
 );
 export type Role = typeof roleValidator.type;
 
-export const operatorActionValidator = v.union(
-  v.literal("check_in"),
-  v.literal("payment"),
-  v.literal("merch"),
-  v.literal("location"),
-);
-export type OperatorAction = typeof operatorActionValidator.type;
 
 export const slugValidator = v.string();
 

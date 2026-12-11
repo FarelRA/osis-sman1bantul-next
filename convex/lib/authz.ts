@@ -45,29 +45,3 @@ export async function requireFormAdminOrSite(ctx: Ctx) {
   return requireRole(ctx, ["site_admin", "form_admin"]);
 }
 
-/** Staff scope for a form: site_admin always; form_admin always; operator only via formStaff row. */
-export async function getFormStaff(ctx: Ctx, formId: import("../_generated/dataModel").Id<"forms">) {
-  const profile = await getCurrentProfile(ctx);
-  if (profile === null) return null;
-  if (profile.role === "site_admin" || profile.role === "form_admin") {
-    return { profile, staff: null as null, isLead: true };
-  }
-  const userId = profile._id;
-  const staff = await ctx.db
-    .query("formStaff")
-    .withIndex("by_form_user", (q) => q.eq("formId", formId).eq("userId", userId))
-    .unique();
-  if (staff === null) return null;
-  return { profile, staff, isLead: staff.role === "lead" };
-}
-
-export async function requireFormStaff(
-  ctx: Ctx,
-  formId: import("../_generated/dataModel").Id<"forms">,
-) {
-  const result = await getFormStaff(ctx, formId);
-  if (result === null) {
-    throw new ConvexError({ code: "FORBIDDEN", message: "Not staff for this form" });
-  }
-  return result;
-}

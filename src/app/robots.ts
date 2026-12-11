@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/dashboard", "/operator", "/en/dashboard", "/en/operator", "/api/"],
+      disallow: ["/dashboard", "/en/dashboard", "/api/"],
     },
     sitemap: [
       "https://osis.farel.is-a.dev/sitemap.xml",

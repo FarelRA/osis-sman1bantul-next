@@ -72,7 +72,7 @@ describe("email registration auth + roles", () => {
     expect(me?.role).toBe("site_admin");
   });
 
-  test("unknown email stays pending; admin promotes; invite claims operator", async () => {
+  test("unknown email stays pending; admin promotes; invite claims form_admin", async () => {
     const t = setup();
     const asAdmin = await signInAs(t, ADMIN_EMAIL);
     await asAdmin.mutation(api.users.claimRole, {});
@@ -97,15 +97,15 @@ describe("email registration auth + roles", () => {
     });
     expect((await asGuest.query(api.users.getMe, {}))?.role).toBe("form_admin");
 
-    // Invite flow: new operator claims invited role once.
+    // Invite flow: new form admin claims invited role once.
     await asAdmin.mutation(api.users.createInvite, {
-      email: "Operator@Example.com",
-      role: "operator",
+      email: "formadmin@example.com",
+      role: "form_admin",
     });
-    const asOp = await signInAs(t, "operator@example.com");
-    expect(await asOp.mutation(api.users.claimRole, {})).toBe("operator");
+    const asOp = await signInAs(t, "formadmin@example.com");
+    expect(await asOp.mutation(api.users.claimRole, {})).toBe("form_admin");
     // Second claim is a no-op (role already set, invite consumed).
-    expect(await asOp.mutation(api.users.claimRole, {})).toBe("operator");
+    expect(await asOp.mutation(api.users.claimRole, {})).toBe("form_admin");
   });
 
   test("site admin cannot demote themselves; setPreferredLocale is per-user", async () => {
@@ -116,7 +116,7 @@ describe("email registration auth + roles", () => {
     await expect(
       asAdmin.mutation(api.users.setUserRole, {
         userId: me!._id,
-        role: "operator",
+        role: "form_admin",
       }),
     ).rejects.toThrow();
 
@@ -133,12 +133,12 @@ describe("email registration auth + roles", () => {
     await expect(
       asAdmin.mutation(api.users.createInvite, {
         email: "not-an-email",
-        role: "operator",
+        role: "form_admin",
       }),
     ).rejects.toThrow();
     await asAdmin.mutation(api.users.createInvite, {
       email: "dup@example.com",
-      role: "operator",
+      role: "form_admin",
     });
     await expect(
       asAdmin.mutation(api.users.createInvite, {

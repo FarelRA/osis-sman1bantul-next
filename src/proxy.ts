@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { routing } from "./i18n/routing";
 import { convexAuthNextjsProxy, nextjsProxyRedirect } from "@/lib/convexAuth";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/operator"];
+const PROTECTED_PREFIXES = ["/dashboard"];
 
 const intlMiddleware = createMiddleware(routing);
 

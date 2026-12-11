@@ -28,7 +28,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/format";
 
-const ROLES = ["pending", "operator", "form_admin", "site_admin"] as const;
+const ROLES = ["pending", "form_admin", "site_admin"] as const;
 type Role = (typeof ROLES)[number];
 
 export function UsersDashboard() {
@@ -40,16 +40,14 @@ export function UsersDashboard() {
   const revokeInvite = useMutation(api.users.revokeInvite);
 
   const [email, setEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<Role>("operator");
+  const [inviteRole, setInviteRole] = useState<"site_admin" | "form_admin">("form_admin");
 
   const roleLabel = (role: string) =>
     role === "site_admin"
       ? t("roleSiteAdmin")
       : role === "form_admin"
         ? t("roleFormAdmin")
-        : role === "operator"
-          ? t("roleOperator")
-          : t("rolePending");
+        : t("rolePending");
 
   if (users === undefined || invites === undefined) {
     return <p className="p-6 text-sm text-muted-foreground">{t("loading")}</p>;
@@ -67,7 +65,7 @@ export function UsersDashboard() {
             onSubmit={async (e) => {
               e.preventDefault();
               try {
-                await createInvite({ email, role: inviteRole as "site_admin" | "form_admin" | "operator" });
+                await createInvite({ email, role: inviteRole });
                 toast.success(t("saved"));
                 setEmail("");
               } catch (err) {
@@ -81,10 +79,9 @@ export function UsersDashboard() {
             </div>
             <div className="space-y-2">
               <Label>{t("role")}</Label>
-              <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as Role)}>
+              <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as "site_admin" | "form_admin")}>
                 <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="operator">{t("roleOperator")}</SelectItem>
                   <SelectItem value="form_admin">{t("roleFormAdmin")}</SelectItem>
                   <SelectItem value="site_admin">{t("roleSiteAdmin")}</SelectItem>
                 </SelectContent>

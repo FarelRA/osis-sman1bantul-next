@@ -39,8 +39,6 @@ export const recordPageView = mutation({
     if (
       cleanPath.startsWith("/dashboard") ||
       cleanPath.startsWith("/en/dashboard") ||
-      cleanPath.startsWith("/operator") ||
-      cleanPath.startsWith("/en/operator") ||
       cleanPath.startsWith("/login") ||
       cleanPath.startsWith("/en/login") ||
       cleanPath.startsWith("/auth") ||
