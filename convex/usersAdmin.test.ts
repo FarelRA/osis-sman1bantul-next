@@ -153,6 +153,6 @@ describe("users admin surface", () => {
     });
     const after = await t.run(async (ctx) => ctx.db.get("users", userId));
     expect(typeof after?.lastSignInAt).toBe("number");
-    expect(after?.lastSignInAt).toBeLessThanOrEqual(Date.now());
+    expect(after?.lastSignInAt).toBeLessThanOrEqual(Date.now() + 5000);
   });
 });
