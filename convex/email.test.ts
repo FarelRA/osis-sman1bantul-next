@@ -1,3 +1,6 @@
+import { setupAuthTest } from "@/test/convexAuthHarness";
+import { sentEmails } from "@convex-dev/auth/components/email/test";
+import { api } from "./_generated/api";
 import { describe, expect, it, test } from "vitest";
 import {
   classifyEmail,
@@ -112,36 +115,9 @@ describe("renderBrandedEmail", () => {
   });
 });
 
-import { convexTest } from "convex-test";
-import { registerCore } from "@convex-dev/auth/test";
-import { registerPassword } from "@convex-dev/auth/components/password/test";
-import {
-  registerEmail,
-  registerResendStub,
-  sentEmails,
-} from "@convex-dev/auth/components/email/test";
-import { api } from "./_generated/api";
-import schema from "./schema";
-
-function setupConvexTest() {
-  process.env.ADMIN_EMAIL = "admin@example.com";
-  process.env.ADMIN_NAME = "Site Admin";
-  process.env.RESEND_API_KEY = "test_resend_key";
-  process.env.SENDER_EMAIL = "noreply@osis.example.com";
-  process.env.SITE_URL = "http://localhost:3000";
-  process.env.CONVEX_CLOUD_URL =
-    process.env.NEXT_PUBLIC_CONVEX_URL ?? "https://example.convex.cloud";
-  const t = convexTest(schema, import.meta.glob("./**/*.ts"));
-  registerCore(t);
-  registerEmail(t);
-  registerPassword(t);
-  registerResendStub(t);
-  return t;
-}
-
 describe("personalized auth emails (convex-test)", () => {
   test("registration prefs personalize the verification email", async () => {
-    const t = setupConvexTest();
+    const t = setupAuthTest();
     const client = t.withRequestMetadata({
       ip: "127.0.0.1",
       userAgent: "convex-test",
@@ -170,7 +146,7 @@ describe("personalized auth emails (convex-test)", () => {
   });
 
   test("rememberEmailPreferences rejects non-allowlisted origins", async () => {
-    const t = setupConvexTest();
+    const t = setupAuthTest();
     await expect(
       t.mutation(api.email.rememberEmailPreferences, {
         email: "a@example.com",

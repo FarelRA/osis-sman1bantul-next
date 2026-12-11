@@ -7,6 +7,8 @@ Licence: GPL-3.0 (see `LICENSE`).
 
 - `docs/IMPLEMENTATION_PLAN.md`, the full build contract (architecture, schema, milestones M0 to M9)
 - `docs/DECISIONS.md` (every owner decision/credential/convention, recorded 2026-12-11)
+- `docs/TESTING.md` (test categories, harnesses, coverage scope, and how to run everything)
+- `docs/RUNBOOK.md` (operations: bootstrap, deploy, env, manual checks still owed)
 
 ## Development
 

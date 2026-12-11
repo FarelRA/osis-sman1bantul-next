@@ -30,65 +30,14 @@ describe("toBase64URL", () => {
   });
 });
 
-import { convexTest } from "convex-test";
-import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
-import { registerPassword } from "@convex-dev/auth/components/password/test";
-import {
-  registerEmail,
-  registerResendStub,
-  sentEmails,
-} from "@convex-dev/auth/components/email/test";
-import { registerPasskey } from "@convex-dev/auth/components/passkey/test";
+import { setupAuthTest, signInAs, type AuthTest } from "@/test/convexAuthHarness";
 import { api } from "./_generated/api";
-import schema from "./schema";
 
 function setupConvexTest() {
-  process.env.ADMIN_EMAIL = "admin@example.com";
-  process.env.ADMIN_NAME = "Site Admin";
-  process.env.RESEND_API_KEY = "test_resend_key";
-  process.env.SENDER_EMAIL = "noreply@osis.example.com";
-  process.env.SITE_URL = "http://localhost:3000";
-  process.env.CONVEX_CLOUD_URL =
-    process.env.NEXT_PUBLIC_CONVEX_URL ?? "https://example.convex.cloud";
-  const t = convexTest(schema, import.meta.glob("./**/*.ts"));
-  registerCore(t);
-  registerEmail(t);
-  registerPassword(t);
-  registerResendStub(t);
-  registerPasskey(t);
-  return t;
+  return setupAuthTest();
 }
 
-async function verifiedUser(
-  t: ReturnType<typeof setupConvexTest>,
-  email: string,
-) {
-  const client = t.withRequestMetadata({
-    ip: "127.0.0.1",
-    userAgent: "convex-test",
-  });
-  const signedUp = await client.mutation(api.auth.signUpWithEmailPassword, {
-    email,
-    password: "correct horse battery staple",
-  });
-  if (!signedUp.success) throw new Error("signUp failed");
-  const emails = await sentEmails(t);
-  const last = emails[emails.length - 1];
-  const body = `${last?.html ?? ""}\n${last?.text ?? ""}`;
-  const match = body.match(/code=([^"&<\s]+)/);
-  if (!match) throw new Error("no code in validation email");
-  const result = await client.mutation(
-    api.auth.completeSignUpWithEmailPassword,
-    {
-      emailCode: decodeURIComponent(match[1] as string),
-      browserSecret: signedUp.browserSecret,
-    },
-  );
-  if (result.status !== "complete") throw new Error("sign-up completion failed");
-  return client.withIdentity(sessionIdentity(result.tokens));
-}
-
-function metaClient(t: ReturnType<typeof setupConvexTest>) {
+function metaClient(t: AuthTest) {
   // lookupEmail rate-limiting reads the client IP: start challenges must
   // come from a client request, so tests pass request metadata like the
   // browser websocket does.
@@ -118,7 +67,7 @@ describe("multi-origin passkey sign-in (convex-test)", () => {
 
   test("verified account starts an authenticate ceremony with the per-origin RP ID", async () => {
     const t = setupConvexTest();
-    await verifiedUser(t, "member@example.com");
+    await signInAs(t, "member@example.com");
 
     const school = await metaClient(t).mutation(api.passkeyMultiOrigin.startPasskeySignIn, {
       email: "member@example.com",
@@ -156,7 +105,7 @@ describe("multi-origin passkey sign-in (convex-test)", () => {
 
   test("finish with a bogus authenticator response returns an error result, not a session", async () => {
     const t = setupConvexTest();
-    await verifiedUser(t, "finisher@example.com");
+    await signInAs(t, "finisher@example.com");
     const result = await metaClient(t).mutation(api.auth.finishPasskeySignIn, {
       origin: "https://osis.farel.is-a.dev",
       response: bogusResponse,

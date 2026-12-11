@@ -20,7 +20,14 @@ jobs:
         run: pnpm emails:generate && git diff --exit-code convex/emailTemplates.generated.ts
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
+      - run: pnpm test:coverage
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 14
       - name: Build (dev Convex URL placeholder, a public client URL and not a secret)
         run: pnpm build
         env:
@@ -41,3 +48,10 @@ jobs:
       - run: pnpm test:e2e
         env:
           NEXT_PUBLIC_CONVEX_URL: https://energized-eel-526.convex.cloud
+      - name: Upload Playwright traces and screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: test-results
+          retention-days: 14

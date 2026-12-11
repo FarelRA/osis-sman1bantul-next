@@ -1,64 +1,11 @@
-import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
-import { registerPassword } from "@convex-dev/auth/components/password/test";
-import {
-  registerEmail,
-  registerResendStub,
-  sentEmails,
-} from "@convex-dev/auth/components/email/test";
-import { registerPasskey } from "@convex-dev/auth/components/passkey/test";
+import { setupAuthTest, signInAs, TEST_ADMIN_EMAIL } from "@/test/convexAuthHarness";
 import { api } from "./_generated/api";
-import schema from "./schema";
 
-const modules = import.meta.glob("./**/*.ts");
-
-const ADMIN_EMAIL = "admin@example.com";
+const ADMIN_EMAIL = TEST_ADMIN_EMAIL;
 
 function setup() {
-  process.env.ADMIN_EMAIL = ADMIN_EMAIL;
-  process.env.ADMIN_NAME = "Site Admin";
-  process.env.RESEND_API_KEY = "test_resend_key";
-  process.env.SENDER_EMAIL = "noreply@osis.example.com";
-  process.env.SITE_URL = "http://localhost:3000";
-  process.env.CONVEX_CLOUD_URL =
-    process.env.NEXT_PUBLIC_CONVEX_URL ?? "https://example.convex.cloud";
-  const t = convexTest(schema, modules);
-  registerCore(t);
-  registerEmail(t);
-  registerPassword(t);
-  registerResendStub(t);
-  registerPasskey(t);
-  return t;
-}
-
-/** Real email+password registration flow against the Resend stub; returns an authed client. */
-async function signInAs(t: ReturnType<typeof setup>, email: string) {
-  const client = t.withRequestMetadata({
-    ip: "127.0.0.1",
-    userAgent: "convex-test",
-  });
-  const signedUp = await client.mutation(api.auth.signUpWithEmailPassword, {
-    email,
-    password: "correct horse battery staple",
-  });
-  if (!signedUp.success) throw new Error("signUp failed");
-  const emails = await sentEmails(t);
-  const last = emails[emails.length - 1];
-  const body = `${last?.html ?? ""}\n${last?.text ?? ""}`;
-  const match = body.match(/code=([^"&<\s]+)/);
-  if (!match) throw new Error("no code in validation email");
-  const result = await client.mutation(
-    api.auth.completeSignUpWithEmailPassword,
-    {
-      emailCode: decodeURIComponent(match[1] as string),
-      browserSecret: signedUp.browserSecret,
-    },
-  );
-  if (result.status !== "complete") {
-    throw new Error(`sign-up completion failed: ${JSON.stringify(result)}`);
-  }
-  return client.withIdentity(sessionIdentity(result.tokens));
+  return setupAuthTest();
 }
 
 describe("email registration auth + roles", () => {
