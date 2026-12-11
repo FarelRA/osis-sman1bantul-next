@@ -1,45 +1,19 @@
 import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
-import { convexAuthNextjsProxy, nextjsProxyRedirect } from "@/lib/convexAuth";
+import { convexAuthNextjsProxy } from "@/lib/convexAuth";
 
 const intlMiddleware = createMiddleware(routing);
 
-const PROTECTED_PREFIXES = ["/dashboard", "/operator"];
-
 /**
  * Single Next 16 proxy file: next-intl locale negotiation composed with the
- * Convex Auth session refresh/guard. Locale handling runs first (its
- * redirects/rewrites short-circuit), then auth guard redirects preserve the
- * request's locale prefix.
+ * Convex Auth session refresh. Authentication enforcement lives in the
+ * protected layouts (/dashboard, /operator), which render the sign-in view
+ * in place (HTTP 200) when unauthenticated — deliberately no HTTP redirects
+ * for protected routes: the school-domain proxy returns 500 for any 3xx
+ * upstream response, so document flows must be direct 200s there.
  */
-export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
-  const intlResponse = intlMiddleware(request);
-  if (intlResponse.status >= 300 && intlResponse.status < 400) {
-    return intlResponse;
-  }
-
-  const segments = request.nextUrl.pathname.split("/").filter(Boolean);
-  const first = segments[0];
-  const locale: "id" | "en" = first === "en" ? "en" : "id";
-  const rest =
-    first === "en"
-      ? "/" + segments.slice(1).join("/")
-      : request.nextUrl.pathname;
-  const prefix = locale === "en" ? "/en" : "";
-
-  const isProtected = PROTECTED_PREFIXES.some(
-    (p) => rest === p || rest.startsWith(p + "/"),
-  );
-  const authed = await isAuthenticated();
-
-  if (isProtected && !authed) {
-    return nextjsProxyRedirect(request, `${prefix}/login`);
-  }
-  if (rest === "/login" && authed) {
-    return nextjsProxyRedirect(request, `${prefix}/dashboard`);
-  }
-
-  return intlResponse;
+export default convexAuthNextjsProxy(async (request) => {
+  return intlMiddleware(request);
 });
 
 export const config = {

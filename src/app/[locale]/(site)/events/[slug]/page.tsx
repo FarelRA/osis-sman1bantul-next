@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { getPathname, Link, redirect } from "@/i18n/navigation";
+import { getPathname, Link } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
@@ -59,13 +59,16 @@ export default async function EventDetailPage({ params }: { params: Params }) {
   const { locale: rawLocale, slug } = await params;
   const locale = toLocale(rawLocale);
   setRequestLocale(locale);
-  const t = await getTranslations("Events");
+  let t = await getTranslations("Events");
   const data = await serverQuery(api.content.events.getPublic, { locale, slug }).catch(() => null);
   if (!data) notFound();
 
   const { event } = data;
+  // Render in place with the resolved locale instead of redirecting:
+  // the school-domain proxy 500s on 3xx upstream responses.
   if (event.resolvedLocale !== locale) {
-    redirect({ href: { pathname: "/events/[slug]", params: { slug: event.slug } }, locale: event.resolvedLocale });
+    setRequestLocale(event.resolvedLocale);
+    t = await getTranslations("Events");
   }
 
   return (

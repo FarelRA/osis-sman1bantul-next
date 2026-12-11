@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Link, redirect } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
@@ -36,15 +36,15 @@ export default async function BlogDetailPage({ params }: { params: Params }) {
   const { locale: rawLocale, slug } = await params;
   const locale = toLocale(rawLocale);
   setRequestLocale(locale);
-  const t = await getTranslations("Blog");
+  let t = await getTranslations("Blog");
   const data = await serverQuery(api.content.posts.getPublic, { locale, slug }).catch(() => null);
   if (!data) notFound();
   const { post } = data;
+  // Render in place with the resolved locale instead of redirecting:
+  // the school-domain proxy 500s on 3xx upstream responses.
   if (post.resolvedLocale !== locale) {
-    redirect({
-      href: { pathname: "/blog/[slug]", params: { slug: post.slug } },
-      locale: post.resolvedLocale,
-    });
+    setRequestLocale(post.resolvedLocale);
+    t = await getTranslations("Blog");
   }
 
   return (

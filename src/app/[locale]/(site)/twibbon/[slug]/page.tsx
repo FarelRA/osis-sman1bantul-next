@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Link, redirect } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
@@ -16,14 +16,14 @@ export default async function TwibbonDetailPage({
   const { locale: rawLocale, slug } = await params;
   const locale = toLocale(rawLocale);
   setRequestLocale(locale);
-  const t = await getTranslations("Twibbon");
+  let t = await getTranslations("Twibbon");
   const tw = await serverQuery(api.content.twibbons.getPublic, { locale, slug }).catch(() => null);
   if (!tw) notFound();
+  // Render in place with the resolved locale instead of redirecting:
+  // the school-domain proxy 500s on 3xx upstream responses.
   if (tw.resolvedLocale !== locale) {
-    redirect({
-      href: { pathname: "/twibbon/[slug]", params: { slug: tw.slug } },
-      locale: tw.resolvedLocale,
-    });
+    setRequestLocale(tw.resolvedLocale);
+    t = await getTranslations("Twibbon");
   }
 
   return (

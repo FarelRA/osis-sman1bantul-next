@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Link, redirect } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
@@ -65,7 +65,7 @@ export async function OrganizationDetailPage({
   const { locale: rawLocale, slug } = await params;
   const locale = toLocale(rawLocale);
   setRequestLocale(locale);
-  const t = await getTranslations("Organizations");
+  let t = await getTranslations("Organizations");
   const data = await serverQuery(api.content.organizations.getPublic, {
     locale,
     kind,
@@ -73,14 +73,11 @@ export async function OrganizationDetailPage({
   }).catch(() => null);
   if (!data) notFound();
   const org = data.organization;
+  // Render in place with the resolved locale instead of redirecting:
+  // the school-domain proxy 500s on 3xx upstream responses.
   if (org.resolvedLocale !== locale) {
-    redirect({
-      href: {
-        pathname: kind === "club" ? "/clubs/[slug]" : "/communities/[slug]",
-        params: { slug: org.slug },
-      },
-      locale: org.resolvedLocale,
-    });
+    setRequestLocale(org.resolvedLocale);
+    t = await getTranslations("Organizations");
   }
 
   return (
