@@ -35,7 +35,14 @@ export async function generateMetadata({
   const origin = await getRequestOrigin();
   return {
     metadataBase: origin,
-    icons: { icon: "/logo.webp", apple: "/logo.webp" },
+    icons: {
+      icon: [
+        { url: "/favicon.ico", sizes: "any" },
+        { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+        { url: "/logo.webp", type: "image/webp" },
+      ],
+      apple: "/apple-touch-icon.png",
+    },
     title: t("title"),
     description: t("description"),
     alternates: {
@@ -51,6 +58,14 @@ export async function generateMetadata({
       description: t("description"),
       locale: locale === "en" ? "en_US" : "id_ID",
       type: "website",
+      images: [
+        {
+          url: "/logo.webp",
+          width: 680,
+          height: 680,
+          alt: "Logo OSIS SMAN 1 Bantul",
+        },
+      ],
     },
   };
 }
