@@ -33,10 +33,8 @@ test.describe("public site", () => {
     }
   });
 
-  test("dashboard renders sign-in when unauthenticated", async ({ page }) => {
+  test("dashboard is guarded (redirects to login)", async ({ page }) => {
     await page.goto("/en/dashboard");
-    // No HTTP redirect by design (school-domain proxy 500s on 3xx):
-    // the sign-in view is served in place at the dashboard URL.
-    await expect(page.getByLabel(/Email/).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/en\/login$/);
   });
 });

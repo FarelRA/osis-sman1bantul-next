@@ -1,25 +1,22 @@
 import { v, ConvexError } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { env } from "./_generated/server";
 import { components } from "./_generated/api";
 import { requireSignedIn } from "./lib/authz";
+import { rpIdForOrigin } from "./passkeyMultiOrigin";
 
 /**
  * Passkey enrolment for email+password accounts (owner directive:
  * register with email+password, then acquire a passkey on the SAME account,
- * then sign in with email+passkey). The library's own add-passkey flow
- * requires re-authenticating with an existing passkey, so it cannot add a
- * first passkey to a password account; this module composes the component
- * primitives directly instead, gated by (a) a signed-in session and
- * (b) fresh password verification (step-up), and binds username=email so
- * the standard username+passkey sign-in accepts the email as identifier.
+ * then sign in with email+passkey). Enrolment composes the component
+ * primitives directly, gated by (a) a signed-in session and (b) fresh
+ * password verification (step-up). Sign-in identifies the account by its
+ * verified email (passkeyMultiOrigin.ts); the RP ID is derived from the
+ * allowlisted origin, so enrolment works on every host.
  */
 
-const rpId = () => env.PASSKEY_RP_ID ?? "localhost";
-const origins = () =>
-  env.PASSKEY_ORIGIN?.split(",").map((s) => s.trim()).filter(Boolean) ?? [
-    "http://localhost:3000",
-  ];
+// RP ID is derived from the allowlisted client origin (see
+// passkeyMultiOrigin.ts): enrolment works on every host, one credential
+// per origin RP on the same account.
 
 const registrationResponseValidator = v.object({
   id: v.string(),
@@ -45,13 +42,13 @@ const creationOptionsValidator = v.object({
       transports: v.optional(v.array(v.string())),
     }),
   ),
-  usernameBound: v.boolean(),
 });
 
 export const startEnrollPasskey = mutation({
-  args: { password: v.string() },
+  args: { password: v.string(), origin: v.string() },
   returns: creationOptionsValidator,
-  handler: async (ctx, { password }) => {
+  handler: async (ctx, { password, origin }) => {
+    const rpId = rpIdForOrigin(origin);
     const profile = await requireSignedIn(ctx);
     const userId = String(profile._id);
 
@@ -71,16 +68,6 @@ export const startEnrollPasskey = mutation({
       { userId },
     );
 
-    // Bind username=email so email+passkey sign-in resolves this account.
-    let usernameBound = false;
-    if (email) {
-      const bound = await ctx.runMutation(
-        components.authUsername.public.setUsername,
-        { userId, username: email },
-      );
-      usernameBound = bound.success;
-    }
-
     const start = await ctx.runMutation(
       components.authPasskey.registration.startRegistrationForExistingUser,
       { verifiedUserId: userId },
@@ -89,11 +76,10 @@ export const startEnrollPasskey = mutation({
     return {
       challenge: start.challenge,
       userHandle: start.userHandle,
-      rpId: rpId(),
+      rpId,
       rpName: "OSIS SMAN 1 Bantul",
       userName: email ?? profile.name ?? userId,
       excludeCredentials: start.excludeCredentials,
-      usernameBound,
     };
   },
 });
@@ -107,18 +93,19 @@ const finishResultValidator = v.object({
 export const finishEnrollPasskey = mutation({
   args: {
     response: registrationResponseValidator,
+    origin: v.string(),
     name: v.optional(v.string()),
   },
   returns: finishResultValidator,
-  handler: async (ctx, { response, name }) => {
+  handler: async (ctx, { response, origin, name }) => {
     const profile = await requireSignedIn(ctx);
     const result = await ctx.runMutation(
       components.authPasskey.registration
         ._internal_dangerous_finishRegistrationForExistingUser,
       {
         response,
-        expectedRpId: rpId(),
-        expectedOrigin: origins(),
+        expectedRpId: rpIdForOrigin(origin),
+        expectedOrigin: origin,
         verifiedUserId: String(profile._id),
         name,
       },

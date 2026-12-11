@@ -1,7 +1,9 @@
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
 import { routing } from "./i18n/routing";
-import { convexAuthNextjsProxy } from "@/lib/convexAuth";
+import { convexAuthNextjsProxy, nextjsProxyRedirect } from "@/lib/convexAuth";
+
+const PROTECTED_PREFIXES = ["/dashboard", "/operator"];
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -62,14 +64,16 @@ function toClientRedirect(request: NextRequest, response: NextResponse) {
 
 /**
  * Single Next 16 proxy file: next-intl locale negotiation composed with the
- * Convex Auth session refresh. Authentication enforcement lives in the
- * protected layouts (/dashboard, /operator), which render the sign-in view
- * in place (HTTP 200) when unauthenticated.
+ * Convex Auth session refresh and the protected-route guard. Guard and
+ * locale redirects are real HTTP redirects converted by toClientRedirect
+ * into blank-page client redirects, so they also survive the school-domain
+ * proxy (which 500s on raw 3xx).
  */
 /**
- * Trailing-slash normalization in the proxy itself (skipTrailingSlashRedirect
- * stays off): a request for /acara/ is handed to the intl middleware as
- * /acara, so no 308 is ever emitted; the page serves at the slash URL.
+ * Trailing-slash normalization in the proxy itself (Next's automatic
+ * trailing-slash redirect is disabled via skipTrailingSlashRedirect): a
+ * request for /acara/ is handed to the intl middleware as /acara, so no
+ * 308 is ever emitted; the page serves at the slash URL.
  */
 function stripTrailingSlash(request: NextRequest): NextRequest {
   const { pathname } = request.nextUrl;
@@ -79,8 +83,37 @@ function stripTrailingSlash(request: NextRequest): NextRequest {
   return new NextRequest(url, { headers: request.headers, method: request.method });
 }
 
-export default convexAuthNextjsProxy(async (request) => {
-  return toClientRedirect(request, intlMiddleware(stripTrailingSlash(request)));
+export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
+  const intlResponse = intlMiddleware(stripTrailingSlash(request));
+  if (intlResponse.status >= 300 && intlResponse.status < 400) {
+    return toClientRedirect(request, intlResponse);
+  }
+
+  const segments = request.nextUrl.pathname.split("/").filter(Boolean);
+  const first = segments[0];
+  const locale: "id" | "en" = first === "en" ? "en" : "id";
+  const rest =
+    first === "en" ? "/" + segments.slice(1).join("/") : request.nextUrl.pathname;
+  const prefix = locale === "en" ? "/en" : "";
+
+  const isProtected = PROTECTED_PREFIXES.some(
+    (p) => rest === p || rest.startsWith(p + "/"),
+  );
+  const authed = await isAuthenticated();
+
+  if (isProtected && !authed) {
+    return toClientRedirect(
+      request,
+      nextjsProxyRedirect(request, `${prefix}/login`),
+    );
+  }
+  if (rest === "/login" && authed) {
+    return toClientRedirect(
+      request,
+      nextjsProxyRedirect(request, `${prefix}/dashboard`),
+    );
+  }
+  return intlResponse;
 });
 
 export const config = {

@@ -127,9 +127,9 @@ export function UsersAdmin() {
             {users.map((u) => (
               <TableRow key={u._id}>
                 <TableCell>
-                  <div className="font-medium">{u.name ?? u.username ?? "—"}</div>
+                  <div className="font-medium">{u.name ?? "—"}</div>
                   <div className="text-xs text-muted-foreground">
-                    {u.email ?? (u.username ? `@${u.username}` : "")}
+                    {u.email ?? ""}
                   </div>
                 </TableCell>
                 <TableCell>

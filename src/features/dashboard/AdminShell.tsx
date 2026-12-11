@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -72,18 +71,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { signOut } = useAuthActions();
 
   const role = me?.role;
-  useEffect(() => {
-    if (role === "operator") router.replace("/operator");
-  }, [role, router]);
 
   if (me === undefined) {
     return <p className="p-6 text-sm text-muted-foreground">{common("loading")}</p>;
   }
   if (me === null) return null;
-  if (role === "operator") return null;
 
+  // Operators work the form consoles via direct links (QR/bookmarks and
+  // their assigned-forms list on the dashboard home); the form builder
+  // (/dashboard/forms) is for form admins and site admins only.
   const visible = ITEMS.filter(
-    (i) => !i.siteAdminOnly || role === "site_admin",
+    (i) =>
+      (!i.siteAdminOnly || role === "site_admin") &&
+      !(role === "operator" && i.href === "/dashboard/forms"),
   );
 
   return (

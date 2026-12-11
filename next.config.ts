@@ -8,6 +8,12 @@ const nextConfig: NextConfig = {
   // trailing slashes itself (the school-domain proxy 500s on 3xx).
   skipTrailingSlashRedirect: true,
   cacheComponents: true,
+  experimental: {
+    // Dev-only: don't run automatic Instant UI validation on every route
+    // (it errors on this app's client providers in dev; production is
+    // unaffected). Routes opt in explicitly with `export const instant`.
+    instantInsights: { validationLevel: "manual-warning" },
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

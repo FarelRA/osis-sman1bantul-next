@@ -19,7 +19,7 @@ import { Loader2 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 
 /** Landing page for the registration validation email (?code=…). */
-export function SignInWithLink() {
+export function VerificationLink() {
   return (
     <Suspense fallback={null}>
       <Inner />

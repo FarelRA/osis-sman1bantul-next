@@ -2,7 +2,10 @@ import { components, internal } from "./_generated/api";
 import { env } from "./_generated/server";
 import { setupConvexAuth } from "@convex-dev/auth/server";
 import { setupEmailPassword } from "@convex-dev/auth/methods/email-password/server";
-import { setupUsernamePasskey } from "@convex-dev/auth/methods/username-passkey/server";
+import {
+  createPasskeyFinish,
+  type AuthMutationBuilder,
+} from "./passkeyMultiOrigin";
 
 // Single identity path (owner directive 2026-12-11):
 //   register: email + password -> validation link (completeSignUp)
@@ -13,6 +16,21 @@ import { setupUsernamePasskey } from "@convex-dev/auth/methods/username-passkey/
 const SITE_URL = env.SITE_URL ?? "http://localhost:3000";
 
 const auth = setupConvexAuth({ component: components.auth });
+
+// Branded wrapper (convex/email.ts): re-renders the library's text-only
+// auth emails as styled OSIS HTML, then forwards to Resend.
+const brandedEmailSender: {
+  kind: "resend";
+  sendEmail: typeof components.resend.lib.sendEmail;
+  apiKey: string;
+  from: string;
+} = {
+  kind: "resend",
+  sendEmail: internal.email
+    .sendBrandedEmail as unknown as typeof components.resend.lib.sendEmail,
+  apiKey: env.RESEND_API_KEY,
+  from: `${env.SENDER_NAME ?? "OSIS SMAN 1 Bantul"} <${env.SENDER_EMAIL}>`,
+};
 
 export const { signOut, refreshSession, isAuthenticated } = auth;
 
@@ -29,15 +47,10 @@ export const {
 } = setupEmailPassword(auth, {
   component: components.authEmail,
   passwordComponent: components.authPassword,
-  emailSender: {
-    kind: "resend",
-    sendEmail: components.resend.lib.sendEmail,
-    apiKey: env.RESEND_API_KEY,
-    from: `${env.SENDER_NAME ?? "OSIS SMAN 1 Bantul"} <${env.SENDER_EMAIL}>`,
-  },
+  emailSender: brandedEmailSender,
   urls: {
-    signUp: `${SITE_URL}/sign-in-with-link`,
-    changeEmail: `${SITE_URL}/sign-in-with-link`,
+    signUp: `${SITE_URL}/verify-email`,
+    changeEmail: `${SITE_URL}/verify-email`,
     recovery: `${SITE_URL}/reset-password`,
   },
 }).attachUserCallbacks({
@@ -45,32 +58,24 @@ export const {
   onSignIn: internal.users.onSignIn,
 });
 
-// Username+passkey method: sign-in/up ceremonies. Passkey accounts created
-// here are separate pending users (admin promotes); email accounts enrol
-// passkeys via convex/passkeyEnroll.ts onto the SAME user row, after which
-// email-as-username + passkey signs in here. rpId is per-deployment static:
-// canonical host only (farel.is-a.dev prod / localhost dev).
-export const {
-  startSignInWithUsernamePasskey,
-  startAutofillSignInWithUsernamePasskey,
-  finishSignUpWithUsernamePasskey,
-  finishSignInWithUsernamePasskey,
-  listPasskeys,
-  renamePasskey,
-  startAddPasskey,
-  verifyAddPasskey,
-  finishAddPasskey,
-  startRemovePasskey,
-  finishRemovePasskey,
-} = setupUsernamePasskey(auth, {
-  component: components.authPasskey,
-  usernameComponent: components.authUsername,
-  rpId: env.PASSKEY_RP_ID ?? "localhost",
-  rpName: "OSIS SMAN 1 Bantul",
-  origin: env.PASSKEY_ORIGIN?.split(",").map((s) => s.trim()) ?? [
-    "http://localhost:3000",
-  ],
-}).attachUserCallbacks({
+// Passkey sign-in (finish): the component ceremony with the RP ID derived
+// from the allowlisted origin (convex/passkeyMultiOrigin.ts), bound through
+// the core's method binder under its own method name; `bindMethod` is
+// library-internal until the custom-method API is stable, hence the cast.
+// There is no passkey sign-up and no username-passkey method: accounts are
+// created by email+password registration only, then enrol a passkey while
+// signed in (convex/passkeyEnroll.ts).
+const bindableAuth = auth as unknown as {
+  bindMethod(args: {
+    name: string;
+    createUser: unknown;
+    onSignIn: unknown;
+  }): { authMutation: AuthMutationBuilder };
+};
+const { authMutation } = bindableAuth.bindMethod({
+  name: "passkeyMultiOrigin",
   createUser: internal.users.createUser,
   onSignIn: internal.users.onSignIn,
 });
+
+export const finishPasskeySignIn = createPasskeyFinish(authMutation);

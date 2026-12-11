@@ -8,7 +8,6 @@ import {
   sentEmails,
 } from "@convex-dev/auth/components/email/test";
 import { registerPasskey } from "@convex-dev/auth/components/passkey/test";
-import { registerUsername } from "@convex-dev/auth/components/username/test";
 import { api } from "./_generated/api";
 import schema from "./schema";
 
@@ -32,7 +31,6 @@ function setup() {
   registerPassword(t);
   registerResendStub(t);
   registerPasskey(t);
-  registerUsername(t);
   return t;
 }
 
@@ -153,13 +151,3 @@ describe("magic-link auth + roles", () => {
   });
 });
 
-describe("passkey method wiring", () => {
-  test("malformed username is rejected before any ceremony", async () => {
-    const t = setup();
-    const result = await t.mutation(
-      api.auth.startSignInWithUsernamePasskey,
-      { username: " alice " },
-    );
-    expect(result.success).toBe(false);
-  });
-});

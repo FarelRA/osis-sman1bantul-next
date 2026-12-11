@@ -37,7 +37,7 @@ export const routing = defineRouting({
     "/twibbon/[slug]": "/twibbon/[slug]",
     "/login": "/login",
     "/reset-password": "/reset-password",
-    "/sign-in-with-link": "/sign-in-with-link",
+    "/verify-email": "/verify-email",
     "/register/[formSlug]": "/register/[formSlug]",
     "/register/[formSlug]/status/[code]": "/register/[formSlug]/status/[code]",
     "/restore/[token]": "/restore/[token]",
@@ -56,7 +56,6 @@ export const routing = defineRouting({
     "/dashboard/forms/[formId]": "/dashboard/forms/[formId]",
     "/dashboard/forms/[formId]/registrations":
       "/dashboard/forms/[formId]/registrations",
-    "/operator": "/operator",
     "/operator/[formSlug]": "/operator/[formSlug]",
   },
 });

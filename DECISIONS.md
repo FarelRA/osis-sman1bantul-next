@@ -160,6 +160,16 @@ Owner directive supersedes the magic-link amendment above: **email+password regi
 
 The gateway host (cpa.farel.at.eu.org) sits behind a Cloudflare Bot Fight JS challenge that rejects datacenter egress (Convex + Vercel IPs) on POST /v1/* regardless of User-Agent (error 1010 / "Just a moment…"; GET /v1/models passes). Ruled out by probe: browser UA, provider headers/fetch wrapper, WAF skip rule, security_level=essentially_off, same-zone Worker passthrough (bot check runs before Workers). **Permanent fix:** server-to-server calls go `/api/ai-verify` (Vercel route, `AI_PROXY_SECRET`-gated) which connects directly to the DNS-only origin IP with SNI/Host = public hostname over verified TLS (`AI_ORIGIN_IP` env, Node https custom fetch). Convex actions delegate to the proxy (`AI_PROXY_URL`), never call the gateway directly. Verified end-to-end: scored verdict (payment) through a real registration + human override; experimental CF rules added during diagnosis were removed again. If the origin IP/hosting changes, update `AI_ORIGIN_IP` only.
 
+
+### Amendment 2026-12-11 (night, owner-requested): passkeys on ALL hosts (multi-origin RP)
+
+Owner directive supersedes the canonical-only RP amendment above: **passkeys work on every host** (canonical, www, school domain, localhost). WebAuthn binds a credential to one RP ID and our hosts share no registrable suffix, so the model is one account with one passkey credential per origin RP: the server derives the RP ID from an exact origin allowlist (`convex/passkeyMultiOrigin.ts`: farel.is-a.dev hosts -> `farel.is-a.dev`, school host -> `sman1bantul.sch.id`, localhost -> `localhost`) and runs the same component ceremonies the library recipe uses, minting sessions via a method-bound `authMutation` (`passkeyMultiOrigin` method, added to the users callback validator union). Enrolment (`convex/passkeyEnroll.ts`) is origin-aware the same way. The library's static-RP ceremonies remain exported for the canonical RP; the web client uses the multi-origin ceremonies on all hosts. School-domain sign-in no longer needs the email-link workaround for passkeys (email+password still fully supported there).
+
+
+### Amendment 2026-12-11 (night, owner-directed cleanup): latest-path only
+
+Owner-directed removals, no legacy paths kept: (1) in-place login rendering at protected routes is gone — the proxy guard redirects to /login again, converted to blank-page client redirects by the proxy converter (school proxy still never sees a raw 3xx); (2) the username+passkey method and passkey sign-up are deleted entirely (library method unmounted, username component unmounted, callback union pruned) — the only path is register (email+password, email verification at registration only) -> login -> enrol passkey while signed in -> passkey sign-in by verified email; (3) the redundant /operator index page is deleted (operators use direct console links; their assigned forms list lives on the dashboard home); (4) verification landing renamed /sign-in-with-link -> /verify-email; (5) dev instant-validation noise disabled via `experimental.instantInsights.validationLevel: "manual-warning"` (routes opt in explicitly; production unaffected).
+
 **All items A1–I7 + Q1/Q2 are now closed. No further questions will be asked; build proceeds M0→M9.**
 
 ### Goal-clause closure notes (2026-12-11, verification round)

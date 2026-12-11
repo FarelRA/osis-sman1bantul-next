@@ -31,7 +31,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck/lint/unit/build + Playwright on e
 
 ## First-admin bootstrap (per deployment)
 
-Auth path (single): **email + password** (register → email validation link → land on `/sign-in-with-link`), then optionally enrol a passkey at `/dashboard/security` (password step-up; sign-in afterwards with email + passkey on the canonical domain).
+Auth path (single): **email + password** (register → email validation link → land on `/sign-in-with-link`), then optionally enrol a passkey at `/dashboard/security` (password step-up; sign in afterwards with email + passkey on any host).
 
 1. Ensure Convex env `ADMIN_EMAIL` = `farel@farel.is-a.dev`, `ADMIN_NAME` set (`pnpm convex env set --prod ADMIN_EMAIL …` for prod).
 2. Visit `/login` → *Register*, create the account, open the validation link from your email **in the same browser** within 10 minutes.
@@ -40,9 +40,9 @@ Auth path (single): **email + password** (register → email validation link →
 4. Invite everyone else from `/dashboard/users` (invites are claimed on their first sign-in). Pending users can be promoted manually there.
 5. `Legacy import` is the content-import service profile (`site_admin`, no login) — demote it to `pending` once imports are done with.
 
-## Passkeys (canonical host only)
+## Passkeys (all hosts, per-origin RP)
 
-Passkey sign-in/up uses RP `farel.is-a.dev` (prod) / `localhost` (dev) — set via `PASSKEY_RP_ID`/`PASSKEY_ORIGIN` Convex envs. On the school domain (`osis.sman1bantul.sch.id`) passkeys cannot work (different registrable domain); use the email link there. New passkey accounts start `pending` — promote them in `/dashboard/users`. Manual check still owed: one headed-browser passkey registration + sign-in on `https://osis.farel.is-a.dev/login` with a real/virtual authenticator (headless CI cannot complete the ceremony — see `tests/e2e/passkey.spec.ts`).
+Passkeys are multi-origin: the server derives the RP ID from an exact origin allowlist (`https://osis.farel.is-a.dev` + www -> RP `farel.is-a.dev`, `https://osis.sman1bantul.sch.id` -> RP `sman1bantul.sch.id`, `http://localhost:3000` -> RP `localhost`; see `convex/passkeyMultiOrigin.ts`). One account can hold one passkey per origin — enrol separately on each host you sign in from (`/dashboard/security`). New passkey-only accounts start `pending` — promote them in `/dashboard/users`. Sign-in only — there is no passkey registration: create the account by email+password first (the email verification link completes registration; login itself never needs a link), log in, then enrol at `/dashboard/security`. Verified: convex-test start-ceremony checks per origin (`convex/passkeyMultiOrigin.test.ts`), headed browser round trip on localhost, e2e `tests/e2e/passkey.spec.ts`. Manual check still owed: one hardware-authenticator enrol + sign-in per host on your real devices.
 
 ## Content seeding (fresh deployment)
 

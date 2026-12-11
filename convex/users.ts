@@ -21,7 +21,7 @@ const createUserMethodValidator = v.union(
     profile: v.object({}),
   }),
   v.object({
-    name: v.literal("usernamePasskey"),
+    name: v.literal("passkeyMultiOrigin"),
     profile: v.object({}),
   }),
 );
@@ -59,15 +59,6 @@ const userProfileValidator = v.object({
   email: v.union(v.string(), v.null()),
   lastSignInAt: v.optional(v.number()),
 });
-
-async function usernameFor(
-  ctx: Ctx,
-  userId: Id<"users">,
-): Promise<string | null> {
-  return await ctx.runQuery(components.authUsername.public.getUsername, {
-    userId: String(userId),
-  });
-}
 
 async function primaryEmail(
   ctx: Ctx,
@@ -168,7 +159,6 @@ export const listUsers = query({
       role: roleValidator,
       preferredLocale: localeValidator,
       email: v.union(v.string(), v.null()),
-      username: v.union(v.string(), v.null()),
       lastSignInAt: v.optional(v.number()),
     }),
   ),
@@ -183,7 +173,6 @@ export const listUsers = query({
         role: u.role,
         preferredLocale: u.preferredLocale,
         email: await primaryEmail(ctx, u._id),
-        username: await usernameFor(ctx, u._id),
         lastSignInAt: u.lastSignInAt,
       });
     }
@@ -276,7 +265,6 @@ export const listAssignableUsers = query({
       _id: v.id("users"),
       name: v.optional(v.string()),
       email: v.union(v.string(), v.null()),
-      username: v.union(v.string(), v.null()),
       role: roleValidator,
     }),
   ),
@@ -290,7 +278,6 @@ export const listAssignableUsers = query({
         _id: u._id,
         name: u.name,
         email: await primaryEmail(ctx, u._id),
-        username: await usernameFor(ctx, u._id),
         role: u.role,
       });
     }

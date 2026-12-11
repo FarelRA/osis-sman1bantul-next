@@ -24,16 +24,12 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
   const removePasskey = useMutation(api.passkeyEnroll.removeMyPasskey);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [isSchoolHost] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.location.hostname === "osis.sman1bantul.sch.id",
-  );
 
   async function enroll() {
     setBusy(true);
     try {
-      const opts = await startEnroll({ password });
+      const origin = window.location.origin;
+      const opts = await startEnroll({ password, origin });
       const credential = await navigator.credentials.create({
         publicKey: {
           challenge: bytesToArrayBuffer(opts.challenge),
@@ -70,6 +66,7 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
       ).toJSON();
       const result = await finishEnroll({
         response: response as never,
+        origin,
       });
       if (!result.success) {
         toast.error(result.error ?? t("genericError"));
@@ -95,11 +92,6 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
           <CardDescription>{t("enrolledNote")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isSchoolHost ? (
-            <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              {t("canonicalHostNote")}
-            </p>
-          ) : null}
           {passkeys === undefined ? (
             <p className="text-sm text-muted-foreground">…</p>
           ) : passkeys.length === 0 ? (

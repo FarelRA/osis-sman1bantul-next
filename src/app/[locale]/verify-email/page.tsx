@@ -1,8 +1,8 @@
 import { setRequestLocale } from "next-intl/server";
-import { SignInWithLink } from "@/features/auth/SignInWithLink";
+import { VerificationLink } from "@/features/auth/VerificationLink";
 import { toLocale } from "@/i18n/routing";
 
-export default async function SignInWithLinkPage({
+export default async function VerifyEmailPage({
   params,
 }: {
   params: Promise<{ locale: string }>;
@@ -12,7 +12,7 @@ export default async function SignInWithLinkPage({
 
   return (
     <main className="flex min-h-svh items-center justify-center px-4">
-      <SignInWithLink />
+      <VerificationLink />
     </main>
   );
 }
