@@ -236,7 +236,8 @@
     "roleSiteAdmin": "Admin Situs",
     "roleFormAdmin": "Admin Formulir",
     "roleOperator": "Operator",
-    "noUsers": "Belum ada pengguna."
+    "noUsers": "Belum ada pengguna.",
+    "contact": "Kontak"
   },
   "Forms": {
     "title": "Formulir",

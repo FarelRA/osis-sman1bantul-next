@@ -32,7 +32,6 @@ type Division = {
 };
 
 export function DivisionTabs({ divisions }: { divisions: Division[] }) {
-  const t = useTranslations("Council");
   const first = divisions[0];
   const [active, setActive] = useState(first?.slug ?? "");
 

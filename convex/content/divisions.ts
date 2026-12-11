@@ -3,7 +3,7 @@ import { mutation, query } from "../_generated/server";
 import type { DataModel, Id } from "../_generated/dataModel";
 import { requireSiteAdmin } from "../lib/authz";
 import { resolveLocalized, slugify, storageUrl, uniqueSlug, type Ctx } from "../lib/content";
-import { localeValidator, type Locale } from "../lib/validators";
+import { localeValidator } from "../lib/validators";
 
 const roleKeyValidator = v.union(
   v.literal("chair"),

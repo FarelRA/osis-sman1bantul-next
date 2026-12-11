@@ -236,7 +236,8 @@
     "roleSiteAdmin": "Site Admin",
     "roleFormAdmin": "Form Admin",
     "roleOperator": "Operator",
-    "noUsers": "No users yet."
+    "noUsers": "No users yet.",
+    "contact": "Contact"
   },
   "Forms": {
     "title": "Forms",

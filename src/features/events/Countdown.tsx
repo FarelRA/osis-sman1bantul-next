@@ -1,7 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { useFormatter } from "next-intl";
+
+function subscribe(onChange: () => void) {
+  const id = setInterval(onChange, 1000);
+  return () => clearInterval(id);
+}
+
+function getSnapshot() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function getServerSnapshot() {
+  return 0;
+}
 
 function parts(target: number, now: number) {
   const diff = Math.max(0, target - now);
@@ -21,13 +34,8 @@ export function Countdown({
   locale: string;
 }) {
   const format = useFormatter();
-  const [now, setNow] = useState<number | null>(null);
-
-  useEffect(() => {
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const seconds = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const now = seconds === 0 ? null : seconds * 1000;
 
   const p = now === null ? null : parts(target, now);
   const cells: Array<[string, number]> = p
