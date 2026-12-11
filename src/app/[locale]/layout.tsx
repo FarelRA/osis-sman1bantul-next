@@ -36,10 +36,13 @@ export async function generateMetadata({
   return {
     metadataBase: origin,
     icons: {
+      // PNG/WebP first: the school-domain proxy 404s .ico requests, while
+      // these pass through. The .ico remains for agents that only fetch
+      // /favicon.ico unaided (served correctly on the canonical domain).
       icon: [
-        { url: "/favicon.ico", sizes: "any" },
         { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
         { url: "/logo.webp", type: "image/webp" },
+        { url: "/favicon.ico", sizes: "any" },
       ],
       apple: "/apple-touch-icon.png",
     },
