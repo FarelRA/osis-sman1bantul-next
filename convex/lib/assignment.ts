@@ -1,0 +1,77 @@
+import type { GenericMutationCtx } from "convex/server";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import { countsTowardQuota } from "./registrationMachine";
+
+type MutationCtx = GenericMutationCtx<DataModel>;
+
+/**
+ * Capacity-aware class/gate assignment (plan §8.4), called inside the
+ * transaction that verifies a registration. Counts only quota-counting
+ * verified registrations. Random among non-full options; special-needs
+ * override wins. Returns the assignment (also patched onto the doc).
+ */
+export async function applyAssignment(
+  ctx: MutationCtx,
+  registration: Doc<"registrations">,
+  form: Doc<"forms">,
+): Promise<{ assignedClass?: string; assignedGate?: string }> {
+  const settings = form.settings.assignment;
+  if (!settings || settings.classes.length === 0 || settings.gates.length === 0) {
+    return {};
+  }
+
+  const special = settings.specialNeeds;
+  if (special) {
+    const value = registration.data[special.fieldKey];
+    if (typeof value === "string" && value === special.value) {
+      const patch = {
+        assignedClass: special.className,
+        assignedGate: special.gateName,
+      };
+      await ctx.db.patch(registration._id, patch);
+      return patch;
+    }
+  }
+
+  const verified = await ctx.db
+    .query("registrations")
+    .withIndex("by_form_status", (q) =>
+      q.eq("formId", form._id).eq("status", "verified"),
+    )
+    .take(5000);
+  const classCounts = new Map<string, number>();
+  const gateCounts = new Map<string, number>();
+  for (const r of verified) {
+    if (r._id === registration._id) continue;
+    if (r.assignedClass) classCounts.set(r.assignedClass, (classCounts.get(r.assignedClass) ?? 0) + 1);
+    if (r.assignedGate) gateCounts.set(r.assignedGate, (gateCounts.get(r.assignedGate) ?? 0) + 1);
+  }
+
+  const pick = (options: Array<{ name: string; max: number }>, counts: Map<string, number>) => {
+    const available = options.filter((o) => (counts.get(o.name) ?? 0) < o.max);
+    const pool = available.length > 0 ? available : options;
+    return pool[Math.floor(Math.random() * pool.length)]?.name;
+  };
+
+  const assignedClass = pick(settings.classes, classCounts);
+  const assignedGate = pick(settings.gates, gateCounts);
+  const patch: { assignedClass?: string; assignedGate?: string } = {
+    ...(assignedClass ? { assignedClass } : {}),
+    ...(assignedGate ? { assignedGate } : {}),
+  };
+  if (assignedClass || assignedGate) {
+    await ctx.db.patch(registration._id, patch);
+  }
+  return patch;
+}
+
+export async function countForQuota(
+  ctx: MutationCtx,
+  formId: Id<"forms">,
+): Promise<number> {
+  const rows = await ctx.db
+    .query("registrations")
+    .withIndex("by_form_status", (q) => q.eq("formId", formId))
+    .take(5000);
+  return rows.filter((r) => countsTowardQuota(r.status)).length;
+}

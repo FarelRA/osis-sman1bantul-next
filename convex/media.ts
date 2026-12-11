@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireSiteAdmin } from "./lib/authz";
+import { getStorageMetadata } from "./lib/storage";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "application/pdf"];
@@ -39,7 +40,7 @@ export const registerAsset = mutation({
   returns: v.id("mediaAssets"),
   handler: async (ctx, { storageId, name, alt }) => {
     const me = await requireSiteAdmin(ctx);
-    const meta = await ctx.storage.getMetadata(storageId);
+    const meta = await getStorageMetadata(ctx, storageId);
     if (!meta) throw new Error("Uploaded file not found");
     const mime = meta.contentType ?? "";
     const allowed = ALLOWED_PREFIXES.some((p) => mime.startsWith(p));

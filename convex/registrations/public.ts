@@ -1,0 +1,678 @@
+import { v, ConvexError } from "convex/values";
+import type { GenericMutationCtx } from "convex/server";
+import { mutation, query } from "../_generated/server";
+import { internal } from "../_generated/api";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import { appendRegistrationEvent } from "../lib/audit";
+import { countForQuota } from "../lib/assignment";
+import { hashToken, newRawToken, newRegistrationCode, requireClaim } from "../lib/claims";
+import {
+  fieldByKey,
+  normalizeValueForIndex,
+  validateStepValues,
+} from "../lib/formValidation";
+import {
+  expiresAtForStage,
+  stageAt,
+  statusForStage,
+  timeoutForStage,
+  totalStages,
+} from "../lib/registrationMachine";
+import { checkLimit, clientKey, consume } from "../lib/rateLimits";
+import { getStorageMetadata } from "../lib/storage";
+import {
+  localizedStringValidator,
+  registrationDataValueValidator,
+  registrationStatusValidator,
+} from "../lib/validators";
+import { verifyRegistration } from "./internal";
+
+type MutationCtx = GenericMutationCtx<DataModel>;
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+async function scheduleExpiry(
+  ctx: MutationCtx,
+  reg: Doc<"registrations">,
+  expiresAt: number | null,
+) {
+  if (reg.expiryJobId) {
+    try {
+      await ctx.scheduler.cancel(
+        reg.expiryJobId as unknown as Id<"_scheduled_functions">,
+      );
+    } catch {
+      // job may already have fired; scheduling a fresh one below is safe
+    }
+  }
+  if (expiresAt === null) {
+    await ctx.db.patch(reg._id, { expiresAt: undefined, expiryJobId: undefined });
+    return;
+  }
+  const delay = Math.max(0, expiresAt - Date.now());
+  const jobId = await ctx.scheduler.runAfter(delay, internal.registrations.internal.expireRegistration, {
+    registrationId: reg._id,
+  });
+  await ctx.db.patch(reg._id, { expiresAt, expiryJobId: String(jobId) });
+}
+
+async function validateStoredFile(
+  ctx: MutationCtx,
+  storageId: Id<"_storage">,
+  opts: { pdfAllowed: boolean },
+) {
+  const meta = await getStorageMetadata(ctx, storageId);
+  if (!meta) throw new Error("Uploaded file not found");
+  const mime = meta.contentType ?? "";
+  const kindOk =
+    mime.startsWith("image/") || (opts.pdfAllowed && mime === "application/pdf");
+  if (!kindOk || meta.size > MAX_FILE_BYTES) {
+    await ctx.storage.delete(storageId);
+    throw new ConvexError({
+      code: "VALIDATION",
+      message: `File rejected (type=${mime || "unknown"}, size=${meta.size}). Max 5MB images${opts.pdfAllowed ? "/PDF" : ""}.`,
+    });
+  }
+  return meta;
+}
+
+async function rewriteValues(
+  ctx: MutationCtx,
+  reg: Doc<"registrations">,
+  form: Doc<"forms">,
+  data: Record<string, unknown>,
+) {
+  const old = await ctx.db
+    .query("registrationValues")
+    .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+    .collect();
+  for (const row of old) await ctx.db.delete(row._id);
+  for (const field of form.steps.flatMap((s) => s.fields)) {
+    const rawValue: unknown = data[field.key];
+    if (rawValue === undefined) continue;
+    const value = rawValue as import("../lib/validators").RegistrationDataValue;
+    await ctx.db.insert("registrationValues", {
+      registrationId: reg._id,
+      formId: form._id,
+      fieldKey: field.key,
+      normalizedValue: normalizeValueForIndex(field, value),
+      displayValue: Array.isArray(value) ? value.join(", ") : String(value),
+    });
+  }
+}
+
+async function checkUnique(
+  ctx: MutationCtx,
+  self: Doc<"registrations">,
+  form: Doc<"forms">,
+  normalized: Record<string, unknown>,
+) {
+  for (const key of form.settings.uniqueFieldKeys) {
+    const value = normalized[key];
+    if (value === undefined || value === "") continue;
+    const field = fieldByKey(form.steps, key);
+    if (!field) continue;
+    const norm = normalizeValueForIndex(field, value as never);
+    const rows = await ctx.db
+      .query("registrationValues")
+      .withIndex("by_form_field_value", (q) =>
+        q.eq("formId", form._id).eq("fieldKey", key).eq("normalizedValue", norm),
+      )
+      .take(20);
+    for (const row of rows) {
+      if (row.registrationId === self._id) continue;
+      const other = await ctx.db.get("registrations", row.registrationId);
+      if (
+        other &&
+        other.status !== "rejected" &&
+        other.status !== "expired" &&
+        other.status !== "failed"
+      ) {
+        throw new ConvexError({
+          code: "VALIDATION",
+          message: "duplicate",
+          data: { fieldErrors: { [key]: "duplicate" } },
+        });
+      }
+    }
+  }
+}
+
+function identityFrom(
+  form: Doc<"forms">,
+  data: Record<string, unknown>,
+  previous: Doc<"registrations">["identity"],
+) {
+  const keys = form.settings.identityFieldKeys;
+  const str = (key: string | undefined) => {
+    if (!key) return undefined;
+    const v = data[key];
+    return typeof v === "string" && v.trim() ? v.trim() : undefined;
+  };
+  return {
+    name: str(keys.name) ?? previous.name,
+    phone: str(keys.phone) ?? previous.phone,
+    studentNumber: str(keys.studentNumber) ?? previous.studentNumber,
+  };
+}
+
+export const startRegistration = mutation({
+  args: { formSlug: v.string() },
+  returns: v.object({
+    code: v.string(),
+    claimToken: v.string(),
+    slug: v.string(),
+  }),
+  handler: async (ctx, { formSlug }) => {
+    await consume(ctx, "startRegistration", await clientKey(ctx));
+    const form = await ctx.db
+      .query("forms")
+      .withIndex("by_slug", (q) => q.eq("slug", formSlug))
+      .unique();
+    if (!form || form.status !== "active") {
+      throw new ConvexError({ code: "FORM_CLOSED", message: "Form is not available" });
+    }
+    const now = Date.now();
+    if (
+      (form.opensAt !== undefined && now < form.opensAt) ||
+      (form.closesAt !== undefined && now > form.closesAt)
+    ) {
+      throw new ConvexError({ code: "FORM_CLOSED", message: "Registration window is closed" });
+    }
+    if (form.quota > 0) {
+      const count = await countForQuota(ctx, form._id);
+      if (count >= form.quota) {
+        throw new ConvexError({ code: "FORM_CLOSED", message: "Quota full" });
+      }
+    }
+    let code = newRegistrationCode();
+    for (let i = 0; i < 5; i++) {
+      const clash = await ctx.db
+        .query("registrations")
+        .withIndex("by_code", (q) => q.eq("code", code))
+        .unique();
+      if (!clash) break;
+      code = newRegistrationCode();
+      if (i === 4) throw new Error("Could not allocate registration code");
+    }
+    const claimToken = newRawToken();
+    const claimTokenHash = await hashToken(claimToken);
+    const regId = await ctx.db.insert("registrations", {
+      formId: form._id,
+      code,
+      claimTokenHash,
+      status: "in_progress",
+      currentStepIndex: 0,
+      data: {},
+      identity: { name: "" },
+      aiAttempts: { document: 0, payment: 0 },
+      createdAt: now,
+      updatedAt: now,
+    });
+    const reg = await ctx.db.get("registrations", regId);
+    if (reg) {
+      await appendRegistrationEvent(ctx, reg, {
+        type: "created",
+        actorKind: "public",
+        toStatus: "in_progress",
+      });
+    }
+    return { code, claimToken, slug: form.slug };
+  },
+});
+
+const saveResult = v.object({
+  status: registrationStatusValidator,
+  currentStepIndex: v.number(),
+  expiresAt: v.union(v.number(), v.null()),
+});
+
+export const saveStep = mutation({
+  args: {
+    code: v.string(),
+    claimToken: v.string(),
+    stepIndex: v.number(),
+    values: v.record(v.string(), registrationDataValueValidator),
+    fileStorageIds: v.optional(v.record(v.string(), v.id("_storage"))),
+    autosave: v.optional(v.boolean()),
+  },
+  returns: saveResult,
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) throw new Error("Form not found");
+    if (reg.status === "verified" || reg.status === "rejected" || reg.status === "failed" || reg.status === "expired") {
+      throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
+    }
+    const stage = stageAt(form, reg.currentStepIndex);
+    if (!stage || stage.kind !== "form" || stage.formStepIndex !== args.stepIndex) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "stage_mismatch",
+        data: { fieldErrors: { _stage: "stage_mismatch" } },
+      });
+    }
+    const step = form.steps[stage.formStepIndex];
+    if (!step) throw new Error("Step not found");
+
+    const values: Record<string, unknown> = { ...args.values };
+    if (args.fileStorageIds) {
+      for (const field of step.fields) {
+        if (field.type !== "file") continue;
+        const sid = args.fileStorageIds[field.key];
+        if (sid) {
+          await validateStoredFile(ctx, sid, { pdfAllowed: true });
+          values[field.key] = sid;
+        }
+      }
+    }
+
+    const { errors, normalized } = validateStepValues(
+      step.fields,
+      values as Record<string, never>,
+      { partial: Boolean(args.autosave) },
+    );
+    if (Object.keys(errors).length > 0) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "validation failed",
+        data: { fieldErrors: errors },
+      });
+    }
+    if (!args.autosave) {
+      await checkUnique(ctx, reg, form, normalized);
+    }
+
+    const merged: Record<string, unknown> = { ...reg.data, ...normalized };
+    const identity = identityFrom(form, merged, reg.identity);
+    await ctx.db.patch(reg._id, {
+      data: merged as never,
+      identity,
+      updatedAt: Date.now(),
+    });
+    await rewriteValues(ctx, reg, form, merged);
+
+    const fresh = await ctx.db.get("registrations", reg._id);
+    if (!fresh) throw new Error("Registration vanished");
+
+    if (args.autosave) {
+      await appendRegistrationEvent(ctx, fresh, {
+        type: "step_saved",
+        actorKind: "public",
+        detail: `autosave step ${args.stepIndex}`,
+      });
+      return {
+        status: fresh.status,
+        currentStepIndex: fresh.currentStepIndex,
+        expiresAt: fresh.expiresAt ?? null,
+      };
+    }
+
+    const nextIndex = reg.currentStepIndex + 1;
+    const nextStage = stageAt(form, nextIndex);
+    if (!nextStage) throw new Error("No next stage");
+
+    if (nextStage.kind === "complete") {
+      await ctx.db.patch(reg._id, { currentStepIndex: nextIndex });
+      const updated = await ctx.db.get("registrations", reg._id);
+      if (updated) {
+        await appendRegistrationEvent(ctx, updated, {
+          type: "status_changed",
+          actorKind: "public",
+          fromStatus: reg.status,
+          toStatus: "verified",
+          detail: "simple form submitted",
+        });
+        await verifyRegistration(ctx, updated, form, "admin");
+      }
+      const done = await ctx.db.get("registrations", reg._id);
+      return {
+        status: done?.status ?? "verified",
+        currentStepIndex: nextIndex,
+        expiresAt: null,
+      };
+    }
+
+    const nextStatus = statusForStage(nextStage);
+    await ctx.db.patch(reg._id, {
+      currentStepIndex: nextIndex,
+      status: nextStatus,
+      updatedAt: Date.now(),
+    });
+    await appendRegistrationEvent(ctx, fresh, {
+      type: "status_changed",
+      actorKind: "public",
+      fromStatus: reg.status,
+      toStatus: nextStatus,
+      detail: `advanced to stage ${nextIndex}`,
+    });
+    const expiresAt = expiresAtForStage(form, nextIndex, Date.now());
+    await scheduleExpiry(ctx, fresh, expiresAt);
+    return { status: nextStatus, currentStepIndex: nextIndex, expiresAt };
+  },
+});
+
+async function advanceFromDocument(ctx: MutationCtx, reg: Doc<"registrations">, form: Doc<"forms">) {
+  const nextIndex = reg.currentStepIndex + 1;
+  const nextStage = stageAt(form, nextIndex);
+  if (!nextStage) return;
+  if (nextStage.kind === "complete") {
+    await verifyRegistration(ctx, reg, form, "admin");
+    return;
+  }
+  const nextStatus = statusForStage(nextStage);
+  await ctx.db.patch(reg._id, {
+    currentStepIndex: nextIndex,
+    status: nextStatus,
+    updatedAt: Date.now(),
+  });
+  const expiresAt = expiresAtForStage(form, nextIndex, Date.now());
+  await scheduleExpiry(ctx, reg, expiresAt);
+}
+
+export const attachDocument = mutation({
+  args: {
+    code: v.string(),
+    claimToken: v.string(),
+    storageId: v.id("_storage"),
+  },
+  returns: saveResult,
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) throw new Error("Form not found");
+    const stage = stageAt(form, reg.currentStepIndex);
+    if (!stage || stage.kind !== "document") {
+      throw new ConvexError({ code: "VALIDATION", message: "Not at document stage" });
+    }
+    await validateStoredFile(ctx, args.storageId, { pdfAllowed: true });
+    await ctx.db.patch(reg._id, {
+      documentStorageId: args.storageId,
+      updatedAt: Date.now(),
+    });
+    const fresh = await ctx.db.get("registrations", reg._id);
+    if (!fresh) throw new Error("Registration vanished");
+    await appendRegistrationEvent(ctx, fresh, {
+      type: "document_uploaded",
+      actorKind: "public",
+    });
+
+    if (form.settings.documentVerification?.aiVerify) {
+      await ctx.scheduler.runAfter(0, internal.ai.verify.runStudentIdVerification, {
+        registrationId: reg._id,
+      });
+      return {
+        status: fresh.status,
+        currentStepIndex: fresh.currentStepIndex,
+        expiresAt: fresh.expiresAt ?? null,
+      };
+    }
+    await advanceFromDocument(ctx, fresh, form);
+    const done = await ctx.db.get("registrations", reg._id);
+    return {
+      status: done?.status ?? fresh.status,
+      currentStepIndex: done?.currentStepIndex ?? fresh.currentStepIndex,
+      expiresAt: done?.expiresAt ?? null,
+    };
+  },
+});
+
+export const savePaymentMethod = mutation({
+  args: {
+    code: v.string(),
+    claimToken: v.string(),
+    method: v.union(v.literal("online"), v.literal("offline")),
+  },
+  returns: saveResult,
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form?.settings.payment) throw new Error("Payment not enabled");
+    const stage = stageAt(form, reg.currentStepIndex);
+    if (!stage || stage.kind !== "payment") {
+      throw new ConvexError({ code: "VALIDATION", message: "Not at payment stage" });
+    }
+    const payment = form.settings.payment;
+    const now = Date.now();
+    if (args.method === "online" && !payment.onlineEnabled) {
+      throw new Error("Online payment is not available");
+    }
+    if (args.method === "offline") {
+      if (!payment.offlineEnabled || !payment.offline) throw new Error("Offline payment is not available");
+      if (now > payment.offline.deadline) throw new Error("Offline payment deadline passed");
+    }
+    const status: import("../lib/validators").RegistrationStatus =
+      args.method === "online"
+        ? "awaiting_payment_online"
+        : "awaiting_payment_offline";
+    await ctx.db.patch(reg._id, {
+      paymentMethod: args.method,
+      status,
+      updatedAt: now,
+    });
+    const expiresAt =
+      args.method === "offline"
+        ? (payment.offline?.deadline ?? null)
+        : expiresAtForStage(form, reg.currentStepIndex, now);
+    await appendRegistrationEvent(ctx, reg, {
+      type: "status_changed",
+      actorKind: "public",
+      fromStatus: reg.status,
+      toStatus: status,
+      detail: `payment method: ${args.method}`,
+    });
+    const fresh = await ctx.db.get("registrations", reg._id);
+    if (fresh) await scheduleExpiry(ctx, fresh, expiresAt);
+    return { status, currentStepIndex: reg.currentStepIndex, expiresAt };
+  },
+});
+
+export const attachPaymentProof = mutation({
+  args: {
+    code: v.string(),
+    claimToken: v.string(),
+    storageId: v.id("_storage"),
+  },
+  returns: saveResult,
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form?.settings.payment) throw new Error("Payment not enabled");
+    const stage = stageAt(form, reg.currentStepIndex);
+    if (!stage || stage.kind !== "payment") {
+      throw new ConvexError({ code: "VALIDATION", message: "Not at payment stage" });
+    }
+    if (reg.paymentMethod !== "online") {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "Choose online payment before uploading proof",
+      });
+    }
+    await validateStoredFile(ctx, args.storageId, { pdfAllowed: false });
+    await ctx.db.patch(reg._id, {
+      paymentProofStorageId: args.storageId,
+      updatedAt: Date.now(),
+    });
+    await appendRegistrationEvent(ctx, reg, {
+      type: "payment_uploaded",
+      actorKind: "public",
+    });
+    if (form.settings.payment.aiVerify) {
+      await ctx.scheduler.runAfter(0, internal.ai.verify.runPaymentVerification, {
+        registrationId: reg._id,
+      });
+    }
+    const fresh = await ctx.db.get("registrations", reg._id);
+    return {
+      status: fresh?.status ?? reg.status,
+      currentStepIndex: reg.currentStepIndex,
+      expiresAt: fresh?.expiresAt ?? null,
+    };
+  },
+});
+
+export const generateUploadUrl = mutation({
+  args: { code: v.string(), claimToken: v.string() },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    await requireClaim(ctx, args.code, args.claimToken);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+const mineValidator = v.object({
+  code: v.string(),
+  slug: v.string(),
+  status: registrationStatusValidator,
+  currentStepIndex: v.number(),
+  totalStages: v.number(),
+  stage: v.object({
+    kind: v.union(v.literal("form"), v.literal("document"), v.literal("payment"), v.literal("complete")),
+    formStepIndex: v.union(v.number(), v.null()),
+  }),
+  data: v.record(v.string(), registrationDataValueValidator),
+  identity: v.object({
+    name: v.string(),
+    phone: v.optional(v.string()),
+    studentNumber: v.optional(v.string()),
+  }),
+  paymentMethod: v.union(v.literal("online"), v.literal("offline"), v.null()),
+  hasDocument: v.boolean(),
+  hasPaymentProof: v.boolean(),
+  documentUrl: v.union(v.string(), v.null()),
+  paymentProofUrl: v.union(v.string(), v.null()),
+  fileUrls: v.record(v.string(), v.string()),
+  assignedClass: v.union(v.string(), v.null()),
+  assignedGate: v.union(v.string(), v.null()),
+  reviewerNote: v.union(v.string(), v.null()),
+  aiAttempts: v.object({ document: v.number(), payment: v.number() }),
+  expiresAt: v.union(v.number(), v.null()),
+  remainingSec: v.union(v.number(), v.null()),
+  createdAt: v.number(),
+  completedAt: v.union(v.number(), v.null()),
+});
+
+export const getMine = query({
+  args: { code: v.string(), claimToken: v.string() },
+  returns: v.union(mineValidator, v.null()),
+  handler: async (ctx, args) => {
+    let reg: Doc<"registrations">;
+    try {
+      reg = await requireClaim(ctx, args.code, args.claimToken);
+    } catch {
+      return null;
+    }
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) return null;
+    const stage = stageAt(form, reg.currentStepIndex) ?? { kind: "complete" as const };
+    const fileUrls: Record<string, string> = {};
+    for (const field of form.steps.flatMap((s) => s.fields)) {
+      if (field.type !== "file") continue;
+      const value = reg.data[field.key];
+      if (typeof value === "string") {
+        const url = await ctx.storage.getUrl(value as Id<"_storage">);
+        if (url) fileUrls[field.key] = url;
+      }
+    }
+    const remainingSec =
+      reg.expiresAt !== undefined
+        ? Math.max(0, Math.floor((reg.expiresAt - Date.now()) / 1000))
+        : null;
+    return {
+      code: reg.code,
+      slug: form.slug,
+      status: reg.status,
+      currentStepIndex: reg.currentStepIndex,
+      totalStages: totalStages(form),
+      stage: {
+        kind: stage.kind,
+        formStepIndex: stage.kind === "form" ? stage.formStepIndex : null,
+      },
+      data: reg.data,
+      identity: reg.identity,
+      paymentMethod: reg.paymentMethod ?? null,
+      hasDocument: Boolean(reg.documentStorageId),
+      hasPaymentProof: Boolean(reg.paymentProofStorageId),
+      documentUrl: reg.documentStorageId
+        ? await ctx.storage.getUrl(reg.documentStorageId)
+        : null,
+      paymentProofUrl: reg.paymentProofStorageId
+        ? await ctx.storage.getUrl(reg.paymentProofStorageId)
+        : null,
+      fileUrls,
+      assignedClass: reg.assignedClass ?? null,
+      assignedGate: reg.assignedGate ?? null,
+      reviewerNote: reg.reviewerNote ?? null,
+      aiAttempts: reg.aiAttempts,
+      expiresAt: reg.expiresAt ?? null,
+      remainingSec,
+      createdAt: reg.createdAt,
+      completedAt: reg.completedAt ?? null,
+    };
+  },
+});
+
+export const checkStatus = query({
+  args: { code: v.string() },
+  returns: v.union(
+    v.object({
+      status: registrationStatusValidator,
+      formTitle: localizedStringValidator,
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { code }) => {
+    await checkLimit(ctx, "checkStatus", await clientKey(ctx));
+    const reg = await ctx.db
+      .query("registrations")
+      .withIndex("by_code", (q) => q.eq("code", code.trim().toUpperCase()))
+      .unique();
+    if (!reg) return null;
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) return null;
+    return { status: reg.status, formTitle: form.title };
+  },
+});
+
+export const mintRestoreToken = mutation({
+  args: { code: v.string(), claimToken: v.string() },
+  returns: v.object({ token: v.string(), expiresAt: v.number() }),
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const token = newRawToken();
+    const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    await ctx.db.insert("restoreTokens", {
+      tokenHash: await hashToken(token),
+      registrationId: reg._id,
+      expiresAt,
+    });
+    return { token, expiresAt };
+  },
+});
+
+export const redeemRestoreToken = mutation({
+  args: { token: v.string() },
+  returns: v.object({ code: v.string(), claimToken: v.string(), slug: v.string() }),
+  handler: async (ctx, { token }) => {
+    const hash = await hashToken(token);
+    const row = await ctx.db
+      .query("restoreTokens")
+      .withIndex("by_hash", (q) => q.eq("tokenHash", hash))
+      .unique();
+    if (!row || row.usedAt !== undefined || row.expiresAt < Date.now()) {
+      throw new ConvexError({
+        code: "UNAUTHORIZED_CLAIM",
+        message: "Restore link is invalid or expired",
+      });
+    }
+    await ctx.db.patch(row._id, { usedAt: Date.now() });
+    const reg = await ctx.db.get("registrations", row.registrationId);
+    if (!reg) throw new Error("Registration not found");
+    const form = await ctx.db.get("forms", reg.formId);
+    const claimToken = newRawToken();
+    await ctx.db.patch(reg._id, { claimTokenHash: await hashToken(claimToken) });
+    return { code: reg.code, claimToken, slug: form?.slug ?? "" };
+  },
+});
+
+export { timeoutForStage };

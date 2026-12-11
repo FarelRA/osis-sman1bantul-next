@@ -227,9 +227,6 @@ export default defineSchema({
     formId: v.id("forms"),
     code: v.string(),
     claimTokenHash: v.string(),
-    restoreTokens: v.array(
-      v.object({ hash: v.string(), expiresAt: v.number() }),
-    ),
     status: registrationStatusValidator,
     currentStepIndex: v.number(),
     data: v.record(v.string(), registrationDataValueValidator),
@@ -267,7 +264,15 @@ export default defineSchema({
     .index("by_form_status", ["formId", "status"])
     .index("by_form_code", ["formId", "code"])
     .index("by_code", ["code"])
-    .index("by_expiry", ["expiresAt"]),
+    .index("by_expiry", ["expiresAt"])
+    .index("by_form_created", ["formId", "createdAt"]),
+
+  restoreTokens: defineTable({
+    tokenHash: v.string(),
+    registrationId: v.id("registrations"),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+  }).index("by_hash", ["tokenHash"]),
 
   registrationValues: defineTable({
     registrationId: v.id("registrations"),

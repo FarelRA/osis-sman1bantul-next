@@ -1,0 +1,266 @@
+import { v } from "convex/values";
+import type { GenericMutationCtx } from "convex/server";
+import type { DataModel } from "../_generated/dataModel";
+
+type MutationCtx = GenericMutationCtx<DataModel>;
+import { internalMutation, internalQuery } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
+import { appendRegistrationEvent } from "../lib/audit";
+import { applyAssignment } from "../lib/assignment";
+import { isTerminalStatus, stageAt, statusForStage, totalStages } from "../lib/registrationMachine";
+import { registrationStatusValidator } from "../lib/validators";
+
+/** Internal read used by AI actions (never client-callable). */
+export const getForAi = internalQuery({
+  args: { registrationId: v.id("registrations") },
+  returns: v.union(
+    v.object({
+      status: registrationStatusValidator,
+      data: v.record(
+        v.string(),
+        v.union(v.string(), v.number(), v.boolean(), v.array(v.string())),
+      ),
+      documentStorageId: v.union(v.id("_storage"), v.null()),
+      paymentProofStorageId: v.union(v.id("_storage"), v.null()),
+      formSlug: v.string(),
+      feeIDR: v.union(v.number(), v.null()),
+      bankAccounts: v.array(
+        v.object({
+          bankName: v.string(),
+          accountNumber: v.string(),
+          accountHolder: v.string(),
+        }),
+      ),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { registrationId }) => {
+    const reg = await ctx.db.get("registrations", registrationId);
+    if (!reg) return null;
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) return null;
+    return {
+      status: reg.status,
+      data: reg.data,
+      documentStorageId: reg.documentStorageId ?? null,
+      paymentProofStorageId: reg.paymentProofStorageId ?? null,
+      formSlug: form.slug,
+      feeIDR: form.settings.payment?.feeIDR ?? null,
+      bankAccounts: form.settings.payment?.accounts ?? [],
+    };
+  },
+});
+
+const aiResultValidator = v.object({
+  valid: v.boolean(),
+  confidence: v.number(),
+  checks: v.record(v.string(), v.boolean()),
+  detected: v.record(v.string(), v.union(v.string(), v.null())),
+  issues: v.array(v.string()),
+  model: v.string(),
+});
+
+/**
+ * Apply an AI verification verdict. Provider errors never fail the student:
+ * they record status "error" and leave the registration for human review.
+ */
+export const applyAiResult = internalMutation({
+  args: {
+    registrationId: v.id("registrations"),
+    kind: v.union(v.literal("student_id"), v.literal("payment")),
+    outcome: v.union(
+      v.object({ status: v.literal("scored"), result: aiResultValidator }),
+      v.object({ status: v.literal("error"), message: v.string() }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { registrationId, kind, outcome }) => {
+    const reg = await ctx.db.get("registrations", registrationId);
+    if (!reg || isTerminalStatus(reg.status)) return null;
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) return null;
+
+    if (outcome.status === "error") {
+      await ctx.db.insert("aiVerifications", {
+        registrationId: reg._id,
+        kind,
+        status: "error",
+        confidence: 0,
+        checks: {},
+        detected: {},
+        issues: [outcome.message],
+        model: "error",
+        createdAt: Date.now(),
+      });
+      await appendRegistrationEvent(ctx, reg, {
+        type: "note",
+        actorKind: "ai",
+        detail: `AI verification error (${kind}): ${outcome.message}`,
+      });
+      return null;
+    }
+
+    const result = outcome.result;
+    await ctx.db.insert("aiVerifications", {
+      registrationId: reg._id,
+      kind,
+      status: result.valid ? "passed" : "failed",
+      confidence: result.confidence,
+      checks: result.checks,
+      detected: result.detected,
+      issues: result.issues,
+      model: result.model,
+      createdAt: Date.now(),
+    });
+
+    const stage = stageAt(form, reg.currentStepIndex);
+    if (result.valid) {
+      await appendRegistrationEvent(ctx, reg, {
+        type: "ai_verified",
+        actorKind: "ai",
+        fromStatus: reg.status,
+        detail: `${kind} passed (confidence ${result.confidence})`,
+      });
+      if (stage?.kind === "document") {
+        await advanceAfterDocument(ctx, reg, form);
+      } else if (stage?.kind === "payment") {
+        await verifyRegistration(ctx, reg, form, "ai");
+      }
+      return null;
+    }
+
+    // Failed verdict: consume one attempt.
+    const attempts = {
+      document: reg.aiAttempts.document + (kind === "student_id" ? 1 : 0),
+      payment: reg.aiAttempts.payment + (kind === "payment" ? 1 : 0),
+    };
+    const maxAttempts =
+      kind === "student_id"
+        ? (form.settings.documentVerification?.maxAttempts ?? 3)
+        : (form.settings.payment?.maxAttempts ?? 2);
+    const used = kind === "student_id" ? attempts.document : attempts.payment;
+    const exhausted = used >= maxAttempts;
+    await ctx.db.patch(reg._id, {
+      aiAttempts: attempts,
+      status: exhausted ? "failed" : reg.status,
+      ...(exhausted ? { completedAt: Date.now(), expiresAt: undefined } : {}),
+    });
+    await appendRegistrationEvent(ctx, reg, {
+      type: exhausted ? "status_changed" : "ai_rejected",
+      actorKind: "ai",
+      fromStatus: reg.status,
+      toStatus: exhausted ? "failed" : reg.status,
+      detail: `${kind} failed (attempt ${used}/${maxAttempts}): ${result.issues.join("; ")}`,
+    });
+    return null;
+  },
+});
+
+async function advanceAfterDocument(
+  ctx: MutationCtx,
+  reg: import("../_generated/dataModel").Doc<"registrations">,
+  form: import("../_generated/dataModel").Doc<"forms">,
+) {
+  const nextIndex = reg.currentStepIndex + 1;
+  const nextStage = stageAt(form, nextIndex);
+  if (!nextStage) return;
+  if (nextStage.kind === "complete") {
+    await verifyRegistration(ctx, reg, form, "ai");
+    return;
+  }
+  await ctx.db.patch(reg._id, {
+    currentStepIndex: nextIndex,
+    status: statusForStage(nextStage),
+    updatedAt: Date.now(),
+  });
+}
+
+export async function verifyRegistration(
+  ctx: MutationCtx,
+  reg: import("../_generated/dataModel").Doc<"registrations">,
+  form: import("../_generated/dataModel").Doc<"forms">,
+  _actor: "ai" | "admin" | "operator",
+) {
+  const completeIndex = totalStages(form) - 1;
+  await ctx.db.patch(reg._id, {
+    status: "verified",
+    currentStepIndex: completeIndex,
+    completedAt: Date.now(),
+    expiresAt: undefined,
+    updatedAt: Date.now(),
+  });
+  const fresh = await ctx.db.get("registrations", reg._id);
+  if (fresh) {
+    const assigned = await applyAssignment(ctx, fresh, form);
+    if (assigned.assignedClass || assigned.assignedGate) {
+      await appendRegistrationEvent(ctx, fresh, {
+        type: "assigned",
+        actorKind: "system",
+        detail: `class=${assigned.assignedClass ?? "-"} gate=${assigned.assignedGate ?? "-"}`,
+      });
+    }
+  }
+}
+
+/** Scheduled expiry for one registration (per-registration timer). */
+export const expireRegistration = internalMutation({
+  args: { registrationId: v.id("registrations") },
+  returns: v.null(),
+  handler: async (ctx, { registrationId }) => {
+    const reg = await ctx.db.get("registrations", registrationId);
+    if (!reg || isTerminalStatus(reg.status)) return null;
+    if (reg.expiresAt === undefined || reg.expiresAt > Date.now()) return null;
+    await ctx.db.patch(reg._id, {
+      status: "expired",
+      completedAt: Date.now(),
+      expiresAt: undefined,
+      expiryJobId: undefined,
+      updatedAt: Date.now(),
+    });
+    await appendRegistrationEvent(ctx, reg, {
+      type: "expired",
+      actorKind: "system",
+      fromStatus: reg.status,
+      toStatus: "expired",
+    });
+    return null;
+  },
+});
+
+/** Cron backstop: expire everything past its deadline (bounded batches). */
+export const expireStaleSweep = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    let expired = 0;
+    for (let batch = 0; batch < 5; batch++) {
+      const rows = await ctx.db
+        .query("registrations")
+        .withIndex("by_expiry", (q) => q.lt("expiresAt", Date.now()))
+        .take(200);
+      const live = rows.filter((r) => !isTerminalStatus(r.status));
+      if (live.length === 0) break;
+      for (const reg of live) {
+        await ctx.db.patch(reg._id, {
+          status: "expired",
+          completedAt: Date.now(),
+          expiresAt: undefined,
+          expiryJobId: undefined,
+          updatedAt: Date.now(),
+        });
+        await appendRegistrationEvent(ctx, reg, {
+          type: "expired",
+          actorKind: "system",
+          fromStatus: reg.status,
+          toStatus: "expired",
+          detail: "cron sweep",
+        });
+        expired += 1;
+      }
+      if (live.length < 200) break;
+    }
+    return expired;
+  },
+});
+
+export type { Id };
