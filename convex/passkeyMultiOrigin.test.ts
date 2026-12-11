@@ -141,4 +141,40 @@ describe("multi-origin passkey sign-in (convex-test)", () => {
       expect(canonical.options.rpId).toBe("farel.is-a.dev");
     }
   });
+
+  const bogusResponse = {
+    id: "bogus-credential",
+    rawId: "bogus-credential",
+    response: {
+      clientDataJSON: "e30",
+      authenticatorData: "e30",
+      signature: "e30",
+    },
+    clientExtensionResults: {},
+    type: "public-key" as const,
+  };
+
+  test("finish with a bogus authenticator response returns an error result, not a session", async () => {
+    const t = setupConvexTest();
+    await verifiedUser(t, "finisher@example.com");
+    const result = await metaClient(t).mutation(api.auth.finishPasskeySignIn, {
+      origin: "https://osis.farel.is-a.dev",
+      response: bogusResponse,
+    });
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(typeof result.userError.error).toBe("string");
+      expect(result.userError.error.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("finish rejects origins outside the allowlist before any ceremony", async () => {
+    const t = setupConvexTest();
+    await expect(
+      metaClient(t).mutation(api.auth.finishPasskeySignIn, {
+        origin: "https://evil.example.com",
+        response: bogusResponse,
+      }),
+    ).rejects.toThrow();
+  });
 });

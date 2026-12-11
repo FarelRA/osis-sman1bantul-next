@@ -1,14 +1,17 @@
 import type { ReactNode } from "react";
 import {
   Body,
+  Button,
   Container,
   Head,
   Heading,
   Html,
   Img,
+  Link,
   Preview,
   Section,
   Text,
+  Text as EmailText,
 } from "@react-email/components";
 import { Tailwind, pixelBasedPreset } from "@react-email/tailwind";
 
@@ -127,8 +130,6 @@ export function OsisEmailLayout({
     </Html>
   );
 }
-
-import { Button, Link, Text as EmailText } from "@react-email/components";
 
 /** Intro paragraph under the title. */
 export function IntroText({

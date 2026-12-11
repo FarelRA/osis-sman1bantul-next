@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import Cropper from "react-easy-crop";
 import type { Area } from "react-easy-crop";
@@ -31,7 +31,16 @@ export function TwibbonStudio({
   const [values, setValues] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [composeError, setComposeError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    };
+  }, [photoUrl]);
 
   const onCropComplete = useCallback((_area: Area, croppedPixels: Area) => {
     setAreaPixels(croppedPixels);
@@ -43,27 +52,37 @@ export function TwibbonStudio({
 
   async function compose() {
     if (!photoUrl || !areaPixels) return;
-    const photo = await loadImage(photoUrl);
-    const frame = await loadImage(frameUrl);
-    const canvas = document.createElement("canvas");
-    canvas.width = frame.naturalWidth;
-    canvas.height = frame.naturalHeight;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    // Draw the cropped region of the source photo scaled to the full frame.
-    ctx.drawImage(
-      photo,
-      areaPixels.x,
-      areaPixels.y,
-      areaPixels.width,
-      areaPixels.height,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
-    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
-    setResultUrl(canvas.toDataURL("image/png"));
+    setComposeError(null);
+    try {
+      const photo = await loadImage(photoUrl);
+      const frame = await loadImage(frameUrl);
+      const canvas = document.createElement("canvas");
+      canvas.width = frame.naturalWidth;
+      canvas.height = frame.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        setComposeError("Canvas is not available in this browser.");
+        return;
+      }
+      // Draw the cropped region of the source photo scaled to the full frame.
+      ctx.drawImage(
+        photo,
+        areaPixels.x,
+        areaPixels.y,
+        areaPixels.width,
+        areaPixels.height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+      ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      setResultUrl(canvas.toDataURL("image/png"));
+    } catch (e) {
+      setComposeError(
+        e instanceof Error ? e.message : "Failed to compose the twibbon image.",
+      );
+    }
   }
 
   return (
@@ -121,6 +140,11 @@ export function TwibbonStudio({
               <Button type="button" onClick={compose} className="w-full">
                 <Download className="mr-2 size-4" /> {t("download")}
               </Button>
+              {composeError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {composeError}
+                </p>
+              ) : null}
             </>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
@@ -162,7 +186,7 @@ export function TwibbonStudio({
             </div>
           ))}
           <div className="space-y-2">
-            <Label>Caption</Label>
+            <span className="text-sm font-medium">Caption</span>
             <p className="rounded-lg bg-muted p-3 text-sm whitespace-pre-wrap">
               {caption}
             </p>
@@ -173,7 +197,8 @@ export function TwibbonStudio({
                 try {
                   await navigator.clipboard.writeText(caption);
                   setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
+                  if (copiedTimer.current) clearTimeout(copiedTimer.current);
+                  copiedTimer.current = setTimeout(() => setCopied(false), 2000);
                 } catch {
                   setCopied(false);
                 }
