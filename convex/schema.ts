@@ -13,7 +13,7 @@ import {
   twibbonFieldValidator,
 } from "./lib/validators";
 
-// Full schema per IMPLEMENTATION_PLAN.md §8.1 (written in M1 to avoid
+// Full schema per docs/IMPLEMENTATION_PLAN.md §8.1 (written in M1 to avoid
 // schema churn later; tables are populated milestone by milestone).
 export default defineSchema({
   // --- identity -------------------------------------------------------------

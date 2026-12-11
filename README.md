@@ -5,8 +5,8 @@ Licence: GPL-3.0 (see `LICENSE`).
 
 ## Documents
 
-- `IMPLEMENTATION_PLAN.md`, the full build contract (architecture, schema, milestones M0 to M9)
-- `DECISIONS.md` (every owner decision/credential/convention, recorded 2026-12-11)
+- `docs/IMPLEMENTATION_PLAN.md`, the full build contract (architecture, schema, milestones M0 to M9)
+- `docs/DECISIONS.md` (every owner decision/credential/convention, recorded 2026-12-11)
 
 ## Development
 

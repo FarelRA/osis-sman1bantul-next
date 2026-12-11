@@ -1,7 +1,7 @@
 import { setupConvexAuthServer } from "@convex-dev/auth/ssr";
 import { api } from "@/convex/_generated/api";
 
-// Dual-host (DECISIONS.md Q1): both public origins are trusted sign-in origins.
+// Dual-host (docs/DECISIONS.md Q1): both public origins are trusted sign-in origins.
 const ALLOWED_ORIGINS = [
   "http://localhost:3000",
   "https://osis.farel.is-a.dev",

@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 
 /**
- * Dual-host deployments (DECISIONS.md Q1): derive the public origin from the
+ * Dual-host deployments (docs/DECISIONS.md Q1): derive the public origin from the
  * request (school proxy may forward its own Host), so canonical/OG URLs are
  * self-referencing per host. Falls back to the direct app domain.
  */

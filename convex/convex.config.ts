@@ -10,7 +10,7 @@ import resend from "@convex-dev/resend/convex.config.js";
 const app = defineApp({
   env: {
     RESEND_API_KEY: v.string(),
-    // Sole permitted sender domain is osis.farelra.my.id (DECISIONS.md A5).
+    // Sole permitted sender domain is osis.farelra.my.id (docs/DECISIONS.md A5).
     SENDER_EMAIL: v.string(),
     SENDER_NAME: v.string(),
     SITE_URL: v.string(),
