@@ -46,7 +46,8 @@ vi.mock("./passkeyCeremonies", async (importOriginal) => {
     ...actual,
     authenticatePasskey: (options: unknown) =>
       (mocks.authenticate as (o: unknown) => unknown)(options),
-    isPasskeyCancelled: (e: unknown) => mocks.isCancelled(e),
+    isPasskeyCancelled: (e: unknown) =>
+      (mocks.isCancelled as (err: unknown) => boolean)(e),
   };
 });
 
