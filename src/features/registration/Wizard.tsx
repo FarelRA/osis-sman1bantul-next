@@ -426,6 +426,7 @@ function DocumentStage({
   const attach = useMutation(api.registrations.public.attachDocument);
   const uploadFile = useClaimUpload(code, claimToken);
   const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const title = form.documentVerification
     ? pickLocalized(form.documentVerification.title, locale)
     : t("documentStage");
@@ -447,14 +448,22 @@ function DocumentStage({
             </p>
           </div>
         ) : null}
+        {uploadError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {uploadError}
+          </p>
+        ) : null}
         <UploadControl
           label={t("uploadId")}
           busy={busy}
           onFile={async (file) => {
             setBusy(true);
+            setUploadError(null);
             try {
               const storageId = await uploadFile(file);
               await attach({ code, claimToken, storageId });
+            } catch (e) {
+              setUploadError(e instanceof Error ? e.message : t("uploading"));
             } finally {
               setBusy(false);
             }
@@ -483,6 +492,7 @@ function PaymentStage({
   const attachProof = useMutation(api.registrations.public.attachPaymentProof);
   const uploadFile = useClaimUpload(code, claimToken);
   const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const payment = form.payment;
   if (!payment) return null;
@@ -550,14 +560,22 @@ function PaymentStage({
                 <Upload className="size-4" /> {t("processingAi")}
               </p>
             ) : null}
+            {uploadError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {uploadError}
+              </p>
+            ) : null}
             <UploadControl
               label={t("uploadProof")}
               busy={busy}
               onFile={async (file) => {
                 setBusy(true);
+                setUploadError(null);
                 try {
                   const storageId = await uploadFile(file);
                   await attachProof({ code, claimToken, storageId });
+                } catch (e) {
+                  setUploadError(e instanceof Error ? e.message : t("uploading"));
                 } finally {
                   setBusy(false);
                 }

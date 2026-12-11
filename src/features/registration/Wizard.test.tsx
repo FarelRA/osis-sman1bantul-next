@@ -439,7 +439,7 @@ describe("Wizard form stage", () => {
     );
   });
 
-  it("upload failure surfaces as a form-level alert on submit", async () => {
+  it("upload failure surfaces as a field alert instead of an unhandled rejection", async () => {
     seedClaim();
     const form = baseForm({
       steps: [
@@ -458,12 +458,27 @@ describe("Wizard form stage", () => {
     const user = userEvent.setup();
     renderWizard(form);
     const file = new File(["img"], "kartu.jpg", { type: "image/jpeg" });
-    // Upload errors propagate out of the file input handler; the submit path
-    // still exercises the form-level alert via saveStep rejection below.
-    await user.upload(screen.getByLabelText(/Berkas/), file).catch(() => undefined);
-    mocks.saveStep.mockRejectedValue(new Error("Upload failed (500)"));
-    await user.click(screen.getByRole("button", { name: "Lanjutkan" }));
+    await user.upload(screen.getByLabelText(/Berkas/), file);
     expect(await screen.findByRole("alert")).toHaveTextContent("Upload failed (500)");
+    expect(screen.getByLabelText(/Berkas/)).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("document upload failure shows a stage alert and re-enables the input", async () => {
+    seedClaim();
+    mocks.fetch.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+    mocks.getMine.current = baseMine({
+      stage: { kind: "document", formStepIndex: null },
+      status: "awaiting_document",
+      currentStepIndex: 1,
+      totalStages: 3,
+    });
+    const user = userEvent.setup();
+    renderWizard(paymentForm());
+    const file = new File(["img"], "kartu.jpg", { type: "image/jpeg" });
+    await user.upload(screen.getByLabelText(new RegExp(idMessages.Register.uploadId)), file);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Upload failed (503)");
+    expect(mocks.attachDocument).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(new RegExp(idMessages.Register.uploadId))).not.toBeDisabled();
   });
 });
 

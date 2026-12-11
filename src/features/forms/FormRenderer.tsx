@@ -301,8 +301,15 @@ function FieldControl({
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file || !onFileSelected) return;
-                    await onFileSelected(field.key, file);
-                    f.onChange("__uploaded__");
+                    try {
+                      await onFileSelected(field.key, file);
+                      f.onChange("__uploaded__");
+                    } catch (err) {
+                      form.setError(field.key, {
+                        type: "manual",
+                        message: err instanceof Error ? err.message : "Upload failed",
+                      });
+                    }
                   }}
                 />
               )}
