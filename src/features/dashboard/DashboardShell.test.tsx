@@ -35,10 +35,12 @@ vi.mock("@/components/language-switcher", () => ({
 }));
 vi.mock("@/components/ui/sidebar", async () => {
   const React = await import("react");
-  const passthrough =
-    (tag = "div") =>
-    ({ children, ...props }: { children?: React.ReactNode }) =>
+  const passthrough = (tag = "div") => {
+    const Passthrough = ({ children, ...props }: { children?: React.ReactNode }) =>
       React.createElement(tag, props, children);
+    Passthrough.displayName = `Passthrough(${tag})`;
+    return Passthrough;
+  };
   return {
     SidebarProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     Sidebar: passthrough(),
