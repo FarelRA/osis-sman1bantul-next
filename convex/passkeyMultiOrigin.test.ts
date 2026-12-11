@@ -4,9 +4,6 @@ import { rpIdForOrigin, toBase64URL } from "./passkeyMultiOrigin";
 describe("rpIdForOrigin", () => {
   it("maps every hosted origin to its registrable RP ID", () => {
     expect(rpIdForOrigin("https://osis.farel.is-a.dev")).toBe("farel.is-a.dev");
-    expect(rpIdForOrigin("https://www.osis.farel.is-a.dev")).toBe(
-      "farel.is-a.dev",
-    );
     expect(rpIdForOrigin("https://osis.sman1bantul.sch.id")).toBe(
       "sman1bantul.sch.id",
     );

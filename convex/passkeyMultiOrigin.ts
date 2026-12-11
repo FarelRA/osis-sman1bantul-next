@@ -25,12 +25,11 @@ import { components } from "./_generated/api";
 
 export const RP_ID_BY_ORIGIN: Record<string, string> = {
   "https://osis.farel.is-a.dev": "farel.is-a.dev",
-  "https://www.osis.farel.is-a.dev": "farel.is-a.dev",
   "https://osis.sman1bantul.sch.id": "sman1bantul.sch.id",
   "http://localhost:3000": "localhost",
 };
 
-const SIGN_IN_PURPOSE = "usernamePasskey:signIn";
+const SIGN_IN_PURPOSE = "passkeyMultiOrigin:signIn";
 const CEREMONY_TIMEOUT_MS = 540_000; // challenge TTL (10m) minus 60s margin
 
 /** Resolve the RP ID for a client origin against the server allowlist. */
@@ -155,32 +154,6 @@ export const startPasskeySignIn = mutation({
         rpId,
         timeout: CEREMONY_TIMEOUT_MS,
         allowCredentials: descriptorsJSON(allowCredentials),
-        userVerification: "required" as const,
-      },
-    };
-  },
-});
-
-/** Unbound (discoverable-credential) start for passkey autofill. */
-export const startPasskeyAutofill = mutation({
-  args: { origin: v.string() },
-  returns: v.object({
-    success: v.literal(true),
-    options: requestOptionsValidator,
-  }),
-  handler: async (ctx, { origin }) => {
-    const rpId = rpIdForOrigin(origin);
-    const { challenge } = await ctx.runMutation(
-      components.authPasskey.authentication.startAuthentication,
-      { purpose: SIGN_IN_PURPOSE },
-    );
-    return {
-      success: true as const,
-      options: {
-        challenge: toBase64URL(challenge),
-        rpId,
-        timeout: CEREMONY_TIMEOUT_MS,
-        allowCredentials: [],
         userVerification: "required" as const,
       },
     };

@@ -91,7 +91,8 @@ async function fetchImageBytes(
   const res = await fetch(url);
   if (!res.ok) throw new Error(`File fetch failed (${res.status})`);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  const mime = res.headers.get("content-type")?.split(";")[0] ?? "image/jpeg";
+  const mime = res.headers.get("content-type")?.split(";")[0];
+  if (!mime) throw new Error("Stored file has no content type");
   return { bytes, mime };
 }
 
@@ -109,7 +110,7 @@ export const runStudentIdVerification = internalAction({
     try {
       await consume(ctx as never, "aiVerify", String(registrationId));
     } catch (e) {
-      await fail(`Rate limited: ${String(e).slice(0, 120)}`).catch(() => {});
+      await fail(`Rate limited: ${String(e).slice(0, 120)}`).catch((e) => console.error("Failed to record AI error outcome", e));
       return null;
     }
     try {
@@ -118,11 +119,16 @@ export const runStudentIdVerification = internalAction({
         { registrationId },
       );
       if (!reg?.documentStorageId) throw new Error("No document uploaded");
-      const fullName = String(reg.data.full_name ?? reg.data.name ?? "Unknown");
+      const fullNameRaw = reg.data.full_name ?? reg.data.name;
+      if (typeof fullNameRaw !== "string" || fullNameRaw.trim() === "") {
+        throw new Error("Identity name field is missing from the submission");
+      }
+      const fullName = fullNameRaw;
       const school = String(reg.data.school_origin ?? "Unknown");
       const prompt = `You are verifying a student or child ID card image. Check: (1) real physical card, not screenshot/photocopy/edited; (2) student/child ID; (3) readable name matches "${fullName}" (minor spelling/order differences OK); (4) readable school matches "${school}" (child IDs may omit school). Be lenient about abbreviations. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), name_match (boolean), school_match (boolean), is_physical_card (boolean), detected_name (string or null), detected_school (string or null), issues (array of strings).`;
       const { bytes, mime } = await fetchImageBytes(ctx, reg.documentStorageId);
-      const modelId = process.env.AI_MODEL ?? "unknown";
+      const modelId = process.env.AI_MODEL;
+      if (!modelId) throw new Error("AI_MODEL is not configured");
       const output = await generateStructured(prompt, studentIdSchema, bytes, mime);
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
@@ -147,7 +153,7 @@ export const runStudentIdVerification = internalAction({
         },
       });
     } catch (e) {
-      await fail(e instanceof Error ? e.message : String(e)).catch(() => {});
+      await fail(e instanceof Error ? e.message : String(e)).catch((e) => console.error("Failed to record AI error outcome", e));
     }
     return null;
   },
@@ -167,7 +173,7 @@ export const runPaymentVerification = internalAction({
     try {
       await consume(ctx as never, "aiVerify", String(registrationId));
     } catch (e) {
-      await fail(`Rate limited: ${String(e).slice(0, 120)}`).catch(() => {});
+      await fail(`Rate limited: ${String(e).slice(0, 120)}`).catch((e) => console.error("Failed to record AI error outcome", e));
       return null;
     }
     try {
@@ -179,9 +185,11 @@ export const runPaymentVerification = internalAction({
       const accounts = reg.bankAccounts
         .map((a, i) => `${i + 1}. ${a.bankName} - ${a.accountNumber} - ${a.accountHolder}`)
         .join("\n");
-      const prompt = `You are verifying a bank/wallet transfer confirmation screenshot. Expected fee: Rp${reg.feeIDR ?? "?"}. Valid destination accounts:\n${accounts || "(none configured)"}\nCheck: (1) real completed transaction screenshot, not edited; (2) status successful/completed; (3) amount matches expected fee; (4) destination matches ANY listed account; (5) transaction is recent. Report detected amount/account or null. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), amount_match (boolean), account_match (boolean), is_completed_transaction (boolean), detected_amount (number or null), detected_account (string or null), issues (array of strings).`;
+      if (reg.feeIDR === null) throw new Error("Payment fee is not configured on the form");
+      const prompt = `You are verifying a bank/wallet transfer confirmation screenshot. Expected fee: Rp${reg.feeIDR}. Valid destination accounts:\n${accounts || "(none configured)"}\nCheck: (1) real completed transaction screenshot, not edited; (2) status successful/completed; (3) amount matches expected fee; (4) destination matches ANY listed account; (5) transaction is recent. Report detected amount/account or null. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), amount_match (boolean), account_match (boolean), is_completed_transaction (boolean), detected_amount (number or null), detected_account (string or null), issues (array of strings).`;
       const { bytes, mime } = await fetchImageBytes(ctx, reg.paymentProofStorageId);
-      const modelId = process.env.AI_MODEL ?? "unknown";
+      const modelId = process.env.AI_MODEL;
+      if (!modelId) throw new Error("AI_MODEL is not configured");
       const output = await generateStructured(prompt, paymentSchema, bytes, mime);
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
@@ -209,7 +217,7 @@ export const runPaymentVerification = internalAction({
         },
       });
     } catch (e) {
-      await fail(e instanceof Error ? e.message : String(e)).catch(() => {});
+      await fail(e instanceof Error ? e.message : String(e)).catch((e) => console.error("Failed to record AI error outcome", e));
     }
     return null;
   },

@@ -9,7 +9,7 @@ import { pickLocalized } from "@/convex/lib/validators";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-export function AdminHome() {
+export function DashboardHome() {
   const common = useTranslations("Common");
   const pendingT = useTranslations("Pending");
   const operatorT = useTranslations("Operator");

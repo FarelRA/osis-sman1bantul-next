@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Upload, Trash2, FileText } from "lucide-react";
 
-export function MediaAdmin() {
+export function MediaDashboard() {
   const t = useTranslations("Admin");
   const common = useTranslations("Common");
   const [search, setSearch] = useState("");

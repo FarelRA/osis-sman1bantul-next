@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { setRequestLocale } from "next-intl/server";
-import { AdminShell } from "@/features/dashboard/AdminShell";
+import { DashboardShell } from "@/features/dashboard/DashboardShell";
 import { toLocale } from "@/i18n/routing";
 
 export default async function AdminLayout({
@@ -12,5 +12,5 @@ export default async function AdminLayout({
 }) {
   const { locale: rawLocale } = await params;
   setRequestLocale(toLocale(rawLocale));
-  return <AdminShell>{children}</AdminShell>;
+  return <DashboardShell>{children}</DashboardShell>;
 }

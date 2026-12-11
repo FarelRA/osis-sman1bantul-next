@@ -109,13 +109,11 @@ export const claimRole = mutation({
     const email = normalizeEmail(emailRaw);
     const now = Date.now();
 
-    const adminEmail = env.ADMIN_EMAIL
-      ? normalizeEmail(env.ADMIN_EMAIL)
-      : null;
-    if (adminEmail !== null && email === adminEmail) {
+    const adminEmail = normalizeEmail(env.ADMIN_EMAIL);
+    if (email === adminEmail) {
       await ctx.db.patch(profile._id, {
         role: "site_admin",
-        name: profile.name ?? env.ADMIN_NAME ?? undefined,
+        name: profile.name ?? env.ADMIN_NAME,
       });
       return "site_admin" as const;
     }
@@ -187,9 +185,6 @@ export const setUserRole = mutation({
     const me = await requireSiteAdmin(ctx);
     if (userId === me._id && role !== "site_admin") {
       throw new Error("You cannot demote yourself");
-    }
-    if (role === "site_admin" && me._id !== userId) {
-      // still allowed for site admins; guard only self-demotion above
     }
     await ctx.db.patch(userId, { role });
     return null;

@@ -212,7 +212,7 @@ export const purgeTerminalRegistrations = internalMutation({
             if (field.type !== "file") continue;
             const v = reg.data[field.key];
             if (typeof v === "string") {
-              await ctx.storage.delete(v as never).catch(() => {});
+              await ctx.storage.delete(v as never).catch((e) => console.error("Failed to delete purged registration file", e));
             }
           }
         }

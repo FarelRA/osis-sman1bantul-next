@@ -13,7 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-export function AnalyticsAdmin() {
+export function AnalyticsDashboard() {
   const t = useTranslations("Admin");
   const stats = useQuery(api.analytics.getDashboardStats);
 

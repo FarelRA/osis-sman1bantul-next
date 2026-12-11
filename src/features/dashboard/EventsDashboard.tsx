@@ -35,7 +35,7 @@ function toLocalInput(ts: number) {
   return d.toISOString().slice(0, 16);
 }
 
-export function EventsAdmin() {
+export function EventsDashboard() {
   const t = useTranslations("Admin");
   const events = useQuery(api.content.events.listAdmin);
   const upsert = useMutation(api.content.events.upsert);

@@ -1,6 +1,6 @@
 import { setRequestLocale } from "next-intl/server";
 import { toLocale } from "@/i18n/routing";
-import { RegistrationsAdmin } from "@/features/registrations/RegistrationsAdmin";
+import { RegistrationsDashboard } from "@/features/registrations/RegistrationsDashboard";
 import type { Id } from "@/convex/_generated/dataModel";
 
 export default async function RegistrationsPage({
@@ -12,6 +12,6 @@ export default async function RegistrationsPage({
   const locale = toLocale(rawLocale);
   setRequestLocale(locale);
   return (
-    <RegistrationsAdmin formId={formId as Id<"forms">} locale={locale} />
+    <RegistrationsDashboard formId={formId as Id<"forms">} locale={locale} />
   );
 }

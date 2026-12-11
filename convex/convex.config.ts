@@ -12,14 +12,16 @@ const app = defineApp({
     RESEND_API_KEY: v.string(),
     // Sole permitted sender domain is osis.farelra.my.id (DECISIONS.md A5).
     SENDER_EMAIL: v.string(),
-    SENDER_NAME: v.optional(v.string()),
-    SITE_URL: v.optional(v.string()),
-    ADMIN_EMAIL: v.optional(v.string()),
-    ADMIN_NAME: v.optional(v.string()),
-    AI_API_KEY: v.optional(v.string()),
-    AI_API_URL: v.optional(v.string()),
-    AI_MODEL: v.optional(v.string()),
-    TRACKING_SECRET: v.optional(v.string()),
+    SENDER_NAME: v.string(),
+    SITE_URL: v.string(),
+    ADMIN_EMAIL: v.string(),
+    ADMIN_NAME: v.string(),
+    // Classified by the Next.js AI proxy route only; Convex reads just the
+    // proxy secret/URL and the model name it records.
+    AI_MODEL: v.string(),
+    AI_PROXY_SECRET: v.string(),
+    AI_PROXY_URL: v.string(),
+    TRACKING_SECRET: v.string(),
   },
 });
 

@@ -35,7 +35,7 @@ import type * as media from "../media.js";
 import type * as operator_operator from "../operator/operator.js";
 import type * as passkeyEnroll from "../passkeyEnroll.js";
 import type * as passkeyMultiOrigin from "../passkeyMultiOrigin.js";
-import type * as registrations_admin from "../registrations/admin.js";
+import type * as registrations_dashboard from "../registrations/dashboard.js";
 import type * as registrations_internal from "../registrations/internal.js";
 import type * as registrations_public from "../registrations/public.js";
 import type * as users from "../users.js";
@@ -74,7 +74,7 @@ declare const fullApi: ApiFromModules<{
   "operator/operator": typeof operator_operator;
   passkeyEnroll: typeof passkeyEnroll;
   passkeyMultiOrigin: typeof passkeyMultiOrigin;
-  "registrations/admin": typeof registrations_admin;
+  "registrations/dashboard": typeof registrations_dashboard;
   "registrations/internal": typeof registrations_internal;
   "registrations/public": typeof registrations_public;
   users: typeof users;

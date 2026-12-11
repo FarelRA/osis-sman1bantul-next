@@ -73,12 +73,18 @@ export const startEnrollPasskey = mutation({
       { verifiedUserId: userId },
     );
 
+    if (!email) {
+      throw new ConvexError({
+        code: "EMAIL_VERIFICATION_REQUIRED",
+        message: "Passkey enrolment requires a verified email on the account",
+      });
+    }
     return {
       challenge: start.challenge,
       userHandle: start.userHandle,
       rpId,
       rpName: "OSIS SMAN 1 Bantul",
-      userName: email ?? profile.name ?? userId,
+      userName: email,
       excludeCredentials: start.excludeCredentials,
     };
   },

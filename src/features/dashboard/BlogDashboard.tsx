@@ -22,7 +22,7 @@ import { Plus } from "lucide-react";
 type Tr = { slug: string; title: string; excerpt: string; contentMarkdown: string };
 const emptyTr = (): Tr => ({ slug: "", title: "", excerpt: "", contentMarkdown: "" });
 
-export function BlogAdmin() {
+export function BlogDashboard() {
   const t = useTranslations("Admin");
   const posts = useQuery(api.content.posts.listAdmin);
   const upsert = useMutation(api.content.posts.upsert);

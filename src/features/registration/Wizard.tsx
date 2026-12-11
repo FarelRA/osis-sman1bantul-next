@@ -6,6 +6,8 @@ import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { QRCodeSVG } from "qrcode.react";
 import { api } from "@/convex/_generated/api";
+import type { RegistrationDataValue } from "@/convex/lib/validators";
+import type { Id } from "@/convex/_generated/dataModel";
 import { FormRenderer, type FormValues } from "@/features/forms/FormRenderer";
 import {
   pickLocalized,
@@ -287,7 +289,7 @@ function StageBody({
 
 function useClaimUpload(code: string, claimToken: string) {
   const generateUploadUrl = useMutation(api.registrations.public.generateUploadUrl);
-  return async function uploadFile(file: File): Promise<string> {
+  return async function uploadFile(file: File): Promise<Id<"_storage">> {
     let toUpload: File | Blob = file;
     if (file.type.startsWith("image/")) {
       const imageCompression = (await import("browser-image-compression")).default;
@@ -305,7 +307,7 @@ function useClaimUpload(code: string, claimToken: string) {
     });
     if (!res.ok) throw new Error(`Upload failed (${res.status})`);
     const { storageId } = (await res.json()) as { storageId: string };
-    return storageId;
+    return storageId as Id<"_storage">;
   };
 }
 
@@ -326,7 +328,7 @@ function FormStage({
   const saveStep = useMutation(api.registrations.public.saveStep);
   const uploadFile = useClaimUpload(code, claimToken);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
-  const [fileIds, setFileIds] = useState<Record<string, string>>({});
+  const [fileIds, setFileIds] = useState<Record<string, Id<"_storage">>>({});
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepIndex = mine.stage.formStepIndex ?? 0;
   const step = form.steps[stepIndex];
@@ -336,7 +338,7 @@ function FormStage({
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     setServerErrors({});
     try {
-      const clean: Record<string, unknown> = {};
+      const clean: Record<string, RegistrationDataValue> = {};
       for (const [k, v] of Object.entries(values)) {
         if (v !== "__uploaded__" && v !== undefined) clean[k] = v;
       }
@@ -344,8 +346,8 @@ function FormStage({
         code,
         claimToken,
         stepIndex,
-        values: clean as never,
-        fileStorageIds: fileIds as never,
+        values: clean,
+        fileStorageIds: fileIds,
       });
     } catch (e) {
       if (e instanceof ConvexError && e.data && typeof e.data === "object" && "fieldErrors" in e.data) {
@@ -359,7 +361,7 @@ function FormStage({
   function handleChange(values: FormValues) {
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     autosaveTimer.current = setTimeout(() => {
-      const clean: Record<string, unknown> = {};
+      const clean: Record<string, RegistrationDataValue> = {};
       for (const [k, v] of Object.entries(values)) {
         if (v !== "__uploaded__" && v !== undefined) clean[k] = v;
       }
@@ -367,8 +369,8 @@ function FormStage({
         code,
         claimToken,
         stepIndex,
-        values: clean as never,
-        fileStorageIds: fileIds as never,
+        values: clean,
+        fileStorageIds: fileIds,
         autosave: true,
       }).catch((err) => {
         // Autosave is best-effort (the next field change retries, and a
@@ -447,7 +449,7 @@ function DocumentStage({
             setBusy(true);
             try {
               const storageId = await uploadFile(file);
-              await attach({ code, claimToken, storageId: storageId as never });
+              await attach({ code, claimToken, storageId });
             } finally {
               setBusy(false);
             }
@@ -550,7 +552,7 @@ function PaymentStage({
                 setBusy(true);
                 try {
                   const storageId = await uploadFile(file);
-                  await attachProof({ code, claimToken, storageId: storageId as never });
+                  await attachProof({ code, claimToken, storageId });
                 } finally {
                   setBusy(false);
                 }

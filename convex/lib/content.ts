@@ -13,7 +13,8 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 80)
     .replace(/-+$/g, "");
-  return slug.length > 0 ? slug : "item";
+  if (slug.length === 0) throw new Error("Title produces an empty slug");
+  return slug;
 }
 
 type LocalizedRow = { locale: Locale };

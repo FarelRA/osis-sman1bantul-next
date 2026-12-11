@@ -39,7 +39,7 @@ const emptyTr = (): Tr => ({
   slug: "", name: "", tagline: "", description: "", content: "", membersNote: "", activitiesText: "",
 });
 
-export function OrganizationsAdmin() {
+export function OrganizationsDashboard() {
   const t = useTranslations("Admin");
   const orgs = useQuery(api.content.organizations.listAdmin);
   const upsert = useMutation(api.content.organizations.upsert);

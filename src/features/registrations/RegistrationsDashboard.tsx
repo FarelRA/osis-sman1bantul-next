@@ -48,7 +48,7 @@ const STATUSES = [
   "failed",
 ] as const;
 
-export function RegistrationsAdmin({
+export function RegistrationsDashboard({
   formId,
   locale,
 }: {
@@ -61,7 +61,7 @@ export function RegistrationsAdmin({
   const [selected, setSelected] = useState<Id<"registrations"> | null>(null);
 
   const { results, status: pageStatus, loadMore } = usePaginatedQuery(
-    api.registrations.admin.listRegistrations,
+    api.registrations.dashboard.listRegistrations,
     {
       formId,
       status: status === "all" ? undefined : status,
@@ -70,7 +70,7 @@ export function RegistrationsAdmin({
     { initialNumItems: 25 },
   );
 
-  const exportRows = useQuery(api.registrations.admin.exportRows, {
+  const exportRows = useQuery(api.registrations.dashboard.exportRows, {
     formId,
     status: status === "all" ? undefined : status,
   });
@@ -177,11 +177,11 @@ function RegistrationDetail({
   onClose: () => void;
 }) {
   const t = useTranslations("Register");
-  const detail = useQuery(api.registrations.admin.getRegistrationDetail, { registrationId });
-  const approve = useMutation(api.registrations.admin.approveRegistration);
-  const reject = useMutation(api.registrations.admin.rejectRegistration);
-  const remove = useMutation(api.registrations.admin.deleteRegistration);
-  const setAssignment = useMutation(api.registrations.admin.setAssignment);
+  const detail = useQuery(api.registrations.dashboard.getRegistrationDetail, { registrationId });
+  const approve = useMutation(api.registrations.dashboard.approveRegistration);
+  const reject = useMutation(api.registrations.dashboard.rejectRegistration);
+  const remove = useMutation(api.registrations.dashboard.deleteRegistration);
+  const setAssignment = useMutation(api.registrations.dashboard.setAssignment);
   const [note, setNote] = useState("");
   const [cls, setCls] = useState("");
   const [gate, setGate] = useState("");

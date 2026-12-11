@@ -30,7 +30,7 @@ const ROLE_KEYS: RoleKey[] = ["chair", "vice_chair", "secretary", "treasurer", "
 type Tr = { slug: string; name: string; description: string; vision: string; mission: string };
 const emptyTr = (): Tr => ({ slug: "", name: "", description: "", vision: "", mission: "" });
 
-export function DivisionsAdmin() {
+export function DivisionsDashboard() {
   const t = useTranslations("Admin");
   const council = useTranslations("Council");
   const divisions = useQuery(api.content.divisions.listAdmin);

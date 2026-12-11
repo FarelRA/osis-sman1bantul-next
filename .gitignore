@@ -30,3 +30,7 @@ test-results/
 coverage/
 .vercel
 # (.env.local etc. already covered at top; !.env.example negation lives there)
+
+# TypeScript incremental build info (generated)
+tsconfig.tsbuildinfo
+tsconfig.test.tsbuildinfo

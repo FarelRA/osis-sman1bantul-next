@@ -4,7 +4,11 @@ import { useEffect, useMemo } from "react";
 import { useForm, Controller, type FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocale, useTranslations } from "next-intl";
-import type { FieldDef, StepDef } from "@/convex/lib/validators";
+import type {
+  FieldDef,
+  RegistrationDataValue,
+  StepDef,
+} from "@/convex/lib/validators";
 import { pickLocalized } from "@/convex/lib/validators";
 import { buildStepSchema, type FieldMessages } from "./schema";
 import { Input } from "@/components/ui/input";
@@ -22,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Upload } from "lucide-react";
 
-export type FormValues = Record<string, unknown>;
+export type FormValues = Record<string, RegistrationDataValue>;
 
 export function fieldMessages(
   t: (

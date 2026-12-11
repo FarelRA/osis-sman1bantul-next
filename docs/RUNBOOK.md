@@ -6,7 +6,7 @@
 |---|---|
 | GitHub | `FarelRA/osis-sman1bantul-next` (public, GPL-3.0) |
 | Frontend | Vercel project `osis-sman1bantul-next` (team/account `farellrraa`, region sin1, framework nextjs, Node 22 via `.nvmrc`) |
-| App domain | `osis.farel.is-a.dev` (Cloudflare DNS CNAME → Vercel, DNS-only). `www.farel.is-a.dev` → 307 redirect to apex |
+| App domain | `osis.farel.is-a.dev` (Cloudflare DNS CNAME to Vercel, DNS-only) |
 | School domain | `osis.sman1bantul.sch.id` (school-managed; proxies/forwards to `osis.farel.is-a.dev` (school-side behaviour, not ours to configure)) |
 | Convex dev | `energized-eel-526.convex.cloud` (team `farel`, project `osis-sman1bantul-next`) |
 | Convex prod | `patient-crab-773.convex.cloud` |
@@ -44,15 +44,11 @@ Auth path (single): **email + password** (register → email validation link →
 
 Passkeys are multi-origin: the server derives the RP ID from an exact origin allowlist (`https://osis.farel.is-a.dev` + www -> RP `farel.is-a.dev`, `https://osis.sman1bantul.sch.id` -> RP `sman1bantul.sch.id`, `http://localhost:3000` -> RP `localhost`; see `convex/passkeyMultiOrigin.ts`). One account can hold one passkey per origin, enrol separately on each host you sign in from (`/dashboard/security`). Sign-in only, there is no passkey registration: create the account by email+password first (the email verification link completes registration; login itself never needs a link), log in, then enrol at `/dashboard/security`. Verified: convex-test start-ceremony checks per origin (`convex/passkeyMultiOrigin.test.ts`), headed browser round trip on localhost, e2e `tests/e2e/passkey.spec.ts`. Manual check still owed: one hardware-authenticator enrol + sign-in per host on your real devices.
 
-## Content seeding (fresh deployment)
+## Content on a fresh deployment
 
-```bash
-pnpm convex run content/seed:seedDev          # sample site/divisions/events/orgs/posts (idempotent guard: refuses if posts exist)
-pnpm convex run content/seed:seedSimpleForm   # demo registration form pendaftaran-sintesa-2026
-pnpm convex run --prod content/seed:seedDev   # same on prod
-```
+No seeding or import code ships in the repo. After first-admin bootstrap (above), create content through the admin UI. The dev deployment currently carries the one-time legacy import plus the `pendaftaran-sintesa-2026` fixture form the wizard e2e spec runs against.
 
-Sample content is replaced through the admin UI; there is **no data migration** from the old PHP site by design.
+There is **no repeatable data migration** from the old PHP site by design.
 
 ## Auth emails (personalized, React Email)
 

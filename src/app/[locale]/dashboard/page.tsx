@@ -1,5 +1,5 @@
 import { setRequestLocale } from "next-intl/server";
-import { AdminHome } from "@/features/dashboard/AdminHome";
+import { DashboardHome } from "@/features/dashboard/DashboardHome";
 import { toLocale } from "@/i18n/routing";
 
 export default async function AdminPage({
@@ -9,5 +9,5 @@ export default async function AdminPage({
 }) {
   const { locale: rawLocale } = await params;
   setRequestLocale(toLocale(rawLocale));
-  return <AdminHome />;
+  return <DashboardHome />;
 }

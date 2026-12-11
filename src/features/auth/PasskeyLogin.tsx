@@ -76,47 +76,6 @@ export function PasskeyLogin() {
     [router, setSession, t],
   );
 
-  // Passkey autofill (conditional mediation) when the browser offers it.
-  useEffect(() => {
-    if (isAuthenticated || unsupported) return;
-    const PublicKey = window.PublicKeyCredential as
-      | (typeof PublicKeyCredential & {
-          isConditionalMediationAvailable?: () => Promise<boolean>;
-        })
-      | undefined;
-    if (!PublicKey?.isConditionalMediationAvailable) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const available = await PublicKey.isConditionalMediationAvailable();
-        if (!available || cancelled) return;
-        const origin = window.location.origin;
-        const start = await convex.mutation(api.passkeyMultiOrigin.startPasskeyAutofill, {
-          origin,
-        });
-        const response = await authenticatePasskey(start.options, {
-          mediation: "conditional",
-          signal: controller.signal,
-        });
-        if (cancelled) return;
-        const result = await signInClient.mutation(api.auth.finishPasskeySignIn, {
-          origin,
-          response: response as never,
-        });
-        if (!cancelled && result.status === "complete") {
-          await setSession(result.tokens);
-          router.replace("/dashboard");
-        }
-      } catch {
-        // Aborted/unavailable autofill is normal; the button still works.
-      }
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [convex, isAuthenticated, router, setSession, signInClient, unsupported]);
 
   if (unsupported) return null;
 

@@ -23,7 +23,7 @@ type FieldRow = { key: string; label: string; placeholder: string };
 type Tr = { slug: string; name: string; captionTemplate: string; fields: FieldRow[] };
 const emptyTr = (): Tr => ({ slug: "", name: "", captionTemplate: "", fields: [] });
 
-export function TwibbonsAdmin() {
+export function TwibbonsDashboard() {
   const t = useTranslations("Admin");
   const twibbons = useQuery(api.content.twibbons.listAdmin);
   const upsert = useMutation(api.content.twibbons.upsert);

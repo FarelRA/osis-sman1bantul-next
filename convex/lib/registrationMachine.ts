@@ -42,7 +42,7 @@ export function timeoutForStage(form: MachineForm, index: number): number {
   if (stage.kind === "payment") {
     return form.settings.payment?.timeoutSec ?? 7200;
   }
-  return form.settings.stepTimeoutSec || 900;
+  return form.settings.stepTimeoutSec ?? 900;
 }
 
 export function expiresAtForStage(

@@ -30,16 +30,16 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
-  readonly ADMIN_EMAIL: string | undefined;
-  readonly ADMIN_NAME: string | undefined;
-  readonly AI_API_KEY: string | undefined;
-  readonly AI_API_URL: string | undefined;
-  readonly AI_MODEL: string | undefined;
+  readonly ADMIN_EMAIL: string;
+  readonly ADMIN_NAME: string;
+  readonly AI_MODEL: string;
+  readonly AI_PROXY_SECRET: string;
+  readonly AI_PROXY_URL: string;
   readonly RESEND_API_KEY: string;
   readonly SENDER_EMAIL: string;
-  readonly SENDER_NAME: string | undefined;
-  readonly SITE_URL: string | undefined;
-  readonly TRACKING_SECRET: string | undefined;
+  readonly SENDER_NAME: string;
+  readonly SITE_URL: string;
+  readonly TRACKING_SECRET: string;
 };
 
 /**

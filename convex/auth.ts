@@ -13,7 +13,7 @@ import {
 //   then:     enrol a passkey on the SAME account (convex/passkeyEnroll.ts)
 //   later:    passkey sign-in by verified email (passkeyMultiOrigin.ts)
 // Magic-link sign-in was removed in this rework.
-const SITE_URL = env.SITE_URL ?? "http://localhost:3000";
+const SITE_URL = env.SITE_URL;
 
 const auth = setupConvexAuth({ component: components.auth });
 
@@ -29,7 +29,7 @@ const brandedEmailSender: {
   sendEmail: internal.email
     .sendBrandedEmail as unknown as typeof components.resend.lib.sendEmail,
   apiKey: env.RESEND_API_KEY,
-  from: `${env.SENDER_NAME ?? "OSIS SMAN 1 Bantul"} <${env.SENDER_EMAIL}>`,
+  from: `${env.SENDER_NAME} <${env.SENDER_EMAIL}>`,
 };
 
 export const { signOut, refreshSession, isAuthenticated } = auth;

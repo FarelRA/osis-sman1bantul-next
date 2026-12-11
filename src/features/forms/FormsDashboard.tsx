@@ -128,7 +128,7 @@ function toLocalInput(ts: number | undefined): string {
   return d.toISOString().slice(0, 16);
 }
 
-export function FormsAdmin() {
+export function FormsDashboard() {
   const t = useTranslations("Forms");
   const forms = useQuery(api.forms.forms.listForms);
   const upsert = useMutation(api.forms.forms.upsertForm);

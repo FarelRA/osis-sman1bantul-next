@@ -62,7 +62,7 @@ const ITEMS: Item[] = [
   { href: "/dashboard/security", labelKey: "security", Icon: KeyRound },
 ];
 
-export function AdminShell({ children }: { children: ReactNode }) {
+export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTranslations("Admin");
   const common = useTranslations("Common");
   const me = useQuery(api.users.getMe);

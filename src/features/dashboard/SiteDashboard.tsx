@@ -17,7 +17,7 @@ const empty = (): Form => ({
   address: "", email: "", instagram: "", tiktok: "", facebook: "", whatsapp: "",
 });
 
-export function SiteAdmin() {
+export function SiteDashboard() {
   const t = useTranslations("Admin");
   const rows = useQuery(api.content.site.listAdmin);
   const upsert = useMutation(api.content.site.upsert);

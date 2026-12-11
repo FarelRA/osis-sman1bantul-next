@@ -31,7 +31,7 @@ import { formatDateTime } from "@/lib/format";
 const ROLES = ["pending", "operator", "form_admin", "site_admin"] as const;
 type Role = (typeof ROLES)[number];
 
-export function UsersAdmin() {
+export function UsersDashboard() {
   const t = useTranslations("Admin");
   const users = useQuery(api.users.listUsers);
   const invites = useQuery(api.users.listInvites);
