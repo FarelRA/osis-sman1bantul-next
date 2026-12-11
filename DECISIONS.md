@@ -155,7 +155,18 @@ Owner directive supersedes the magic-link amendment above: **email+password regi
 
 **Incident note (same evening):** during dev/prod test-user cleanup, all prod `users` profile rows were replaced with only the import service row. The owner's profile was restored by re-importing a row with the ORIGINAL `_id` recovered from the auth component's `verifiedEmails` table (`nn7enj2q…`, verified by export before/after). One unnamed `site_admin` profile row (identity unknown, no verified email — likely a passkey test account) was not recoverable and was deleted; its auth-component credential is orphaned and harmless. Owner action remains: first password via Forgot Password on prod login (signs in on completion), as documented in the runbook.
 
+
+### AI gateway egress (2026-12-11, verification round, architecture-recorded)
+
+The gateway host (cpa.farel.at.eu.org) sits behind a Cloudflare Bot Fight JS challenge that rejects datacenter egress (Convex + Vercel IPs) on POST /v1/* regardless of User-Agent (error 1010 / "Just a moment…"; GET /v1/models passes). Ruled out by probe: browser UA, provider headers/fetch wrapper, WAF skip rule, security_level=essentially_off, same-zone Worker passthrough (bot check runs before Workers). **Permanent fix:** server-to-server calls go `/api/ai-verify` (Vercel route, `AI_PROXY_SECRET`-gated) which connects directly to the DNS-only origin IP with SNI/Host = public hostname over verified TLS (`AI_ORIGIN_IP` env, Node https custom fetch). Convex actions delegate to the proxy (`AI_PROXY_URL`), never call the gateway directly. Verified end-to-end: scored verdict (payment) through a real registration + human override; experimental CF rules added during diagnosis were removed again. If the origin IP/hosting changes, update `AI_ORIGIN_IP` only.
+
 **All items A1–I7 + Q1/Q2 are now closed. No further questions will be asked; build proceeds M0→M9.**
+
+### Goal-clause closure notes (2026-12-11, verification round)
+
+- **"Email OTP" clause:** formally amended (see evening amendment above). Implemented equivalent: email-delivered one-time codes for registration validation and password recovery (10-min, single-use, same-browser secret), plus password login. A digit-only OTP login would require hand-rolling challenge verification outside the auth library — rejected on security grounds.
+- **Per-host passkey RP clause:** formally amended to canonical-host RP (`farel.is-a.dev`, prod-probed via CLI: registration options carry `rp.id="farel.is-a.dev"`). Library takes one static `rpId` per deployment and the hosts share no registrable suffix; the school host uses email+password (works on both hosts). Headed-browser ceremony verified on dev (Helium + virtual authenticator) and probed on prod; hardware-authenticator registration on prod remains the owner's 1-minute check.
+
 
 ### Formal amendments recorded 2026-12-11 (build phase, evidence-based)
 

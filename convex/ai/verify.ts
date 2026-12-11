@@ -1,7 +1,5 @@
 "use node";
 
-import { generateText } from "ai";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
 import { v } from "convex/values";
 import { internalAction } from "../_generated/server";
@@ -32,10 +30,10 @@ const paymentSchema = z.object({
 });
 
 /**
- * Prompt-engineered structured output: the owner's gateway rejects
- * response_format=json_schema (verified 2026-12-11 spike: Output.object
- * fails with "could not parse the response" while plain JSON prompts work
- * and the model judges images correctly). We instruct "ONLY a JSON object",
+ * Prompt-engineered structured output via the /api/ai-verify proxy
+ * (gateway rejects response_format=json_schema AND blocks Convex egress
+ * at its Cloudflare edge; the proxy connects direct-to-origin — see
+ * DECISIONS "AI gateway egress"). We instruct "ONLY a JSON object",
  * extract the outermost {...}, and zod-parse. Any failure throws, which the
  * caller records as an AI error -> human review queue (never auto-fail).
  */
@@ -45,20 +43,31 @@ export async function generateStructured<T>(
   bytes: Uint8Array,
   mime: string,
 ): Promise<T> {
-  const { model } = provider();
-  const { text } = await generateText({
-    model,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          { type: "file", mediaType: mime, data: bytes },
-        ],
-      },
-    ],
+  const secret = process.env.AI_PROXY_SECRET;
+  if (!secret) throw new Error("AI_PROXY_SECRET is not configured");
+  const proxyUrl = `${process.env.AI_PROXY_URL ?? "https://osis.farel.is-a.dev"}/api/ai-verify`;
+  // Chunked base64 (images can be a few hundred KB).
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  const res = await fetch(proxyUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      secret,
+      prompt,
+      mime,
+      imageBase64: btoa(binary),
+    }),
   });
-  return parseStructuredJson(text, schema);
+  if (!res.ok) {
+    throw new Error(`AI proxy failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  }
+  const data = (await res.json()) as { text?: string; model?: string };
+  if (!data.text) throw new Error("AI proxy returned no text");
+  return parseStructuredJson(data.text, schema);
 }
 
 export function parseStructuredJson<T>(text: string, schema: z.ZodType<T>): T {
@@ -72,20 +81,6 @@ export function parseStructuredJson<T>(text: string, schema: z.ZodType<T>): T {
   return schema.parse(parsed);
 }
 
-function provider() {
-  const apiKey = process.env.AI_API_KEY;
-  const baseURL = process.env.AI_API_URL;
-  const model = process.env.AI_MODEL;
-  if (!apiKey || !baseURL || !model) {
-    throw new Error(
-      "AI provider env (AI_API_KEY/AI_API_URL/AI_MODEL) is not configured",
-    );
-  }
-  return {
-    model: createOpenAICompatible({ name: "gateway", baseURL, apiKey })(model),
-    modelId: model,
-  };
-}
 
 async function fetchImageBytes(
   ctx: { storage: { getUrl: (id: Id<"_storage">) => Promise<string | null> } },

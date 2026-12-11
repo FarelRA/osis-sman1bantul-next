@@ -74,6 +74,83 @@ export const seedSimpleForm = internalMutation({
   },
 });
 
+/** Advanced (doc + AI payment + assignment) e2e fixture form. Dev only by convention (slug-guarded). */
+export const seedAdvancedE2E = internalMutation({
+  args: {},
+  returns: v.object({ seeded: v.boolean(), slug: v.string() }),
+  handler: async (ctx) => {
+    const slug = "e2e-advanced";
+    const existing = await ctx.db
+      .query("forms")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (existing) return { seeded: false, slug };
+    const admin = await ctx.db.query("users").take(1);
+    const createdBy =
+      admin[0]?._id ??
+      (await ctx.db.insert("users", {
+        role: "site_admin",
+        preferredLocale: "id",
+        name: "Seed Admin (dev placeholder)",
+      }));
+    const now = Date.now();
+    await ctx.db.insert("forms", {
+      slug,
+      title: { id: "E2E Advanced (uji)", en: "E2E Advanced (test)" },
+      description: { id: "Formulir uji end-to-end: dokumen + pembayaran AI." },
+      status: "active",
+      quota: 0,
+      steps: [
+        {
+          id: "e2e-step-1",
+          title: { id: "Identitas", en: "Identity" },
+          fields: [
+            { id: "e2e-f1", key: "full_name", label: { id: "Nama lengkap", en: "Full name" }, type: "text", required: true },
+            { id: "e2e-f2", key: "whatsapp", label: { id: "Nomor WhatsApp", en: "WhatsApp number" }, type: "phone", required: true },
+            { id: "e2e-f3", key: "school_origin", label: { id: "Asal sekolah", en: "School" }, type: "text", required: true },
+          ],
+        },
+      ],
+      settings: {
+        documentVerification: {
+          title: { id: "Verifikasi Dokumen", en: "Document verification" },
+          aiVerify: false,
+          maxAttempts: 3,
+          timeoutSec: 3600,
+        },
+        payment: {
+          feeIDR: 1000,
+          onlineEnabled: true,
+          offlineEnabled: true,
+          accounts: [
+            { bankName: "BCA", accountNumber: "1234567890", accountHolder: "OSIS E2E Test" },
+          ],
+          offline: {
+            location: "Pos E2E",
+            hours: "08.00-15.00",
+            deadline: now + 14 * 86400000,
+          },
+          timeoutSec: 7200,
+          aiVerify: true,
+          maxAttempts: 2,
+          completionMessage: { id: "Pendaftaran E2E selesai." },
+        },
+        assignment: {
+          classes: [{ name: "E2E-A", max: 10 }],
+          gates: [{ name: "Gate E2E", max: 10 }],
+        },
+        uniqueFieldKeys: [],
+        identityFieldKeys: { name: "full_name", phone: "whatsapp" },
+        stepTimeoutSec: 900,
+      },
+      createdBy,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { seeded: true, slug };
+  },
+});
+
 export const seedDev = internalMutation({
   args: {},
   returns: v.object({ seeded: v.boolean(), reason: v.string() }),

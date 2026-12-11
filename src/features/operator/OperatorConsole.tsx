@@ -203,9 +203,41 @@ export function OperatorConsole({ formSlug }: { formSlug: string }) {
               <Button type="button" variant="outline" onClick={stopScan}>{t("stopScan")}</Button>
             </div>
           ) : (
-            <Button type="button" variant="outline" onClick={startScan}>
-              <QrCode className="mr-2 size-4" /> {t("startScan")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={startScan}>
+                <QrCode className="mr-2 size-4" /> {t("startScan")}
+              </Button>
+              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+                {t("scan")}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  aria-label={t("scan")}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      const { BrowserMultiFormatReader } = await import(
+                        "@zxing/browser"
+                      );
+                      const reader = new BrowserMultiFormatReader();
+                      const url = URL.createObjectURL(file);
+                      const result = await reader.decodeFromImageUrl(url);
+                      URL.revokeObjectURL(url);
+                      const text = result.getText();
+                      const match = text.match(/REG-[A-Z0-9]+/i);
+                      setParticipantOverride(null);
+                      setCodeInput((match?.[0] ?? text).trim());
+                      setSearched(true);
+                    } catch {
+                      toast.error(t("cameraError"));
+                    }
+                  }}
+                />
+              </label>
+            </div>
           )}
           <form
             className="flex gap-2"
