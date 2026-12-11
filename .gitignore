@@ -1,0 +1,30 @@
+# secrets — NEVER commit (created before any git init; .env.local already present)
+.env
+.env.*
+!.env.example
+*.local
+
+# dependencies / build
+node_modules/
+.next/
+out/
+dist/
+.vercel/
+# NOTE: convex/_generated/ IS committed (Convex convention — fresh clones typecheck without codegen)
+
+# convex local
+.convex/
+
+# logs / os / editor
+*.log
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# test artifacts
+playwright-report/
+test-results/
+coverage/

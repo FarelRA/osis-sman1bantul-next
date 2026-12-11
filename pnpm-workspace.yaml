@@ -1,0 +1,13 @@
+allowBuilds:
+  '@parcel/watcher': true
+  '@swc/core': true
+  esbuild: true
+  sharp: false
+  unrs-resolver: false
+minimumReleaseAgeExclude:
+  - '@ai-sdk/openai-compatible@3.0.104'
+  - '@playwright/test@1.66.0'
+  - next-intl@4.17.2
+  - playwright-core@1.66.0
+  - playwright@1.66.0
+  - use-intl@4.16.2
