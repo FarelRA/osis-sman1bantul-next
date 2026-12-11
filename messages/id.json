@@ -49,7 +49,13 @@
     "linkWrongBrowser": "Tautan ini tidak bisa dibuka di sini. Demi keamanan, tautan masuk hanya berlaku sekali dan di browser tempat kamu memintanya.",
     "linkInvalid": "Tautan ini sudah tidak berlaku atau sudah dipakai.",
     "linkNotLatest": "Ini bukan tautan terbaru. Buka email terakhir yang kami kirim.",
-    "backToLogin": "Minta tautan baru"
+    "backToLogin": "Minta tautan baru",
+    "passkeyTitle": "Atau masuk dengan passkey",
+    "passkeyUsername": "Username",
+    "passkeyContinue": "Lanjutkan dengan passkey",
+    "passkeyWaiting": "Menunggu passkey…",
+    "passkeyNote": "Passkey dibuat dengan username baru atau dipakai untuk akun passkey yang sudah ada. Akun baru berstatus menunggu persetujuan admin.",
+    "passkeySchoolNote": "Di domain sekolah, gunakan tautan email. Passkey hanya tersedia di domain utama."
   },
   "Pending": {
     "title": "Menunggu persetujuan admin",

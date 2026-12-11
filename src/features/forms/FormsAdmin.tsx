@@ -35,13 +35,28 @@ import {
 import { FormRenderer } from "@/features/forms/FormRenderer";
 import { Link } from "@/i18n/navigation";
 import {
-  ArrowDown,
-  ArrowUp,
   ClipboardList,
   Copy,
+  GripVertical,
   Plus,
   Trash2,
 } from "lucide-react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 type FormState = {
   slug: string;
@@ -415,6 +430,10 @@ function StepsEditor({
   setOpenField: (id: string | null) => void;
 }) {
   const t = useTranslations("Forms");
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   function updateStep(index: number, patch: Partial<StepDef>) {
     setForm((f) => ({
@@ -423,146 +442,127 @@ function StepsEditor({
     }));
   }
 
-  function updateField(stepIndex: number, fieldId: string, patch: Partial<FieldDef>) {
-    setForm((f) => ({
-      ...f,
-      steps: f.steps.map((s, i) =>
-        i === stepIndex
-          ? { ...s, fields: s.fields.map((fld) => (fld.id === fieldId ? { ...fld, ...patch } : fld)) }
-          : s,
-      ),
-    }));
-  }
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const activeData = active.data.current as
+      | { type: "step" }
+      | { type: "field"; stepId: string }
+      | undefined;
+    const overData = over.data.current as
+      | { type: "step" }
+      | { type: "field"; stepId: string }
+      | undefined;
+    if (!activeData) return;
 
-  function moveStep(index: number, dir: -1 | 1) {
+    if (activeData.type === "step") {
+      setForm((f) => {
+        const from = f.steps.findIndex((s) => s.id === active.id);
+        const to = f.steps.findIndex((s) => s.id === over.id);
+        if (from === -1 || to === -1) return f;
+        const steps = [...f.steps];
+        const [item] = steps.splice(from, 1);
+        if (!item) return f;
+        steps.splice(to, 0, item);
+        return { ...f, steps };
+      });
+      return;
+    }
+
+    // Field drag: determine target step + index.
     setForm((f) => {
-      const steps = [...f.steps];
-      const target = index + dir;
-      if (target < 0 || target >= steps.length) return f;
-      const [item] = steps.splice(index, 1);
-      if (!item) return f;
-      steps.splice(target, 0, item);
+      const sourceStepIndex = f.steps.findIndex((s) => s.id === activeData.stepId);
+      if (sourceStepIndex === -1) return f;
+      const sourceStep = f.steps[sourceStepIndex];
+      if (!sourceStep) return f;
+      const fromIndex = sourceStep.fields.findIndex((fld) => fld.id === active.id);
+      if (fromIndex === -1) return f;
+      const moving = sourceStep.fields[fromIndex];
+      if (!moving) return f;
+
+      let targetStepIndex = sourceStepIndex;
+      let targetIndex = sourceStep.fields.length - 1;
+      if (overData?.type === "field") {
+        const ts = f.steps.findIndex((s) => s.id === overData.stepId);
+        if (ts !== -1) {
+          targetStepIndex = ts;
+          const target = f.steps[ts];
+          if (target) {
+            const ti = target.fields.findIndex((fld) => fld.id === over.id);
+            if (ti !== -1) targetIndex = ti;
+          }
+        }
+      } else if (overData?.type === "step") {
+        const ts = f.steps.findIndex((s) => s.id === over.id);
+        if (ts !== -1) {
+          targetStepIndex = ts;
+          targetIndex = f.steps[ts]?.fields.length ?? 0;
+        }
+      }
+
+      const steps = f.steps.map((s) => ({ ...s, fields: [...s.fields] }));
+      const fromStep = steps[sourceStepIndex];
+      const toStep = steps[targetStepIndex];
+      if (!fromStep || !toStep) return f;
+      fromStep.fields.splice(fromIndex, 1);
+      const insertAt =
+        targetStepIndex === sourceStepIndex
+          ? Math.min(targetIndex, toStep.fields.length)
+          : Math.min(targetIndex, toStep.fields.length);
+      toStep.fields.splice(insertAt, 0, moving);
       return { ...f, steps };
     });
   }
 
-  function moveField(stepIndex: number, fieldIndex: number, dir: -1 | 1) {
-    setForm((f) => ({
-      ...f,
-      steps: f.steps.map((s, i) => {
-        if (i !== stepIndex) return s;
-        const fields = [...s.fields];
-        const target = fieldIndex + dir;
-        if (target < 0 || target >= fields.length) return s;
-        const [item] = fields.splice(fieldIndex, 1);
-        if (!item) return s;
-        fields.splice(target, 0, item);
-        return { ...s, fields };
-      }),
-    }));
-  }
-
   return (
-    <div className="space-y-4">
-      {form.steps.map((step, stepIndex) => (
-        <FormSection key={step.id} title={`${t("preview")} — ${step.title.id || `Step ${stepIndex + 1}`}`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={step.title[locTab] ?? ""}
-              onChange={(e) =>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <SortableContext
+        items={form.steps.map((s) => s.id)}
+        strategy={verticalListSortingStrategy}
+      >
+        <div className="space-y-4">
+          {form.steps.map((step, stepIndex) => (
+            <SortableStep
+              key={step.id}
+              step={step}
+              stepIndex={stepIndex}
+              totalSteps={form.steps.length}
+              locTab={locTab}
+              openField={openField}
+              setOpenField={setOpenField}
+              onTitleChange={(v) =>
                 updateStep(stepIndex, {
-                  title: { ...step.title, [locTab]: e.target.value },
+                  title: { ...step.title, [locTab]: v },
                 })
               }
-              placeholder="Step title"
-              className="max-w-xs"
-              aria-label="Step title"
-            />
-            <Button type="button" variant="ghost" size="icon" onClick={() => moveStep(stepIndex, -1)} aria-label="Move step up">
-              <ArrowUp className="size-4" />
-            </Button>
-            <Button type="button" variant="ghost" size="icon" onClick={() => moveStep(stepIndex, 1)} aria-label="Move step down">
-              <ArrowDown className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="text-destructive"
-              onClick={() =>
+              onDelete={() =>
                 setForm((f) => ({ ...f, steps: f.steps.filter((_, i) => i !== stepIndex) }))
               }
-              aria-label="Delete step"
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            {step.fields.map((field, fieldIndex) => (
-              <div key={field.id} className="rounded-lg border">
-                <div className="flex items-center gap-2 px-3 py-2">
-                  <button
-                    type="button"
-                    className="flex-1 text-left text-sm font-medium"
-                    onClick={() => setOpenField(openField === field.id ? null : field.id)}
-                  >
-                    {field.label.id || field.key}
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {field.key} · {field.type}
-                      {field.required ? " *" : ""}
-                    </span>
-                  </button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => moveField(stepIndex, fieldIndex, -1)} aria-label="Move field up">
-                    <ArrowUp className="size-3.5" />
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => moveField(stepIndex, fieldIndex, 1)} aria-label="Move field down">
-                    <ArrowDown className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button" variant="ghost" size="icon" className="text-destructive"
-                    onClick={() =>
-                      updateStep(stepIndex, { fields: step.fields.filter((x) => x.id !== field.id) })
-                    }
-                    aria-label="Delete field"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-                {openField === field.id ? (
-                  <FieldEditor
-                    field={field}
-                    locTab={locTab}
-                    onPatch={(patch) => updateField(stepIndex, field.id, patch)}
-                  />
-                ) : null}
-              </div>
-            ))}
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              updateStep(stepIndex, {
-                fields: [
-                  ...step.fields,
-                  {
-                    id: crypto.randomUUID(),
-                    key: "",
-                    label: ls("Field baru"),
-                    type: "text",
-                    required: false,
-                  },
-                ],
-              })
-            }
-          >
-            <Plus className="mr-1 size-4" /> {t("addField")}
-          </Button>
-        </FormSection>
-      ))}
+              onFieldPatch={(fieldId, patch) =>
+                updateStep(stepIndex, {
+                  fields: step.fields.map((fld) =>
+                    fld.id === fieldId ? { ...fld, ...patch } : fld,
+                  ),
+                })
+              }
+              onAddField={() =>
+                updateStep(stepIndex, {
+                  fields: [
+                    ...step.fields,
+                    {
+                      id: crypto.randomUUID(),
+                      key: "",
+                      label: ls("Field baru"),
+                      type: "text",
+                      required: false,
+                    },
+                  ],
+                })
+              }
+            />
+          ))}
+        </div>
+      </SortableContext>
       <Button
         type="button"
         variant="outline"
@@ -575,6 +575,168 @@ function StepsEditor({
       >
         <Plus className="mr-1 size-4" /> {t("addStep")}
       </Button>
+    </DndContext>
+  );
+}
+
+function SortableStep({
+  step,
+  stepIndex,
+  totalSteps,
+  locTab,
+  openField,
+  setOpenField,
+  onTitleChange,
+  onDelete,
+  onFieldPatch,
+  onAddField,
+}: {
+  step: StepDef;
+  stepIndex: number;
+  totalSteps: number;
+  locTab: "id" | "en";
+  openField: string | null;
+  setOpenField: (id: string | null) => void;
+  onTitleChange: (v: string) => void;
+  onDelete: () => void;
+  onFieldPatch: (fieldId: string, patch: Partial<FieldDef>) => void;
+  onAddField: () => void;
+}) {
+  const t = useTranslations("Forms");
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: step.id, data: { type: "step" } });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={isDragging ? "opacity-60" : undefined}
+    >
+      <FormSection title={`${t("preview")} — ${step.title.id || `Step ${stepIndex + 1}`}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="cursor-grab active:cursor-grabbing"
+            aria-label="Drag step"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="size-4" />
+          </Button>
+          <Input
+            value={step.title[locTab] ?? ""}
+            onChange={(e) => onTitleChange(e.target.value)}
+            placeholder="Step title"
+            className="max-w-xs"
+            aria-label="Step title"
+          />
+          <span className="text-xs text-muted-foreground">
+            {stepIndex + 1}/{totalSteps}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-destructive"
+            onClick={onDelete}
+            aria-label="Delete step"
+          >
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+
+        <SortableContext
+          items={step.fields.map((f) => f.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          <div className="space-y-2">
+            {step.fields.map((field) => (
+              <SortableFieldRow
+                key={field.id}
+                field={field}
+                stepId={step.id}
+                open={openField === field.id}
+                onToggle={() => setOpenField(openField === field.id ? null : field.id)}
+                locTab={locTab}
+                onPatch={(patch) => onFieldPatch(field.id, patch)}
+              />
+            ))}
+          </div>
+        </SortableContext>
+
+        <Button type="button" variant="outline" size="sm" onClick={onAddField}>
+          <Plus className="mr-1 size-4" /> {t("addField")}
+        </Button>
+      </FormSection>
+    </div>
+  );
+}
+
+function SortableFieldRow({
+  field,
+  stepId,
+  open,
+  onToggle,
+  locTab,
+  onPatch,
+}: {
+  field: FieldDef;
+  stepId: string;
+  open: boolean;
+  onToggle: () => void;
+  locTab: "id" | "en";
+  onPatch: (patch: Partial<FieldDef>) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: field.id, data: { type: "field", stepId } });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`rounded-lg border ${isDragging ? "opacity-60" : ""}`}
+    >
+      <div className="flex items-center gap-1 px-2 py-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="cursor-grab active:cursor-grabbing"
+          aria-label="Drag field"
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-4" />
+        </Button>
+        <button
+          type="button"
+          className="flex-1 text-left text-sm font-medium"
+          onClick={onToggle}
+        >
+          {field.label.id || field.key || "Field"}
+          <span className="ml-2 text-xs text-muted-foreground">
+            {field.key} · {field.type}
+            {field.required ? " *" : ""}
+          </span>
+        </button>
+      </div>
+      {open ? (
+        <FieldEditor field={field} locTab={locTab} onPatch={onPatch} />
+      ) : null}
     </div>
   );
 }

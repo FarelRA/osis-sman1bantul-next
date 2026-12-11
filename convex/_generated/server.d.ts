@@ -35,6 +35,8 @@ type Env = {
   readonly AI_API_KEY: string | undefined;
   readonly AI_API_URL: string | undefined;
   readonly AI_MODEL: string | undefined;
+  readonly PASSKEY_ORIGIN: string | undefined;
+  readonly PASSKEY_RP_ID: string | undefined;
   readonly RESEND_API_KEY: string;
   readonly SENDER_EMAIL: string;
   readonly SENDER_NAME: string | undefined;

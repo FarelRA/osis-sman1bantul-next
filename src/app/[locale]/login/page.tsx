@@ -1,5 +1,6 @@
 import { setRequestLocale } from "next-intl/server";
 import { LoginForm } from "@/features/auth/LoginForm";
+import { PasskeyLogin } from "@/features/auth/PasskeyLogin";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { toLocale } from "@/i18n/routing";
 
@@ -16,8 +17,9 @@ export default async function LoginPage({
       <div className="flex justify-end">
         <LanguageSwitcher />
       </div>
-      <div className="flex flex-1 items-center justify-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6">
         <LoginForm />
+        <PasskeyLogin />
       </div>
     </main>
   );
