@@ -34,3 +34,4 @@ coverage/
 # TypeScript incremental build info (generated)
 tsconfig.tsbuildinfo
 tsconfig.test.tsbuildinfo
+next-env.d.ts

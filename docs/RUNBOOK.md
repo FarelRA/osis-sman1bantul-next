@@ -13,7 +13,7 @@
 | Mail | Resend, **only** from `noreply@osis.farelra.my.id` (send-only key; domain `osis.farelra.my.id`) |
 | AI | Owner OpenAI-compatible gateway (`AI_API_URL` env), model from `AI_MODEL` env |
 
-Secrets live in: machine `.env.local` (dev), Convex deployment envs (per deployment), Vercel project envs (production: `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `TRACKING_SECRET`). `.env.production` (gitignored) holds the prod Convex deploy key (`CONVEX_DEPLOY_KEY`). **Never print or commit secret values.**
+Secrets live in: machine `.env.local` (dev), Convex deployment envs (per deployment), Vercel project envs (production: `NEXT_PUBLIC_CONVEX_URL`, `TRACKING_SECRET`, `AI_*` for the AI proxy route; preview/development carry only `NEXT_PUBLIC_CONVEX_URL` pointing at the dev deployment). `.env.production` (gitignored) holds the prod Convex deploy key (`CONVEX_DEPLOY_KEY`). **Never print or commit secret values.**
 
 ## Day-to-day deploy
 
@@ -38,7 +38,6 @@ Auth path (single): **email + password** (register → email validation link →
 3. On landing, `users.claimRole` grants `site_admin` to the bootstrap email automatically. Verify at `/dashboard`.
    - Existing pre-password accounts (created in the brief magic-link era): use **Forgot password** on `/login`, the recovery link sets your first password and signs you in.
 4. Invite everyone else from `/dashboard/users` (invites are claimed on their first sign-in). Pending users can be promoted manually there.
-5. `Legacy import` is the content-import service profile (`site_admin`, no login) (demote it to `pending` once imports are done with.)
 
 ## Passkeys (all hosts, per-origin RP)
 
@@ -66,7 +65,7 @@ Personalization is captured client-side at register/login/recovery submit (`reme
 
 - Site down: check `vercel ls`, dashboard deployment health; rollback per above.
 - Convex errors: `pnpm convex logs` (dev) / dashboard Logs for prod; `convex insights` via MCP skill if available.
-- Mail not arriving: Resend dashboard → Emails (key is send-only; check domain `osis.farelra.my.id` status there). OTP link only works in the browser that requested it.
+- Mail not arriving: Resend dashboard → Emails (key is send-only; check domain `osis.farelra.my.id` status there). Verification and recovery links only work in the browser that requested them.
 - School domain misbehaving while `osis.farel.is-a.dev` works: it's the school proxy, escalate to school IT with this runbook; nothing to fix on our side (app derives URLs per-request).
 - AI verification errors: registrations with `status='error'` AI rows fall into the human queue automatically; check gateway status/model envs (`AI_*`) only if errors spike.
 
