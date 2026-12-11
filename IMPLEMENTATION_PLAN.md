@@ -604,6 +604,9 @@ Nothing is migrated. Separately, brand assets are *reused*: logo and organisatio
 - **2026-12-11 — Auth method:** §8.2 now specifies Convex Auth v2 `setupEmailMagicLink` (invite-gated via post-signup `claimRole`) + username-passkey. §2 table amended likewise. Passkey `rpId` is static per deployment (library constraint); prod RP = `farel.is-a.dev` (live-probed), school host uses magic link. Browser passkey ceremony: raw WebAuthn + server ceremonies verified; modal ceremony via the combined hook hangs under headless/Xvfb virtual authenticators (conditional-mediation slot) — headed hardware check remains an owner manual step (runbook).
 - **2026-12-11 — AI structured output:** gateway rejects `response_format=json_schema`; production uses prompt-engineered JSON + zod parse (`scripts/ai-spike.ts` evidence).
 
+- **2026-12-11 (evening) — Auth final shape (owner-directed):** single path email+password (register with email-validation link, recovery via code link) → password step-up passkey enrolment on the same account (`convex/passkeyEnroll.ts`, username bound to email) → email+passkey login. Magic-link method removed. Headed Helium ceremony verified; headless CI skips the passkey spec.
+- **2026-12-11 (evening) — Legacy import:** real old-site content imported into Convex via `scripts/import-legacy.ts` (improved transform: leadership merged into core divisions, program-kerja grouped by sie, twibbon `{{key}}`→`{key}`, AI secrets stripped, stations→operator locations, rundown PDF attached); seed content purged first on dev+prod. Admin listAdmin returns-validator `_creationTime` leaks (crashed every content editor) fixed.
+
 ## 17. Risks & open decisions — see DECISIONS.md (single source, revised 2026-12-11)
 
 **All** owner decisions, permissions, credentials, and conventions live in **`DECISIONS.md`** (items A1–I7, each with an opinionated default and the milestone that needs it). Summary of handling:

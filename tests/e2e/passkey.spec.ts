@@ -9,18 +9,20 @@ import { expect, test } from "@playwright/test";
 // Browser is configured in playwright.config.ts (Helium locally, bundled
 // Chromium in CI). Virtual WebAuthn authenticator via CDP below.
 
-// Headless CI: conditional-mediation autofill deadlocks against the virtual
-// authenticator (verified locally 2026-12-11). Run headed locally instead:
-//   pnpm exec playwright test tests/e2e/passkey.spec.ts --headed
-const isCI = Boolean(process.env.CI);
+// Conditional-mediation autofill deadlocks against the virtual
+// authenticator in headless Chromium (verified 2026-12-11); it completes
+// headed (Helium under Xvfb locally). In CI (headless) always skip; locally
+// run explicitly:
+//   PW_PASSKEY_HEADED=1 xvfb-run -a pnpm exec playwright test tests/e2e/passkey.spec.ts --headed
+const headedEnabled = process.env.PW_PASSKEY_HEADED === "1";
 
 test.describe("passkey sign-in (virtual authenticator)", () => {
   test("registers a passkey account and lands on admin (pending)", async ({
     page,
   }) => {
     test.skip(
-      isCI,
-      "Headless CI: conditional-mediation autofill deadlocks against the virtual authenticator. Run headed locally (see file header).",
+      !headedEnabled,
+      "Set PW_PASSKEY_HEADED=1 and run headed (see file header); headless virtual-authenticator conditional mediation deadlocks.",
     );
     const session = await page.context().newCDPSession(page);
     await session.send("WebAuthn.enable");
@@ -37,7 +39,7 @@ test.describe("passkey sign-in (virtual authenticator)", () => {
 
     await page.goto("/en/login");
     const username = `e2e${Date.now().toString().slice(-8)}`;
-    await page.getByLabel("Username").fill(username);
+    await page.locator("#passkey-username").fill(username);
     await page.getByRole("button", { name: /passkey/i }).click();
 
     // Authenticated via the new passkey account -> /admin, pending role card.

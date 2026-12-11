@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("public site", () => {
-  test("home renders seeded hero + events (EN)", async ({ page }) => {
+  test("home renders hero + navigation (EN)", async ({ page }) => {
     await page.goto("/en");
     await expect(page.getByRole("heading", { name: "OSIS SMAN 1 Bantul" })).toBeVisible();
-    await expect(page.getByText("SINTESA 2026").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Events" }).first()).toBeVisible();
   });
 
   test("home renders in Indonesian at root locale path", async ({ page }) => {
@@ -15,7 +15,8 @@ test.describe("public site", () => {
   test("events list and detail (RSVP block)", async ({ page }) => {
     await page.goto("/en/events");
     await page.getByRole("link", { name: /View event/ }).first().click();
-    await expect(page.getByRole("heading", { name: /SINTESA/, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("");
   });
 
   test("council page lists divisions", async ({ page }) => {

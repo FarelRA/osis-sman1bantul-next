@@ -31,11 +31,14 @@ CI (`.github/workflows/ci.yml`) runs typecheck/lint/unit/build + Playwright on e
 
 ## First-admin bootstrap (per deployment)
 
+Auth path (single): **email + password** (register → email validation link → land on `/sign-in-with-link`), then optionally enrol a passkey at `/admin/security` (password step-up; sign-in afterwards with email + passkey on the canonical domain).
+
 1. Ensure Convex env `ADMIN_EMAIL` = `farel@farel.is-a.dev`, `ADMIN_NAME` set (`pnpm convex env set --prod ADMIN_EMAIL …` for prod).
-2. Visit `/login`, enter that email, open the magic link **in the same browser** within 10 minutes.
-3. On landing, `users.claimRole` grants `site_admin` automatically. Verify at `/admin`.
+2. Visit `/login` → *Register*, create the account, open the validation link from your email **in the same browser** within 10 minutes.
+3. On landing, `users.claimRole` grants `site_admin` to the bootstrap email automatically. Verify at `/admin`.
+   - Existing pre-password accounts (created in the brief magic-link era): use **Forgot password** on `/login` — the recovery link sets your first password and signs you in.
 4. Invite everyone else from `/admin/users` (invites are claimed on their first sign-in). Pending users can be promoted manually there.
-5. Dev seed placeholder: `content/seed:seedSimpleForm` creates a `users` row named “Seed Admin (dev placeholder)” if no user exists — demote it to `pending` in `/admin/users` after real bootstrap.
+5. `Legacy import` is the content-import service profile (`site_admin`, no login) — demote it to `pending` once imports are done with.
 
 ## Passkeys (canonical host only)
 
