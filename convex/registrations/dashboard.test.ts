@@ -10,8 +10,6 @@ function setup() {
   return t;
 }
 
-type Client = Awaited<ReturnType<typeof signInAsRole>>;
-
 async function seedForm(t: AuthTest) {
   const admin = await signInAsRole(t, "sa@example.com", "site_admin");
   const me = await admin.query(api.users.getMe, {});

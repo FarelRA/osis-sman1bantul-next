@@ -13,7 +13,9 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "edit": "Edit",
-    "search": "Search"
+    "search": "Search",
+    "menu": "Menu",
+    "close": "Close"
   },
   "Nav": {
     "home": "Home",
@@ -27,7 +29,6 @@
     "twibbon": "Twibbon",
     "login": "Sign in",
     "admin": "Admin",
-    "operator": "Operator",
     "register": "Register"
   },
   "Auth": {
@@ -76,16 +77,12 @@
     "errEmailTaken": "This email is already registered. Please sign in.",
     "errPasswordTooShort": "Password must be at least {min} characters.",
     "errWrongPassword": "Incorrect password.",
-    "passwordMinHint": "At least 8 characters."
+    "passwordMinHint": "At least 8 characters.",
+    "passkeyRemoved": "Passkey removed"
   },
   "Pending": {
     "title": "Waiting for an admin",
     "body": "Your account was created but has no role yet. Ask a site admin to grant access (invite or set your role), then reload this page."
-  },
-  "Home": {
-    "heroTitle": "OSIS SMAN 1 Bantul",
-    "heroSubtitle": "A home for student voice, creativity, and leadership.",
-    "comingSoon": "Content is coming soon."
   },
   "Errors": {
     "notFoundTitle": "Page not found",
@@ -154,7 +151,8 @@
     "submit": "Send RSVP",
     "sent": "Thank you! Your RSVP was recorded.",
     "phoneRequired": "WhatsApp number is required for attendees.",
-    "nameRequired": "Name is required."
+    "nameRequired": "Name is required.",
+    "genericError": "Something went wrong. Please try again."
   },
   "Organizations": {
     "clubsTitle": "Clubs",
@@ -201,7 +199,6 @@
     "users": "Users",
     "forms": "Forms",
     "analytics": "Analytics",
-    "operator": "Operator Console",
     "newItem": "New",
     "actions": "Actions",
     "published": "Published",
@@ -270,7 +267,17 @@
     "noUsers": "No users yet.",
     "contact": "Contact",
     "security": "Security",
-    "noEvents": "No events yet."
+    "noEvents": "No events yet.",
+    "registrationsTitle": "Registrations",
+    "viewsToday": "Views today",
+    "last7Days": "Last 7 days",
+    "topPaths": "Top pages (7 days)",
+    "registrationsToday": "Registrations today",
+    "pendingVerification": "Pending verification",
+    "upcomingEvents": "Upcoming events",
+    "totalForms": "Total forms",
+    "noDataYet": "No data yet.",
+    "analyticsRetention": "Retention: 180 days. No IP/UA stored."
   },
   "Forms": {
     "title": "Forms",

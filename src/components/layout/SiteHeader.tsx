@@ -97,7 +97,7 @@ export function SiteHeader() {
             variant="ghost"
             size="icon"
             onClick={() => setOpen(!open)}
-            aria-label={open ? "Close" : "Menu"}
+            aria-label={open ? common("close") : common("menu")}
             className={!scrolled && !open ? "text-white" : undefined}
           >
             {open ? <X className="size-5" /> : <Menu className="size-5" />}

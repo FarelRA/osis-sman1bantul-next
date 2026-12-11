@@ -69,13 +69,13 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
                 eventId,
                 name: name.trim(),
                 attendance,
-                guests,
+                guests: Math.min(10, Math.max(1, Math.floor(guests) || 1)),
                 phone: phone.trim() || undefined,
                 message: message.trim() || undefined,
               });
               setSent(true);
             } catch {
-              setError(t("phoneRequired"));
+              setError(t("genericError"));
             } finally {
               setPending(false);
             }
@@ -96,7 +96,7 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
               value={attendance}
               onValueChange={(v) => setAttendance(v as Attendance)}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("attendance")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

@@ -51,10 +51,12 @@ export function LanguageSwitcher() {
     const clean = "/" + rest.join("/");
     const target =
       nextLocale === "en" ? `/en${clean === "/" ? "" : clean}` : clean;
+    // Preserve query and hash (search forms, anchors) across the switch.
+    const suffix = window.location.search + window.location.hash;
     // next-intl persists choice in NEXT_LOCALE cookie; set it explicitly so
     // the proxy's locale detection doesn't bounce the navigation back.
     document.cookie = `NEXT_LOCALE=${nextLocale}; path=/; max-age=31536000; samesite=lax`;
-    router.push(target === "" ? "/" : target);
+    router.push(target === "" ? "/" : target + suffix);
   };
 
   return (

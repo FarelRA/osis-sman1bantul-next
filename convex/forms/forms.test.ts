@@ -3,8 +3,6 @@ import { setupAuthTest, signInAs, type AuthTest } from "@/test/convexAuthHarness
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 
-type Client = Awaited<ReturnType<typeof signInAs>>;
-
 const validForm = {
   slug: "uji-coba",
   title: { id: "Uji Coba", en: "Trial" },

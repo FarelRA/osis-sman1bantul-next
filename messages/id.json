@@ -13,7 +13,9 @@
     "cancel": "Batal",
     "delete": "Hapus",
     "edit": "Ubah",
-    "search": "Cari"
+    "search": "Cari",
+    "menu": "Menu",
+    "close": "Tutup"
   },
   "Nav": {
     "home": "Beranda",
@@ -27,7 +29,6 @@
     "twibbon": "Twibbon",
     "login": "Masuk",
     "admin": "Admin",
-    "operator": "Operator",
     "register": "Daftar"
   },
   "Auth": {
@@ -76,16 +77,12 @@
     "errEmailTaken": "Email ini sudah terdaftar. Silakan masuk.",
     "errPasswordTooShort": "Kata sandi minimal {min} karakter.",
     "errWrongPassword": "Kata sandi salah.",
-    "passwordMinHint": "Minimal 8 karakter."
+    "passwordMinHint": "Minimal 8 karakter.",
+    "passkeyRemoved": "Passkey berhasil dihapus"
   },
   "Pending": {
     "title": "Menunggu persetujuan admin",
     "body": "Akun kamu sudah dibuat, tetapi belum memiliki peran. Minta admin situs untuk memberikan akses (undang atau tetapkan peranmu), lalu muat ulang halaman ini."
-  },
-  "Home": {
-    "heroTitle": "OSIS SMAN 1 Bantul",
-    "heroSubtitle": "Wadah aspirasi, kreativitas, dan kepemimpinan siswa.",
-    "comingSoon": "Konten akan segera hadir."
   },
   "Errors": {
     "notFoundTitle": "Halaman tidak ditemukan",
@@ -154,7 +151,8 @@
     "submit": "Kirim RSVP",
     "sent": "Terima kasih! RSVP kamu tercatat.",
     "phoneRequired": "Nomor WhatsApp wajib diisi untuk yang hadir.",
-    "nameRequired": "Nama wajib diisi."
+    "nameRequired": "Nama wajib diisi.",
+    "genericError": "Terjadi kesalahan. Coba lagi."
   },
   "Organizations": {
     "clubsTitle": "Ekstrakurikuler",
@@ -201,7 +199,6 @@
     "users": "Pengguna",
     "forms": "Formulir",
     "analytics": "Analitik",
-    "operator": "Konsol Operator",
     "newItem": "Baru",
     "actions": "Aksi",
     "published": "Terbit",
@@ -270,7 +267,17 @@
     "noUsers": "Belum ada pengguna.",
     "contact": "Kontak",
     "security": "Keamanan",
-    "noEvents": "Belum ada acara."
+    "noEvents": "Belum ada acara.",
+    "registrationsTitle": "Pendaftar",
+    "viewsToday": "Kunjungan hari ini",
+    "last7Days": "7 hari terakhir",
+    "topPaths": "Halaman teratas (7 hari)",
+    "registrationsToday": "Pendaftaran hari ini",
+    "pendingVerification": "Menunggu verifikasi",
+    "upcomingEvents": "Acara mendatang",
+    "totalForms": "Total formulir",
+    "noDataYet": "Belum ada data.",
+    "analyticsRetention": "Retensi: 180 hari. Tanpa IP/UA tersimpan."
   },
   "Forms": {
     "title": "Formulir",
