@@ -158,6 +158,12 @@ function FieldControl({
     : undefined;
   const error = form.formState.errors[field.key];
   const control = form.control;
+  const helpId = help ? `field-${field.key}-help` : undefined;
+  const errorId = error ? `field-${field.key}-error` : undefined;
+  const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined;
+  const errorProps = error
+    ? { "aria-invalid": true as const, "aria-describedby": describedBy }
+    : { "aria-describedby": describedBy };
 
   return (
     <div className="space-y-2">
@@ -166,9 +172,13 @@ function FieldControl({
         {field.required ? <span className="text-destructive"> *</span> : null}
       </Label>
       {renderInput()}
-      {help ? <p className="text-xs text-muted-foreground">{help}</p> : null}
+      {help ? (
+        <p id={helpId} className="text-xs text-muted-foreground">
+          {help}
+        </p>
+      ) : null}
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p id={errorId} role="alert" className="text-sm text-destructive">
           {String(error.message ?? "Invalid")}
         </p>
       ) : null}
@@ -184,6 +194,7 @@ function FieldControl({
             name={field.key}
             render={({ field: f }) => (
               <Textarea
+                {...errorProps}
                 id={`field-${field.key}`}
                 placeholder={placeholder}
                 disabled={disabled}
@@ -206,7 +217,7 @@ function FieldControl({
                 onValueChange={f.onChange}
                 disabled={disabled}
               >
-                <SelectTrigger id={`field-${field.key}`}>
+                <SelectTrigger {...errorProps} id={`field-${field.key}`}>
                   <SelectValue placeholder={placeholder} />
                 </SelectTrigger>
                 <SelectContent>
@@ -227,6 +238,7 @@ function FieldControl({
             name={field.key}
             render={({ field: f }) => (
               <RadioGroup
+                {...errorProps}
                 value={typeof f.value === "string" ? f.value : undefined}
                 onValueChange={f.onChange}
                 disabled={disabled}
@@ -281,6 +293,7 @@ function FieldControl({
               name={field.key}
               render={({ field: f }) => (
                 <Input
+                  {...errorProps}
                   id={`field-${field.key}`}
                   type="file"
                   accept="image/*,application/pdf"
@@ -310,6 +323,7 @@ function FieldControl({
             name={field.key}
             render={({ field: f }) => (
               <Input
+                {...errorProps}
                 id={`field-${field.key}`}
                 type="number"
                 placeholder={placeholder}
@@ -328,6 +342,7 @@ function FieldControl({
             name={field.key}
             render={({ field: f }) => (
               <Input
+                {...errorProps}
                 id={`field-${field.key}`}
                 type={field.type === "email" ? "email" : field.type === "phone" ? "tel" : field.type === "date" ? "date" : "text"}
                 placeholder={placeholder}

@@ -185,7 +185,7 @@ function WizardInner({
         <div className="mt-2 flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {t("steps")} {Math.min(mine.currentStepIndex + 1, mine.totalStages)}/
-            ({stageLabel})
+            {mine.totalStages} ({stageLabel})
           </span>
           {mine.expiresAt ? (
             <span className="inline-flex items-center gap-1">
@@ -399,6 +399,11 @@ function FormStage({
           submitLabel={t("continue")}
           serverErrors={serverErrors}
         />
+        {serverErrors._form ? (
+          <p role="alert" className="mt-4 text-sm text-destructive">
+            {serverErrors._form}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );
