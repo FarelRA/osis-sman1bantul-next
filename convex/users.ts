@@ -122,8 +122,8 @@ export const claimRole = mutation({
       .withIndex("by_email", (q) => q.eq("email", email))
       .collect();
     const invite =
-      inviteRows.find((r) => r.acceptedAt === undefined) ?? null;
-    if (invite !== null && invite.expiresAt > now) {
+      inviteRows.find((r) => r.acceptedAt === undefined && r.expiresAt > now) ?? null;
+    if (invite !== null) {
       await ctx.db.patch(invite._id, {
         acceptedAt: now,
         acceptedUserId: profile._id,

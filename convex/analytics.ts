@@ -36,14 +36,10 @@ export const recordPageView = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const cleanPath = args.path.split("?")[0]?.slice(0, 300) ?? "/";
-    if (
-      cleanPath.startsWith("/dashboard") ||
-      cleanPath.startsWith("/en/dashboard") ||
-      cleanPath.startsWith("/login") ||
-      cleanPath.startsWith("/en/login") ||
-      cleanPath.startsWith("/auth") ||
-      cleanPath.startsWith("/api")
-    ) {
+    const excluded = ["/dashboard", "/en/dashboard", "/login", "/en/login", "/auth", "/api"].some(
+      (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`),
+    );
+    if (excluded) {
       return null;
     }
     let referrerHost: string | undefined;
@@ -132,7 +128,7 @@ export const getDashboardStats = query({
 
     const topPaths = [...pathCounts.entries()]
       .map(([path, count]) => ({ path, count }))
-      .sort((a, b) => b.count - a.count)
+      .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path))
       .slice(0, 10);
 
     return {

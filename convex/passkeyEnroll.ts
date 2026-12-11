@@ -67,18 +67,17 @@ export const startEnrollPasskey = mutation({
       components.authEmail.verifiedEmails.getPrimaryEmail,
       { userId },
     );
-
-    const start = await ctx.runMutation(
-      components.authPasskey.registration.startRegistrationForExistingUser,
-      { verifiedUserId: userId },
-    );
-
     if (!email) {
       throw new ConvexError({
         code: "EMAIL_VERIFICATION_REQUIRED",
         message: "Passkey enrolment requires a verified email on the account",
       });
     }
+
+    const start = await ctx.runMutation(
+      components.authPasskey.registration.startRegistrationForExistingUser,
+      { verifiedUserId: userId },
+    );
     return {
       challenge: start.challenge,
       userHandle: start.userHandle,
