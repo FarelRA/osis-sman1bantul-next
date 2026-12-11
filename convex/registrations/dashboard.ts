@@ -77,6 +77,9 @@ export const listRegistrations = query({
         const normalizedPrefix = field
           ? normalizeValueForIndex(field, q)
           : q;
+        // A phone search with no digits normalizes to an empty prefix,
+        // which would match every row. Skip such keys entirely.
+        if (!normalizedPrefix) continue;
         const rows = await ctx.db
           .query("registrationValues")
           .withIndex("by_form_field_value", (qq) =>
@@ -97,7 +100,7 @@ export const listRegistrations = query({
       docs.sort((a, b) => b.createdAt - a.createdAt);
       const start = paginationOpts.cursor
         ? Number(paginationOpts.cursor) || 0
-        : paginationOpts.numItems;
+        : 0;
       const slice = docs.slice(start, start + paginationOpts.numItems);
       const next = start + slice.length;
       return {
@@ -307,6 +310,7 @@ export const rejectRegistration = mutation({
       reviewerNote: note,
       completedAt: Date.now(),
       expiresAt: undefined,
+      expiryJobId: undefined,
       updatedAt: Date.now(),
     });
     await appendRegistrationEvent(ctx, reg, {
@@ -372,9 +376,12 @@ export const deleteRegistration = mutation({
       .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
       .collect();
     for (const a of ai) await ctx.db.delete(a._id);
-    const tokens = await ctx.db.query("restoreTokens").take(5000);
+    const tokens = await ctx.db
+      .query("restoreTokens")
+      .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+      .collect();
     for (const tok of tokens) {
-      if (tok.registrationId === reg._id) await ctx.db.delete(tok._id);
+      await ctx.db.delete(tok._id);
     }
     if (reg.documentStorageId) await ctx.storage.delete(reg.documentStorageId);
     if (reg.paymentProofStorageId) await ctx.storage.delete(reg.paymentProofStorageId);

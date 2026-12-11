@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { FieldDef } from "@/convex/lib/validators";
-import { normalizePhone } from "@/convex/lib/formValidation";
+import { isRealCalendarDate, normalizePhone } from "@/convex/lib/formValidation";
 
 /** Client zod mirror of the pure server validator (parity-tested). */
 export type FieldMessages = {
@@ -23,13 +23,16 @@ export function buildFieldSchema(field: FieldDef, msgs: FieldMessages) {
   switch (field.type) {
     case "text":
     case "textarea": {
-      let s = z.string();
+      // Trim first so length checks (and the required check) see the
+      // trimmed value, matching the server validator: a whitespace-only
+      // required value must fail here, not only on submit to the server.
+      let s = z.string().trim();
       if (field.required) s = s.min(1, msgs.required);
       if (field.validation?.minLength !== undefined)
         s = s.min(field.validation.minLength, msgs.tooShort);
       if (field.validation?.maxLength !== undefined)
         s = s.max(field.validation.maxLength, msgs.tooLong);
-      return required(s.trim());
+      return required(s);
     }
     case "email": {
       const base = z
@@ -40,7 +43,7 @@ export function buildFieldSchema(field: FieldDef, msgs: FieldMessages) {
             ? z.email(msgs.invalidEmail)
             : z.union([z.literal(""), z.email(msgs.invalidEmail)]),
         );
-      return field.required ? base : base;
+      return field.required ? base : base.optional();
     }
     case "phone": {
       const base = z
@@ -65,7 +68,7 @@ export function buildFieldSchema(field: FieldDef, msgs: FieldMessages) {
       const base = z
         .string()
         .refine(
-          (v) => v === "" || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))),
+          (v) => v === "" || isRealCalendarDate(v),
           msgs.invalidDate,
         );
       if (field.required) return base.min(1, msgs.required);
@@ -86,7 +89,7 @@ export function buildFieldSchema(field: FieldDef, msgs: FieldMessages) {
         .array(z.string())
         .refine((arr) => arr.every((v) => allowed.has(v)), msgs.invalidOption);
       if (field.required) return base.min(1, msgs.required);
-      return base;
+      return base.optional();
     }
     case "file": {
       const base = z.string();

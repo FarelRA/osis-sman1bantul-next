@@ -1,0 +1,526 @@
+import { register } from "@convex-dev/rate-limiter/test";
+import { describe, expect, it } from "vitest";
+import { setupAuthTest } from "@/test/convexAuthHarness";
+import { api } from "../_generated/api";
+
+function setup() {
+  const t = setupAuthTest();
+  register(t);
+  return t;
+}
+
+type T = ReturnType<typeof setup>;
+
+const simpleSteps = [
+  {
+    id: "s1",
+    title: { id: "Identitas" },
+    fields: [
+      { id: "f1", key: "full_name", label: { id: "Nama" }, type: "text", required: true },
+      { id: "f2", key: "whatsapp", label: { id: "WhatsApp" }, type: "phone", required: true },
+      { id: "f3", key: "berkas", label: { id: "Berkas" }, type: "file", required: false },
+    ],
+  },
+];
+
+const simpleSettings = {
+  uniqueFieldKeys: ["whatsapp"],
+  identityFieldKeys: { name: "full_name", phone: "whatsapp" },
+  stepTimeoutSec: 900,
+};
+
+const paymentSettings = {
+  uniqueFieldKeys: [],
+  identityFieldKeys: { name: "full_name" },
+  stepTimeoutSec: 900,
+  documentVerification: {
+    title: { id: "Dokumen" },
+    aiVerify: false,
+    maxAttempts: 3,
+    timeoutSec: 3600,
+  },
+  payment: {
+    feeIDR: 10000,
+    onlineEnabled: true,
+    offlineEnabled: true,
+    accounts: [{ bankName: "BNI", accountNumber: "1", accountHolder: "OSIS" }],
+    offline: { location: "Lobi", hours: "08-12", deadline: Date.now() + 86400000 },
+    timeoutSec: 7200,
+    aiVerify: false,
+    maxAttempts: 2,
+    completionMessage: { id: "Selesai" },
+  },
+};
+
+async function insertForm(
+  t: T,
+  overrides: {
+    slug?: string;
+    status?: "active" | "paused" | "archived";
+    quota?: number;
+    opensAt?: number;
+    closesAt?: number;
+    steps?: unknown[];
+    settings?: Record<string, unknown>;
+  } = {},
+) {
+  return await t.run(async (ctx) => {
+    const adminId = await ctx.db.insert("users", { role: "site_admin", preferredLocale: "id" });
+    return await ctx.db.insert("forms", {
+      slug: overrides.slug ?? "uji-expanded",
+      title: { id: "Form Uji" },
+      status: overrides.status ?? "active",
+      quota: overrides.quota ?? 0,
+      opensAt: overrides.opensAt,
+      closesAt: overrides.closesAt,
+      steps: (overrides.steps ?? simpleSteps) as never,
+      settings: (overrides.settings ?? simpleSettings) as never,
+      createdBy: adminId,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+  });
+}
+
+async function storeFile(t: T) {
+  return await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
+}
+
+async function reachPayment(t: T) {
+  await insertForm(t, { slug: "bayar-uji", settings: paymentSettings, steps: simpleSteps });
+  const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "bayar-uji" });
+  await t.mutation(api.registrations.public.saveStep, {
+    code: started.code,
+    claimToken: started.claimToken,
+    stepIndex: 0,
+    values: { full_name: "Budi", whatsapp: "081234567890" },
+  });
+  const storageId = await storeFile(t);
+  await t.mutation(api.registrations.public.attachDocument, {
+    code: started.code,
+    claimToken: started.claimToken,
+    storageId,
+  });
+  return started;
+}
+
+describe("startRegistration availability", () => {
+  it("missing, paused, and archived forms are FORM_CLOSED", async () => {
+    const t = setup();
+    await expect(
+      t.mutation(api.registrations.public.startRegistration, { formSlug: "tidak-ada" }),
+    ).rejects.toThrow(/Form is not available/);
+    await insertForm(t, { slug: "paused-uji", status: "paused" });
+    await expect(
+      t.mutation(api.registrations.public.startRegistration, { formSlug: "paused-uji" }),
+    ).rejects.toThrow(/Form is not available/);
+    await insertForm(t, { slug: "archived-uji", status: "archived" });
+    await expect(
+      t.mutation(api.registrations.public.startRegistration, { formSlug: "archived-uji" }),
+    ).rejects.toThrow(/Form is not available/);
+  });
+
+  it("window: before opensAt and after closesAt are refused", async () => {
+    const t = setup();
+    const now = Date.now();
+    await insertForm(t, { slug: "future-uji", opensAt: now + 60_000 });
+    await expect(
+      t.mutation(api.registrations.public.startRegistration, { formSlug: "future-uji" }),
+    ).rejects.toThrow(/window is closed/);
+    await insertForm(t, { slug: "past-uji", closesAt: now - 1000 });
+    await expect(
+      t.mutation(api.registrations.public.startRegistration, { formSlug: "past-uji" }),
+    ).rejects.toThrow(/window is closed/);
+  });
+});
+
+describe("claim guard on every public mutation", () => {
+  it("wrong claim token is refused by saveStep, attachDocument, savePaymentMethod, attachPaymentProof, mintRestoreToken, generateUploadUrl", async () => {
+    const t = setup();
+    await insertForm(t, { settings: paymentSettings });
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const storageId = await storeFile(t);
+    const bad = { code: started.code, claimToken: "salah" };
+    await expect(
+      t.mutation(api.registrations.public.saveStep, { ...bad, stepIndex: 0, values: {} }),
+    ).rejects.toThrow(/Invalid registration link or code/);
+    await expect(
+      t.mutation(api.registrations.public.attachDocument, { ...bad, storageId }),
+    ).rejects.toThrow(/Invalid registration link or code/);
+    await expect(
+      t.mutation(api.registrations.public.savePaymentMethod, { ...bad, method: "online" }),
+    ).rejects.toThrow(/Invalid registration link or code/);
+    await expect(
+      t.mutation(api.registrations.public.attachPaymentProof, { ...bad, storageId }),
+    ).rejects.toThrow(/Invalid registration link or code/);
+    await expect(t.mutation(api.registrations.public.mintRestoreToken, bad)).rejects.toThrow(
+      /Invalid registration link or code/,
+    );
+    await expect(t.mutation(api.registrations.public.generateUploadUrl, bad)).rejects.toThrow(
+      /Invalid registration link or code/,
+    );
+  });
+
+  it("correct claim yields an upload url", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const url = await t.mutation(api.registrations.public.generateUploadUrl, {
+      code: started.code,
+      claimToken: started.claimToken,
+    });
+    expect(typeof url).toBe("string");
+  });
+});
+
+describe("saveStep branches", () => {
+  it("terminal (verified) registrations refuse further saves", async () => {
+    const t = setup();
+    await insertForm(t, {
+      steps: [
+        {
+          id: "s1",
+          title: { id: "Satu" },
+          fields: [{ id: "f1", key: "full_name", label: { id: "Nama" }, type: "text", required: true }],
+        },
+      ],
+      settings: simpleSettings,
+    });
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: started.code,
+      claimToken: started.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Budi" },
+    });
+    await expect(
+      t.mutation(api.registrations.public.saveStep, {
+        code: started.code,
+        claimToken: started.claimToken,
+        stepIndex: 0,
+        values: { full_name: "Lagi" },
+      }),
+    ).rejects.toThrow(/Registration is closed/);
+  });
+
+  it("stage mismatch carries fieldErrors on _stage", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const err = await t
+      .mutation(api.registrations.public.saveStep, {
+        code: started.code,
+        claimToken: started.claimToken,
+        stepIndex: 3,
+        values: { full_name: "Budi" },
+      })
+      .catch((e: unknown) => e);
+    expect(String(err)).toMatch(/stage_mismatch/);
+  });
+
+  it("file field uploads are stored as the field value and surface in getMine fileUrls", async () => {
+    const t = setup();
+    await insertForm(t, {
+      steps: [
+        {
+          id: "s1",
+          title: { id: "Satu" },
+          fields: [
+            { id: "f1", key: "full_name", label: { id: "Nama" }, type: "text", required: true },
+            { id: "f2", key: "berkas", label: { id: "Berkas" }, type: "file", required: true },
+          ],
+        },
+      ],
+      settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+    });
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const storageId = await storeFile(t);
+    const res = await t.mutation(api.registrations.public.saveStep, {
+      code: started.code,
+      claimToken: started.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Budi" },
+      fileStorageIds: { berkas: storageId },
+    });
+    expect(res.status).toBe("verified");
+    const mine = await t.query(api.registrations.public.getMine, {
+      code: started.code,
+      claimToken: started.claimToken,
+    });
+    expect(mine?.data.berkas).toBe(storageId);
+    expect(typeof mine?.fileUrls.berkas).toBe("string");
+  });
+
+  it("uniqueness is freed after the conflicting registration is rejected", async () => {
+    const t = setup();
+    const formId = await insertForm(t);
+    const first = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: first.code,
+      claimToken: first.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Satu", whatsapp: "081234567890" },
+    });
+    // Reject the first registration directly (dashboard path is covered elsewhere).
+    const firstReg = await t.run(async (ctx) => {
+      const rows = await ctx.db.query("registrations").withIndex("by_code", (q) => q.eq("code", first.code)).collect();
+      const reg = rows[0];
+      if (!reg) throw new Error("seed missing");
+      await ctx.db.patch(reg._id, { status: "rejected" });
+      return reg._id;
+    });
+    void firstReg;
+    void formId;
+    const second = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const res = await t.mutation(api.registrations.public.saveStep, {
+      code: second.code,
+      claimToken: second.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Dua", whatsapp: "081234567890" },
+    });
+    expect(res.currentStepIndex).toBe(1);
+  });
+
+  it("autosave skips uniqueness but the final submit enforces it", async () => {
+    const t = setup();
+    await insertForm(t);
+    const first = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: first.code,
+      claimToken: first.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Satu", whatsapp: "081234567890" },
+    });
+    const second = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const auto = await t.mutation(api.registrations.public.saveStep, {
+      code: second.code,
+      claimToken: second.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Dua", whatsapp: "081234567890" },
+      autosave: true,
+    });
+    expect(auto.currentStepIndex).toBe(0);
+    await expect(
+      t.mutation(api.registrations.public.saveStep, {
+        code: second.code,
+        claimToken: second.claimToken,
+        stepIndex: 0,
+        values: { full_name: "Dua", whatsapp: "081234567890" },
+      }),
+    ).rejects.toThrow(/duplicate/);
+  });
+});
+
+describe("document and payment stages", () => {
+  it("attachDocument outside the document stage is refused", async () => {
+    const t = setup();
+    await insertForm(t, { settings: paymentSettings });
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const storageId = await storeFile(t);
+    await expect(
+      t.mutation(api.registrations.public.attachDocument, {
+        code: started.code,
+        claimToken: started.claimToken,
+        storageId,
+      }),
+    ).rejects.toThrow(/Not at document stage/);
+  });
+
+  it("savePaymentMethod and attachPaymentProof guards", async () => {
+    const t = setup();
+    const started = await reachPayment(t);
+    const proofId = await storeFile(t);
+    // Proof before choosing a method is refused.
+    await expect(
+      t.mutation(api.registrations.public.attachPaymentProof, {
+        code: started.code,
+        claimToken: started.claimToken,
+        storageId: proofId,
+      }),
+    ).rejects.toThrow(/Choose online payment/);
+    // Online proof upload stays awaiting payment (human/AI review decides).
+    await t.mutation(api.registrations.public.savePaymentMethod, {
+      code: started.code,
+      claimToken: started.claimToken,
+      method: "online",
+    });
+    const after = await t.mutation(api.registrations.public.attachPaymentProof, {
+      code: started.code,
+      claimToken: started.claimToken,
+      storageId: proofId,
+    });
+    expect(after.status).toBe("awaiting_payment_online");
+    const mine = await t.query(api.registrations.public.getMine, {
+      code: started.code,
+      claimToken: started.claimToken,
+    });
+    expect(mine?.hasPaymentProof).toBe(true);
+  });
+
+  it("payment method can be re-chosen, moving status and expiry to the offline deadline", async () => {
+    const t = setup();
+    const started = await reachPayment(t);
+    const online = await t.mutation(api.registrations.public.savePaymentMethod, {
+      code: started.code,
+      claimToken: started.claimToken,
+      method: "online",
+    });
+    expect(online.status).toBe("awaiting_payment_online");
+    expect(online.expiresAt).toBeGreaterThan(Date.now());
+    const offline = await t.mutation(api.registrations.public.savePaymentMethod, {
+      code: started.code,
+      claimToken: started.claimToken,
+      method: "offline",
+    });
+    expect(offline.status).toBe("awaiting_payment_offline");
+    expect(offline.expiresAt).toBe(paymentSettings.payment.offline.deadline);
+  });
+
+  it("offline method is refused when disabled, unconfigured, or past deadline; online when disabled", async () => {
+    const t = setup();
+    const noOffline: typeof paymentSettings = {
+      ...paymentSettings,
+      payment: { ...paymentSettings.payment, offlineEnabled: false },
+    };
+    await insertForm(t, { slug: "nooffline", settings: noOffline, steps: simpleSteps });
+    const s1 = await t.mutation(api.registrations.public.startRegistration, { formSlug: "nooffline" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: s1.code, claimToken: s1.claimToken, stepIndex: 0,
+      values: { full_name: "A", whatsapp: "081234567890" },
+    });
+    const doc1 = await storeFile(t);
+    await t.mutation(api.registrations.public.attachDocument, { code: s1.code, claimToken: s1.claimToken, storageId: doc1 });
+    await expect(
+      t.mutation(api.registrations.public.savePaymentMethod, { code: s1.code, claimToken: s1.claimToken, method: "offline" }),
+    ).rejects.toThrow(/Offline payment is not available/);
+
+    const pastDeadline: typeof paymentSettings = {
+      ...paymentSettings,
+      payment: {
+        ...paymentSettings.payment,
+        offline: { location: "Lobi", hours: "08-12", deadline: Date.now() - 1000 },
+      },
+    };
+    await insertForm(t, { slug: "pastdl", settings: pastDeadline, steps: simpleSteps });
+    const s2 = await t.mutation(api.registrations.public.startRegistration, { formSlug: "pastdl" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: s2.code, claimToken: s2.claimToken, stepIndex: 0,
+      values: { full_name: "B", whatsapp: "081234567891" },
+    });
+    const doc2 = await storeFile(t);
+    await t.mutation(api.registrations.public.attachDocument, { code: s2.code, claimToken: s2.claimToken, storageId: doc2 });
+    await expect(
+      t.mutation(api.registrations.public.savePaymentMethod, { code: s2.code, claimToken: s2.claimToken, method: "offline" }),
+    ).rejects.toThrow(/deadline passed/);
+
+    const noOnline: typeof paymentSettings = {
+      ...paymentSettings,
+      payment: { ...paymentSettings.payment, onlineEnabled: false },
+    };
+    await insertForm(t, { slug: "noonline", settings: noOnline, steps: simpleSteps });
+    const s3 = await t.mutation(api.registrations.public.startRegistration, { formSlug: "noonline" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: s3.code, claimToken: s3.claimToken, stepIndex: 0,
+      values: { full_name: "C", whatsapp: "081234567892" },
+    });
+    const doc3 = await storeFile(t);
+    await t.mutation(api.registrations.public.attachDocument, { code: s3.code, claimToken: s3.claimToken, storageId: doc3 });
+    await expect(
+      t.mutation(api.registrations.public.savePaymentMethod, { code: s3.code, claimToken: s3.claimToken, method: "online" }),
+    ).rejects.toThrow(/Online payment is not available/);
+  });
+
+  it("forms without payment settings refuse payment mutations", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await expect(
+      t.mutation(api.registrations.public.savePaymentMethod, {
+        code: started.code, claimToken: started.claimToken, method: "online",
+      }),
+    ).rejects.toThrow(/Payment not enabled/);
+  });
+});
+
+describe("restore tokens and status checks", () => {
+  it("mintRestoreToken caps active tokens at five", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    for (let i = 0; i < 5; i++) {
+      await t.mutation(api.registrations.public.mintRestoreToken, {
+        code: started.code,
+        claimToken: started.claimToken,
+      });
+    }
+    await expect(
+      t.mutation(api.registrations.public.mintRestoreToken, {
+        code: started.code,
+        claimToken: started.claimToken,
+      }),
+    ).rejects.toThrow(/Too many restore links/);
+  });
+
+  it("expired restore token is refused", async () => {
+    const t = setup();
+    await insertForm(t);
+    // Redeem by token value requires the hash; mint then expire the row instead.
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const minted = await t.mutation(api.registrations.public.mintRestoreToken, {
+      code: started.code,
+      claimToken: started.claimToken,
+    });
+    const { hashToken } = await import("../lib/claims");
+    const hash = await hashToken(minted.token);
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("restoreTokens").withIndex("by_hash", (q) => q.eq("tokenHash", hash)).collect();
+      const row = rows[0];
+      if (!row) throw new Error("token row missing");
+      await ctx.db.patch(row._id, { expiresAt: Date.now() - 1000 });
+    });
+    await expect(
+      t.mutation(api.registrations.public.redeemRestoreToken, { token: minted.token }),
+    ).rejects.toThrow(/invalid or expired/);
+  });
+
+  it("checkStatus trims and uppercases the code", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const found = await t.query(api.registrations.public.checkStatus, {
+      code: `  ${started.code.toLowerCase()}  `,
+    });
+    expect(found?.status).toBe("in_progress");
+    expect(found?.formTitle).toEqual({ id: "Form Uji" });
+    expect(await t.query(api.registrations.public.checkStatus, { code: "REG-ZZZZZZZZZZ" })).toBeNull();
+  });
+
+  it("used restore tokens do not count toward the active cap", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    let claimToken = started.claimToken;
+    let firstToken = "";
+    for (let i = 0; i < 5; i++) {
+      const minted = await t.mutation(api.registrations.public.mintRestoreToken, {
+        code: started.code,
+        claimToken,
+      });
+      if (i === 0) firstToken = minted.token;
+    }
+    // Redeeming one token frees a slot (and rotates the claim token).
+    const redeemed = await t.mutation(api.registrations.public.redeemRestoreToken, { token: firstToken });
+    claimToken = redeemed.claimToken;
+    const extra = await t.mutation(api.registrations.public.mintRestoreToken, {
+      code: started.code,
+      claimToken,
+    });
+    expect(extra.token).toMatch(/^[0-9a-f]{32}$/);
+    await expect(
+      t.mutation(api.registrations.public.mintRestoreToken, {
+        code: started.code,
+        claimToken,
+      }),
+    ).rejects.toThrow(/Too many restore links/);
+  });
+});

@@ -269,7 +269,9 @@ export default defineSchema({
     registrationId: v.id("registrations"),
     expiresAt: v.number(),
     usedAt: v.optional(v.number()),
-  }).index("by_hash", ["tokenHash"]),
+  })
+    .index("by_hash", ["tokenHash"])
+    .index("by_registration", ["registrationId"]),
 
   registrationValues: defineTable({
     registrationId: v.id("registrations"),

@@ -640,8 +640,22 @@ export const mintRestoreToken = mutation({
   returns: v.object({ token: v.string(), expiresAt: v.number() }),
   handler: async (ctx, args) => {
     const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("restoreTokens")
+      .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+      .take(100);
+    const active = existing.filter(
+      (tok) => tok.usedAt === undefined && tok.expiresAt > now,
+    );
+    if (active.length >= 5) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "Too many restore links for this registration",
+      });
+    }
     const token = newRawToken();
-    const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const expiresAt = now + 30 * 24 * 60 * 60 * 1000;
     await ctx.db.insert("restoreTokens", {
       tokenHash: await hashToken(token),
       registrationId: reg._id,

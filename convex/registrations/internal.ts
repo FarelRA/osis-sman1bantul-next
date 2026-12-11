@@ -4,10 +4,11 @@ import type { DataModel } from "../_generated/dataModel";
 
 type MutationCtx = GenericMutationCtx<DataModel>;
 import { internalMutation, internalQuery } from "../_generated/server";
+import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
 import { applyAssignment } from "../lib/assignment";
-import { isTerminalStatus, stageAt, statusForStage, totalStages } from "../lib/registrationMachine";
+import { expiresAtForStage, isTerminalStatus, stageAt, statusForStage, totalStages } from "../lib/registrationMachine";
 import { registrationStatusValidator } from "../lib/validators";
 
 /** Internal read used by AI actions (never client-callable). */
@@ -143,7 +144,9 @@ export const applyAiResult = internalMutation({
     await ctx.db.patch(reg._id, {
       aiAttempts: attempts,
       status: exhausted ? "failed" : reg.status,
-      ...(exhausted ? { completedAt: Date.now(), expiresAt: undefined } : {}),
+      ...(exhausted
+        ? { completedAt: Date.now(), expiresAt: undefined, expiryJobId: undefined }
+        : {}),
     });
     await appendRegistrationEvent(ctx, reg, {
       type: exhausted ? "status_changed" : "ai_rejected",
@@ -155,6 +158,38 @@ export const applyAiResult = internalMutation({
     return null;
   },
 });
+
+/**
+ * Mirror of the public scheduler: cancel any previous expiry job and arm a
+ * fresh one for the new stage deadline, so an AI-passed document does not
+ * leave the payment stage running on the (usually shorter) document timer.
+ */
+async function scheduleExpiry(
+  ctx: MutationCtx,
+  reg: import("../_generated/dataModel").Doc<"registrations">,
+  expiresAt: number | null,
+) {
+  if (reg.expiryJobId) {
+    try {
+      await ctx.scheduler.cancel(
+        reg.expiryJobId as unknown as Id<"_scheduled_functions">,
+      );
+    } catch {
+      // Job may already have fired; arming a fresh one below is safe.
+    }
+  }
+  if (expiresAt === null) {
+    await ctx.db.patch(reg._id, { expiresAt: undefined, expiryJobId: undefined });
+    return;
+  }
+  const delay = Math.max(0, expiresAt - Date.now());
+  const jobId = await ctx.scheduler.runAfter(
+    delay,
+    internal.registrations.internal.expireRegistration,
+    { registrationId: reg._id },
+  );
+  await ctx.db.patch(reg._id, { expiresAt, expiryJobId: String(jobId) });
+}
 
 async function advanceAfterDocument(
   ctx: MutationCtx,
@@ -173,6 +208,7 @@ async function advanceAfterDocument(
     status: statusForStage(nextStage),
     updatedAt: Date.now(),
   });
+  await scheduleExpiry(ctx, reg, expiresAtForStage(form, nextIndex, Date.now()));
 }
 
 export async function verifyRegistration(
@@ -186,6 +222,7 @@ export async function verifyRegistration(
     currentStepIndex: completeIndex,
     completedAt: Date.now(),
     expiresAt: undefined,
+    expiryJobId: undefined,
     updatedAt: Date.now(),
   });
   const fresh = await ctx.db.get("registrations", reg._id);
@@ -242,7 +279,9 @@ export const expireStaleSweep = internalMutation({
         .query("registrations")
         .withIndex("by_expiry", (q) => q.lt("expiresAt", Date.now()))
         .take(200);
-      const live = rows.filter((r) => !isTerminalStatus(r.status));
+      const live = rows.filter(
+        (r) => r.expiresAt !== undefined && !isTerminalStatus(r.status),
+      );
       if (live.length === 0) break;
       for (const reg of live) {
         await ctx.db.patch(reg._id, {
