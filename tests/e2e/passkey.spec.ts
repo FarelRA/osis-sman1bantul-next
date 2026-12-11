@@ -16,7 +16,7 @@ test.describe("passkey sign-in (virtual authenticator)", () => {
   }) => {
     test.skip(
       true,
-      "Virtual-authenticator ceremonies hang under headless Chromium here (verified 2026-12-11: server start ceremony + wiring OK, modal ceremony never completes). Requires a hardware/virtual authenticator in a headed browser — owner manual check; server-side wiring is covered by convex/users.test.ts.",
+      "Conditional-mediation autofill deadlocks against the headless virtual authenticator (verified 2026-12-11: raw navigator.credentials.create works, server start ceremony works via CLI, modal ceremony via the hook hangs). Needs a headed browser/hardware authenticator — owner manual check. Server wiring covered by convex/users.test.ts.",
     );
     const session = await page.context().newCDPSession(page);
     await session.send("WebAuthn.enable");
@@ -24,7 +24,7 @@ test.describe("passkey sign-in (virtual authenticator)", () => {
       options: {
         protocol: "ctap2",
         transport: "internal",
-        hasResidentCredentials: true,
+        hasResidentKey: true,
         hasUserVerification: true,
         isUserVerified: true,
       },
