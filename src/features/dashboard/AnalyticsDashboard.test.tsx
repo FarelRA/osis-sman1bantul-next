@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  stats: { current: undefined as unknown },
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: () => mocks.stats.current,
+  useMutation: vi.fn(),
+}));
+
+import { AnalyticsDashboard } from "./AnalyticsDashboard";
+import idMessages from "../../../messages/id.json";
+
+beforeEach(() => {
+  mocks.stats.current = undefined;
+});
+
+afterEach(cleanup);
+
+function renderAnalytics() {
+  return render(
+    <NextIntlClientProvider locale="id" messages={idMessages}>
+      <AnalyticsDashboard />
+    </NextIntlClientProvider>,
+  );
+}
+
+const stats = {
+  viewsToday: 42,
+  last7Days: [
+    { day: "2026-12-06", count: 10 },
+    { day: "2026-12-07", count: 20 },
+    { day: "2026-12-08", count: 5 },
+    { day: "2026-12-09", count: 0 },
+    { day: "2026-12-10", count: 30 },
+    { day: "2026-12-11", count: 42 },
+    { day: "2026-12-12", count: 42 },
+  ],
+  topPaths: [
+    { path: "/acara", count: 12 },
+    { path: "/blog", count: 3 },
+  ],
+  registrationsToday: 7,
+  pendingVerification: 4,
+  upcomingEvents: 2,
+  totalForms: 9,
+};
+
+describe("AnalyticsDashboard", () => {
+  it("shows loading while stats load", () => {
+    renderAnalytics();
+    expect(screen.getByText(idMessages.Admin.loading)).toBeInTheDocument();
+  });
+
+  it("renders localized stat cards, bars, top paths, and retention footer", () => {
+    mocks.stats.current = stats;
+    const { container } = renderAnalytics();
+    expect(screen.getByText(idMessages.Admin.viewsToday)).toBeInTheDocument();
+    expect(screen.getAllByText("42").length).toBeGreaterThan(0);
+    expect(screen.getByText(idMessages.Admin.registrationsToday)).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Admin.pendingVerification)).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Admin.upcomingEvents)).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Admin.last7Days)).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Admin.topPaths)).toBeInTheDocument();
+    expect(screen.getByText("/acara")).toBeInTheDocument();
+    expect(screen.getByText(`${idMessages.Admin.totalForms}: 9 · ${idMessages.Admin.analyticsRetention}`)).toBeInTheDocument();
+    // Bar widths scale to the max day (42 -> 100%, 21 would be 50%).
+    const bars = container.querySelectorAll<HTMLElement>("[style*='width']");
+    const widths = [...bars].map((b) => b.style.width);
+    expect(widths).toContain("100%");
+    expect(widths).toContain("24%");
+    expect(widths).toContain("0%");
+  });
+
+  it("empty top paths shows the localized no-data note", () => {
+    mocks.stats.current = { ...stats, topPaths: [] };
+    renderAnalytics();
+    expect(screen.getByText(idMessages.Admin.noDataYet)).toBeInTheDocument();
+  });
+
+  it("all-zero week still renders bars at 0% without dividing by zero", () => {
+    mocks.stats.current = {
+      ...stats,
+      viewsToday: 0,
+      last7Days: stats.last7Days.map((d) => ({ ...d, count: 0 })),
+    };
+    const { container } = renderAnalytics();
+    const bars = container.querySelectorAll<HTMLElement>("[style*='width']");
+    for (const bar of bars) expect(bar.style.width).toBe("0%");
+  });
+});

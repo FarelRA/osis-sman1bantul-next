@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -33,6 +33,7 @@ type Role = (typeof ROLES)[number];
 
 export function UsersDashboard() {
   const t = useTranslations("Admin");
+  const locale = useLocale();
   const users = useQuery(api.users.listUsers);
   const invites = useQuery(api.users.listInvites);
   const setRole = useMutation(api.users.setUserRole);
@@ -80,7 +81,7 @@ export function UsersDashboard() {
             <div className="space-y-2">
               <Label>{t("role")}</Label>
               <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as "site_admin" | "form_admin")}>
-                <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label={t("role")} className="w-44"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="form_admin">{t("roleFormAdmin")}</SelectItem>
                   <SelectItem value="site_admin">{t("roleSiteAdmin")}</SelectItem>
@@ -98,7 +99,13 @@ export function UsersDashboard() {
                     <span>{inv.email} <Badge variant="secondary">{roleLabel(inv.role)}</Badge></span>
                     <Button
                       type="button" variant="ghost" size="sm"
-                      onClick={async () => { await revokeInvite({ inviteId: inv._id }); }}
+                      onClick={async () => {
+                        try {
+                          await revokeInvite({ inviteId: inv._id });
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Failed");
+                        }
+                      }}
                     >
                       {t("revoke")}
                     </Button>
@@ -117,7 +124,7 @@ export function UsersDashboard() {
             <TableRow>
               <TableHead>{t("email")}</TableHead>
               <TableHead>{t("role")}</TableHead>
-              <TableHead>Last sign-in</TableHead>
+              <TableHead>{t("lastSignIn")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -141,7 +148,7 @@ export function UsersDashboard() {
                       }
                     }}
                   >
-                    <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label={t("role")} className="w-44"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {ROLES.map((r) => (
                         <SelectItem key={r} value={r}>{roleLabel(r)}</SelectItem>
@@ -150,7 +157,7 @@ export function UsersDashboard() {
                   </Select>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
-                  {u.lastSignInAt ? formatDateTime(u.lastSignInAt, "id") : ""}
+                  {u.lastSignInAt ? formatDateTime(u.lastSignInAt, locale) : ""}
                 </TableCell>
               </TableRow>
             ))}

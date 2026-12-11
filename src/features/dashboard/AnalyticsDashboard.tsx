@@ -27,14 +27,14 @@ export function AnalyticsDashboard() {
     <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8">
       <h1 className="text-2xl font-bold">{t("analytics")}</h1>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Views today" value={stats.viewsToday} />
-        <StatCard label="Registrations today" value={stats.registrationsToday} />
-        <StatCard label="Pending verification" value={stats.pendingVerification} />
-        <StatCard label="Upcoming events" value={stats.upcomingEvents} />
+        <StatCard label={t("viewsToday")} value={stats.viewsToday} />
+        <StatCard label={t("registrationsToday")} value={stats.registrationsToday} />
+        <StatCard label={t("pendingVerification")} value={stats.pendingVerification} />
+        <StatCard label={t("upcomingEvents")} value={stats.upcomingEvents} />
       </div>
 
       <Card>
-        <CardHeader><CardTitle>Last 7 days</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t("last7Days")}</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           {stats.last7Days.map((d) => (
             <div key={d.day} className="flex items-center gap-3 text-sm">
@@ -52,16 +52,16 @@ export function AnalyticsDashboard() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Top pages (7d)</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t("topPaths")}</CardTitle></CardHeader>
         <CardContent>
           {stats.topPaths.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No data yet.</p>
+            <p className="text-sm text-muted-foreground">{t("noDataYet")}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Path</TableHead>
-                  <TableHead className="text-right">Views</TableHead>
+                  <TableHead>{t("path")}</TableHead>
+                  <TableHead className="text-right">{t("views")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -77,7 +77,7 @@ export function AnalyticsDashboard() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Total forms: {stats.totalForms} · Retention: 180 days · No IP/UA stored.
+        {t("totalForms")}: {stats.totalForms} · {t("analyticsRetention")}
       </p>
     </main>
   );

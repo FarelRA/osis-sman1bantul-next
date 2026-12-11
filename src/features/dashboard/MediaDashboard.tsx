@@ -15,7 +15,7 @@ export function MediaDashboard() {
   const t = useTranslations("Admin");
   const common = useTranslations("Common");
   const [search, setSearch] = useState("");
-  const assets = useQuery(api.media.listAssets, { search: search || undefined });
+  const assets = useQuery(api.media.listAssets, { search: search.trim() || undefined });
   const remove = useMutation(api.media.deleteAsset);
   const { upload } = useMediaUpload();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,7 +89,11 @@ export function MediaDashboard() {
                   className="text-destructive"
                   onClick={async () => {
                     if (!window.confirm(t("confirmDelete"))) return;
-                    await remove({ id: a._id });
+                    try {
+                      await remove({ id: a._id });
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Failed");
+                    }
                   }}
                 >
                   <Trash2 className="mr-1 size-4" /> {t("delete")}

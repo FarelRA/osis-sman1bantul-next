@@ -92,10 +92,10 @@ export function SiteDashboard() {
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField id="site-email" label={t("contactEmail")} value={form.email} onChange={(v) => set({ email: v })} />
           <TextField id="site-address" label={t("address")} value={form.address} onChange={(v) => set({ address: v })} />
-          <TextField id="site-ig" label="Instagram URL" value={form.instagram} onChange={(v) => set({ instagram: v })} />
-          <TextField id="site-tt" label="TikTok URL" value={form.tiktok} onChange={(v) => set({ tiktok: v })} />
-          <TextField id="site-fb" label="Facebook URL" value={form.facebook} onChange={(v) => set({ facebook: v })} />
-          <TextField id="site-wa" label="WhatsApp URL" value={form.whatsapp} onChange={(v) => set({ whatsapp: v })} />
+          <TextField id="site-ig" label={t("instagramUrl")} value={form.instagram} onChange={(v) => set({ instagram: v })} />
+          <TextField id="site-tt" label={t("tiktokUrl")} value={form.tiktok} onChange={(v) => set({ tiktok: v })} />
+          <TextField id="site-fb" label={t("facebookUrl")} value={form.facebook} onChange={(v) => set({ facebook: v })} />
+          <TextField id="site-wa" label={t("whatsappUrl")} value={form.whatsapp} onChange={(v) => set({ whatsapp: v })} />
         </div>
       </FormSection>
       <Button onClick={save}>{t("save")}</Button>

@@ -65,6 +65,7 @@ const ITEMS: Item[] = [
 export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTranslations("Admin");
   const common = useTranslations("Common");
+  const nav = useTranslations("Nav");
   const me = useQuery(api.users.getMe);
   const pathname = usePathname();
   const router = useRouter();
@@ -121,7 +122,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               className="flex-1 justify-start"
             >
               <Link href="/">
-                <Home className="mr-2 size-4" /> {t("dashboard") === "Dashboard" ? "Home" : "Beranda"}
+                <Home className="mr-2 size-4" /> {nav("home")}
               </Link>
             </Button>
           </div>

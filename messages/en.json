@@ -284,7 +284,13 @@
     "teamPhoto": "Team photo",
     "customRole": "Custom role",
     "instagramUrl": "Instagram URL",
-    "frameRequired": "Frame image is required"
+    "frameRequired": "Frame image is required",
+    "tiktokUrl": "TikTok URL",
+    "facebookUrl": "Facebook URL",
+    "whatsappUrl": "WhatsApp URL",
+    "lastSignIn": "Last sign-in",
+    "path": "Path",
+    "views": "Views"
   },
   "Forms": {
     "title": "Forms",

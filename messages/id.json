@@ -284,7 +284,13 @@
     "teamPhoto": "Foto tim",
     "customRole": "Peran kustom",
     "instagramUrl": "URL Instagram",
-    "frameRequired": "Gambar bingkai wajib diisi"
+    "frameRequired": "Gambar bingkai wajib diisi",
+    "tiktokUrl": "URL TikTok",
+    "facebookUrl": "URL Facebook",
+    "whatsappUrl": "URL WhatsApp",
+    "lastSignIn": "Login terakhir",
+    "path": "Halaman",
+    "views": "Kunjungan"
   },
   "Forms": {
     "title": "Formulir",

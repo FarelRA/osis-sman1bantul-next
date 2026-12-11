@@ -6,7 +6,8 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ImageIcon, X } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 
 /** Upload helper: compress images client-side, POST to Convex storage, register in media library. */
 export function useMediaUpload() {
@@ -52,8 +53,10 @@ export function ImageUploadField({
   storageId: Id<"_storage"> | undefined;
   onChange: (storageId: Id<"_storage"> | undefined) => void;
 }) {
+  const t = useTranslations("Admin");
   const { upload } = useMediaUpload();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const url = useQuery(
     api.media.getUrl,
     storageId ? { storageId } : "skip",
@@ -71,8 +74,13 @@ export function ImageUploadField({
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
-          const sid = await upload(file);
-          onChange(sid);
+          setUploadError(null);
+          try {
+            const sid = await upload(file);
+            onChange(sid);
+          } catch (err) {
+            setUploadError(err instanceof Error ? err.message : "Upload failed");
+          }
           e.target.value = "";
         }}
       />
@@ -91,17 +99,23 @@ export function ImageUploadField({
           size="sm"
           onClick={() => inputRef.current?.click()}
         >
-          Upload
+          {t("upload")}
         </Button>
         {storageId ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            aria-label={t("delete")}
             onClick={() => onChange(undefined)}
           >
             <X className="size-4" />
           </Button>
+        ) : null}
+        {uploadError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {uploadError}
+          </p>
         ) : null}
       </div>
     </div>
