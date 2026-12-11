@@ -265,7 +265,8 @@ export default defineSchema({
     .index("by_form_code", ["formId", "code"])
     .index("by_code", ["code"])
     .index("by_expiry", ["expiresAt"])
-    .index("by_form_created", ["formId", "createdAt"]),
+    .index("by_form_created", ["formId", "createdAt"])
+    .index("by_status_created", ["status", "createdAt"]),
 
   restoreTokens: defineTable({
     tokenHash: v.string(),

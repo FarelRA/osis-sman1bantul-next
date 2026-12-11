@@ -9,6 +9,7 @@
  */
 
 import type * as ai_verify from "../ai/verify.js";
+import type * as analytics from "../analytics.js";
 import type * as auth from "../auth.js";
 import type * as content_divisions from "../content/divisions.js";
 import type * as content_events from "../content/events.js";
@@ -45,6 +46,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "ai/verify": typeof ai_verify;
+  analytics: typeof analytics;
   auth: typeof auth;
   "content/divisions": typeof content_divisions;
   "content/events": typeof content_events;

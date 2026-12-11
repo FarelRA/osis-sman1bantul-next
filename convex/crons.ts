@@ -1,7 +1,26 @@
 import { cronJobs } from "convex/server";
+import { internal } from "./_generated/api";
 
-// Jobs are registered here as milestones land (M4: registration expiry sweep;
-// M7: analytics + retention purges). Exported from M1 so the file exists.
 const crons = cronJobs();
+
+// Hourly backstop expiry sweep (per-registration scheduled timers are primary).
+crons.interval(
+  "expire stale registrations",
+  { hours: 1 },
+  internal.registrations.internal.expireStaleSweep,
+);
+
+// Daily housekeeping.
+crons.interval(
+  "prune page views",
+  { hours: 24 },
+  internal.analytics.prunePageViews,
+);
+
+crons.interval(
+  "purge terminal registrations",
+  { hours: 24 },
+  internal.analytics.purgeTerminalRegistrations,
+);
 
 export default crons;
