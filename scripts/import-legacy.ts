@@ -20,8 +20,6 @@ import { ConvexHttpClient } from "convex/browser";
 import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 
-type Json = Record<string, unknown>;
-
 function arg(name: string, fallback?: string): string {
   const i = process.argv.indexOf(`--${name}`);
   if (i >= 0 && process.argv[i + 1]) return process.argv[i + 1] as string;
@@ -44,7 +42,17 @@ if (!url || !deployKey) {
 }
 
 const client = new ConvexHttpClient(url);
-client.setAdminAuth(deployKey);
+// setAdminAuth exists at runtime (experimental, untyped in 1.51 .d.ts).
+(client as unknown as { setAdminAuth(token: string): void }).setAdminAuth(
+  deployKey,
+);
+
+// Admin deploy-key auth may call internal functions; the public client
+// types reject internal refs, so route through one typed escape hatch.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function mut(ref: unknown, args?: unknown): Promise<any> {
+  return await client.mutation(ref as never, args as never);
+}
 
 const warnings: string[] = [];
 const uploadCache = new Map<string, Id<"_storage">>();
@@ -100,7 +108,7 @@ async function uploadAsset(relPath: string): Promise<Id<"_storage"> | undefined>
     return undefined;
   }
   const mime = MIME[path.extname(relPath).toLowerCase()] ?? "application/octet-stream";
-  const uploadUrl = await client.mutation(internal.importLegacy.uploadUrl, {});
+  const uploadUrl = await mut(internal.importLegacy.uploadUrl, {});
   const res = await fetch(uploadUrl, {
     method: "POST",
     headers: { "Content-Type": mime },
@@ -108,7 +116,7 @@ async function uploadAsset(relPath: string): Promise<Id<"_storage"> | undefined>
   });
   if (!res.ok) throw new Error(`upload failed for ${relPath}: ${res.status}`);
   const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
-  await client.mutation(internal.importLegacy.registerMedia, {
+  await mut(internal.importLegacy.registerMedia, {
     storageId,
     name: path.basename(relPath),
     mimeType: mime,
@@ -126,11 +134,11 @@ async function uploadImage(relPath: unknown): Promise<Id<"_storage"> | undefined
 
 async function main() {
   console.log(`target=${target} deployment=${url} purge=${doPurge}`);
-  importUserId = await client.mutation(internal.importLegacy.ensureImportUser, {});
+  importUserId = await mut(internal.importLegacy.ensureImportUser, {});
   console.log("import user ready");
 
   if (doPurge) {
-    const purged = await client.mutation(internal.importLegacy.purgeSeedContent, {
+    const purged = await mut(internal.importLegacy.purgeSeedContent, {
       confirm: "PURGE_SEED_CONTENT",
     });
     console.log("purged:", JSON.stringify(purged));
@@ -160,7 +168,7 @@ async function main() {
   };
   const address =
     "Lapangan Utara, SMA Negeri 1 Bantul, Jalan KH Wakhid Hasyid, Sumuran, Palbapang, Bantul, Daerah Istimewa Yogyakarta";
-  await client.mutation(internal.importLegacy.importSiteSettings, {
+  await mut(internal.importLegacy.importSiteSettings, {
     rows: [
       {
         locale: "id",
@@ -254,7 +262,19 @@ async function main() {
     }),
   );
 
-  const divisionItems = [];
+  type DivisionItem = {
+    kind: "core" | "division";
+    number?: number;
+    sortOrder: number;
+    teamPhotoStorageId?: Id<"_storage">;
+    translations: Array<Record<string, unknown>>;
+    members: MemberIn[];
+    programs: Array<{
+      sortOrder: number;
+      translations: Array<{ locale: "id" | "en"; title: string; description: string }>;
+    }>;
+  };
+  const divisionItems: DivisionItem[] = [];
   for (const group of coreGroups) {
     const members = leadership.members ?? [];
     const groupMembers = members.filter((m) => group.test(cleanText(m.position)));
@@ -342,7 +362,7 @@ async function main() {
     }
   }
 
-  const divCount = await client.mutation(internal.importLegacy.importDivisions, {
+  const divCount = await mut(internal.importLegacy.importDivisions, {
     items: divisionItems,
   });
   console.log("divisions:", divCount, "members:", divisionItems.reduce((a, d) => a + d.members.length, 0));
@@ -413,7 +433,7 @@ async function main() {
       ],
     });
   }
-  console.log("organizations:", await client.mutation(internal.importLegacy.importOrganizations, { items: orgItems }));
+  console.log("organizations:", await mut(internal.importLegacy.importOrganizations, { items: orgItems }));
 
   // --- forms first (events link to them) ------------------------------------------
   const formsRaw = (await readJson("forms.json")) as {
@@ -431,7 +451,6 @@ async function main() {
     const slug = cleanText(f.slug) || slugify(oldId);
     formSlugByOldId.set(oldId, slug);
     const rs = (f.registration_settings ?? {}) as Record<string, unknown>;
-    const str = (v: unknown) => (typeof v === "string" ? v : "");
     const bool = (v: unknown) => v === true;
     const steps = (Array.isArray(f.steps) ? f.steps : []).map((sRaw, si) => {
       const s = sRaw as Record<string, unknown>;
@@ -575,7 +594,7 @@ async function main() {
   }
   console.log(
     "forms:",
-    await client.mutation(internal.importLegacy.importForms, {
+    await mut(internal.importLegacy.importForms, {
       items: formItems,
       createdBy: importUserId,
     }),
@@ -609,7 +628,7 @@ async function main() {
       ],
     });
   }
-  console.log("events:", await client.mutation(internal.importLegacy.importEvents, { items: eventItems }));
+  console.log("events:", await mut(internal.importLegacy.importEvents, { items: eventItems }));
 
   // --- posts -------------------------------------------------------------------------
   const blogsRaw = (await readJson("blogs.json")) as Array<Record<string, unknown>>;
@@ -632,7 +651,7 @@ async function main() {
       ],
     });
   }
-  console.log("posts:", await client.mutation(internal.importLegacy.importPosts, { items: postItems }));
+  console.log("posts:", await mut(internal.importLegacy.importPosts, { items: postItems }));
 
   // --- twibbons ------------------------------------------------------------------------
   const twibbonsRaw = (await readJson("twibbons.json")) as Array<Record<string, unknown>>;
@@ -669,7 +688,7 @@ async function main() {
       ],
     });
   }
-  console.log("twibbons:", await client.mutation(internal.importLegacy.importTwibbons, { items: twItems }));
+  console.log("twibbons:", await mut(internal.importLegacy.importTwibbons, { items: twItems }));
 
   console.log("media uploaded:", uploadCache.size);
   if (warnings.length) {
