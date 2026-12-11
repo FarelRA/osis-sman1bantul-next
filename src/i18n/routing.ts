@@ -1,0 +1,59 @@
+import { defineRouting } from "next-intl/routing";
+
+export type Locale = (typeof routing.locales)[number];
+
+/** Narrow a raw [locale] segment. The [locale] layout notFound()s on invalid
+ * values before pages render, so the fallback here is unreachable in pages. */
+export function toLocale(value: string): Locale {
+  return value === "en" ? "en" : "id";
+}
+
+export function isLocale(value: string): value is Locale {
+  return (routing.locales as readonly string[]).includes(value);
+}
+
+export const routing = defineRouting({
+  locales: ["id", "en"],
+  defaultLocale: "id",
+  localePrefix: "as-needed",
+  localeDetection: true,
+  pathnames: {
+    "/": "/",
+    "/about": { id: "/tentang", en: "/about" },
+    "/contact": { id: "/kontak", en: "/contact" },
+    "/sekbid": "/sekbid",
+    "/events": { id: "/acara", en: "/events" },
+    "/events/[slug]": { id: "/acara/[slug]", en: "/events/[slug]" },
+    "/clubs": { id: "/ekskul", en: "/clubs" },
+    "/clubs/[slug]": { id: "/ekskul/[slug]", en: "/clubs/[slug]" },
+    "/communities": { id: "/komunitas", en: "/communities" },
+    "/communities/[slug]": {
+      id: "/komunitas/[slug]",
+      en: "/communities/[slug]",
+    },
+    "/blog": "/blog",
+    "/blog/[slug]": "/blog/[slug]",
+    "/twibbon": "/twibbon",
+    "/twibbon/[slug]": "/twibbon/[slug]",
+    "/login": "/login",
+    "/sign-in-with-link": "/sign-in-with-link",
+    "/register/[formSlug]": "/register/[formSlug]",
+    "/register/[formSlug]/status/[code]": "/register/[formSlug]/status/[code]",
+    "/restore/[token]": "/restore/[token]",
+    "/admin": "/admin",
+    "/admin/events": "/admin/events",
+    "/admin/blog": "/admin/blog",
+    "/admin/organizations": "/admin/organizations",
+    "/admin/divisions": "/admin/divisions",
+    "/admin/twibbons": "/admin/twibbons",
+    "/admin/media": "/admin/media",
+    "/admin/users": "/admin/users",
+    "/admin/analytics": "/admin/analytics",
+    "/admin/forms": "/admin/forms",
+    "/admin/forms/[formId]": "/admin/forms/[formId]",
+    "/admin/forms/[formId]/registrations":
+      "/admin/forms/[formId]/registrations",
+    "/operator": "/operator",
+    "/operator/[formSlug]": "/operator/[formSlug]",
+  },
+});

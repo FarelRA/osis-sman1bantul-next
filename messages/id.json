@@ -1,0 +1,67 @@
+{
+  "Metadata": {
+    "title": "OSIS SMAN 1 Bantul",
+    "description": "Website resmi OSIS SMA Negeri 1 Bantul — kegiatan, divisi, acara, ekstrakurikuler, dan pendaftaran daring."
+  },
+  "Common": {
+    "appName": "OSIS SMAN 1 Bantul",
+    "loading": "Memuat…",
+    "signOut": "Keluar",
+    "language": "Bahasa",
+    "back": "Kembali",
+    "save": "Simpan",
+    "cancel": "Batal",
+    "delete": "Hapus",
+    "edit": "Ubah",
+    "search": "Cari"
+  },
+  "Nav": {
+    "home": "Beranda",
+    "about": "Tentang",
+    "contact": "Kontak",
+    "council": "Pengurus",
+    "events": "Acara",
+    "clubs": "Ekskul",
+    "communities": "Komunitas",
+    "blog": "Blog",
+    "twibbon": "Twibbon",
+    "login": "Masuk",
+    "admin": "Admin",
+    "operator": "Operator",
+    "register": "Daftar"
+  },
+  "Auth": {
+    "title": "Masuk",
+    "subtitle": "Khusus pengurus dan panitia. Tautan masuk akan dikirim ke email kamu.",
+    "emailLabel": "Email",
+    "emailPlaceholder": "nama@sekolah.sch.id",
+    "sendLink": "Kirim tautan masuk",
+    "sending": "Mengirim…",
+    "sentTitle": "Periksa email kamu",
+    "sentBody": "Kami mengirim tautan masuk ke {email}. Tautan berlaku 10 menit.",
+    "sameBrowser": "Buka tautan di browser yang sama dengan saat kamu meminta tautan ini.",
+    "useAnother": "Pakai email lain",
+    "invalidEmail": "Alamat email tidak valid.",
+    "rateLimited": "Terlalu banyak percobaan. Coba lagi dalam {minutes} menit.",
+    "genericError": "Terjadi kesalahan. Coba lagi.",
+    "signingIn": "Sedang masuk…",
+    "linkIncomplete": "Tautan ini tidak lengkap. Buka tautan dari email kamu.",
+    "linkWrongBrowser": "Tautan ini tidak bisa dibuka di sini. Demi keamanan, tautan masuk hanya berlaku sekali dan di browser tempat kamu memintanya.",
+    "linkInvalid": "Tautan ini sudah tidak berlaku atau sudah dipakai.",
+    "linkNotLatest": "Ini bukan tautan terbaru. Buka email terakhir yang kami kirim.",
+    "backToLogin": "Minta tautan baru"
+  },
+  "Pending": {
+    "title": "Menunggu persetujuan admin",
+    "body": "Akun kamu sudah dibuat, tetapi belum memiliki peran. Minta admin situs untuk memberikan akses (undang atau tetapkan peranmu), lalu muat ulang halaman ini."
+  },
+  "Home": {
+    "heroTitle": "OSIS SMAN 1 Bantul",
+    "heroSubtitle": "Wadah aspirasi, kreativitas, dan kepemimpinan siswa.",
+    "comingSoon": "Konten akan segera hadir."
+  },
+  "Errors": {
+    "notFoundTitle": "Halaman tidak ditemukan",
+    "notFoundBody": "Halaman yang kamu cari tidak ada atau sudah dipindahkan."
+  }
+}

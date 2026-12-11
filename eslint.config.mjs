@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Convex-generated code (committed, never hand-edited):
+    "convex/_generated/**",
   ]),
 ]);
 

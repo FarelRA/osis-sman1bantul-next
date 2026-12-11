@@ -1,0 +1,89 @@
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import { notFound } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
+import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { NuqsAdapter } from "nuqs/adapters/next/app";
+import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
+import { isLocale, routing, toLocale } from "@/i18n/routing";
+import { getRequestOrigin } from "@/lib/siteUrl";
+import { ThemeProvider } from "@/components/theme-provider";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
+import "../globals.css";
+
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+export function generateStaticParams() {
+  return routing.locales.map((locale) => ({ locale }));
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale: rawLocale } = await params;
+  const locale = toLocale(rawLocale);
+  const t = await getTranslations({ locale, namespace: "Metadata" });
+  const origin = await getRequestOrigin();
+  return {
+    metadataBase: origin,
+    title: t("title"),
+    description: t("description"),
+    alternates: {
+      canonical: "./",
+      languages: {
+        id: origin.origin,
+        en: new URL("/en", origin.origin).toString(),
+        "x-default": origin.origin,
+      },
+    },
+    openGraph: {
+      title: t("title"),
+      description: t("description"),
+      locale: locale === "en" ? "en_US" : "id_ID",
+      type: "website",
+    },
+  };
+}
+
+export default async function LocaleLayout({
+  children,
+  params,
+}: {
+  children: ReactNode;
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale: rawLocale } = await params;
+  if (!isLocale(rawLocale)) {
+    notFound();
+  }
+  const locale = rawLocale;
+  setRequestLocale(locale);
+  const messages = await getMessages({ locale });
+
+  return (
+    <html lang={locale} dir="ltr" suppressHydrationWarning>
+      <body className={`${inter.variable} antialiased`}>
+        <ThemeProvider>
+          <NextIntlClientProvider locale={locale} messages={messages}>
+            <Suspense>
+              <ConvexAuthNextjsServerProvider>
+                <NuqsAdapter>
+                  <TooltipProvider>{children}</TooltipProvider>
+                </NuqsAdapter>
+              </ConvexAuthNextjsServerProvider>
+            </Suspense>
+          </NextIntlClientProvider>
+          <Toaster richColors position="top-center" />
+        </ThemeProvider>
+      </body>
+    </html>
+  );
+}

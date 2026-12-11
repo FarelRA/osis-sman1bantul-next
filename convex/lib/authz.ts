@@ -1,0 +1,73 @@
+import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
+import { ConvexError } from "convex/values";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import type { DataModel } from "../_generated/dataModel";
+import type { Role } from "./validators";
+
+export type Ctx = GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>;
+
+export async function getCurrentUserId(ctx: Ctx) {
+  return await getAuthUserId(ctx);
+}
+
+export async function getCurrentProfile(ctx: Ctx) {
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) return null;
+  return await ctx.db.get("users", userId);
+}
+
+/** Throws unless signed in. Returns the profile row. */
+export async function requireSignedIn(ctx: Ctx) {
+  const profile = await getCurrentProfile(ctx);
+  if (profile === null) {
+    throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in required" });
+  }
+  return profile;
+}
+
+/** Throws unless signed in with one of the given roles. */
+export async function requireRole(ctx: Ctx, roles: Role[]) {
+  const profile = await requireSignedIn(ctx);
+  if (!roles.includes(profile.role)) {
+    throw new ConvexError({
+      code: "FORBIDDEN",
+      message: `Requires role: ${roles.join(" | ")}`,
+    });
+  }
+  return profile;
+}
+
+export async function requireSiteAdmin(ctx: Ctx) {
+  return requireRole(ctx, ["site_admin"]);
+}
+
+export async function requireFormAdminOrSite(ctx: Ctx) {
+  return requireRole(ctx, ["site_admin", "form_admin"]);
+}
+
+/** Staff scope for a form: site_admin always; form_admin always; operator only via formStaff row. */
+export async function getFormStaff(ctx: Ctx, formId: import("../_generated/dataModel").Id<"forms">) {
+  const profile = await getCurrentProfile(ctx);
+  if (profile === null) return null;
+  if (profile.role === "site_admin" || profile.role === "form_admin") {
+    return { profile, staff: null as null, isLead: true };
+  }
+  const userId = profile._id;
+  const staff = await ctx.db
+    .query("formStaff")
+    .withIndex("by_form_user", (q) => q.eq("formId", formId).eq("userId", userId))
+    .unique();
+  if (staff === null) return null;
+  return { profile, staff, isLead: staff.role === "lead" };
+}
+
+export async function requireFormStaff(
+  ctx: Ctx,
+  formId: import("../_generated/dataModel").Id<"forms">,
+) {
+  const result = await getFormStaff(ctx, formId);
+  if (result === null) {
+    throw new ConvexError({ code: "FORBIDDEN", message: "Not staff for this form" });
+  }
+  return result;
+}
