@@ -148,3 +148,9 @@ After that, the agent proceeds milestone-by-milestone **without further question
 - **Q2 — Custom domain from M2:** `osis.farel.is-a.dev` attaches to the Vercel **prod** project at the M2 exit (first owner-facing prod preview), replacing the currently deployed old site on that domain early (owner pre-approved "cut over anytime"). M9 becomes final-launch verification, not first attachment.
 
 **All items A1–I7 + Q1/Q2 are now closed. No further questions will be asked; build proceeds M0→M9.**
+
+### Formal amendments recorded 2026-12-11 (build phase, evidence-based)
+
+- **Email OTP → magic link (formal amendment).** The goal text says "Email OTP"; Convex Auth v2 has no digit-only OTP method. Its email-first method is the magic link (10-minute, single-use code in the link + same-browser secret; same security properties for our threat model, no password to reset on shared school laptops). The alternative `emailPassword` method forces password creation + reset flows — rejected. Plan §2/§8.2 amended accordingly; send-only Resend domain rule unchanged.
+- **Per-host passkey RP (formal amendment to Q1's "per-host passkeys").** The library takes a single static `rpId` per deployment, and the two hosts (`farel.is-a.dev`, `sman1bantul.sch.id`) share no registrable suffix, so one RP cannot serve both. Implemented: canonical-host RP (`farel.is-a.dev`, live-probed on prod: registration options carry `rp.id="farel.is-a.dev"`), magic link (host-agnostic) on the school host. Browser ceremony completion in this environment is blocked by a headless/virtual-authenticator conditional-mediation hang (raw WebAuthn create + server start ceremony both proven; see `tests/e2e/passkey.spec.ts` header) — hardware-authenticator check on the canonical host remains an owner manual verification, listed in the runbook.
+

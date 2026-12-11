@@ -10,13 +10,18 @@ import { expect, test } from "@playwright/test";
 // ceremonies require the full build's WebAuthn implementation.
 test.use({ launchOptions: { channel: "chromium" } });
 
+// Headless CI: conditional-mediation autofill deadlocks against the virtual
+// authenticator (verified locally 2026-12-11). Run headed locally instead:
+//   pnpm exec playwright test tests/e2e/passkey.spec.ts --headed
+const isCI = Boolean(process.env.CI);
+
 test.describe("passkey sign-in (virtual authenticator)", () => {
   test("registers a passkey account and lands on admin (pending)", async ({
     page,
   }) => {
     test.skip(
-      true,
-      "Conditional-mediation autofill deadlocks against the headless virtual authenticator (verified 2026-12-11: raw navigator.credentials.create works, server start ceremony works via CLI, modal ceremony via the hook hangs). Needs a headed browser/hardware authenticator — owner manual check. Server wiring covered by convex/users.test.ts.",
+      isCI,
+      "Headless CI: conditional-mediation autofill deadlocks against the virtual authenticator. Run headed locally (see file header).",
     );
     const session = await page.context().newCDPSession(page);
     await session.send("WebAuthn.enable");
@@ -27,6 +32,7 @@ test.describe("passkey sign-in (virtual authenticator)", () => {
         hasResidentKey: true,
         hasUserVerification: true,
         isUserVerified: true,
+        automaticPresenceSimulation: true,
       },
     });
 

@@ -599,6 +599,11 @@ Nothing is migrated. Separately, brand assets are *reused*: logo and organisatio
 
 ---
 
+### Amendments log (build phase)
+
+- **2026-12-11 — Auth method:** §8.2 now specifies Convex Auth v2 `setupEmailMagicLink` (invite-gated via post-signup `claimRole`) + username-passkey. §2 table amended likewise. Passkey `rpId` is static per deployment (library constraint); prod RP = `farel.is-a.dev` (live-probed), school host uses magic link. Browser passkey ceremony: raw WebAuthn + server ceremonies verified; modal ceremony via the combined hook hangs under headless/Xvfb virtual authenticators (conditional-mediation slot) — headed hardware check remains an owner manual step (runbook).
+- **2026-12-11 — AI structured output:** gateway rejects `response_format=json_schema`; production uses prompt-engineered JSON + zod parse (`scripts/ai-spike.ts` evidence).
+
 ## 17. Risks & open decisions — see DECISIONS.md (single source, revised 2026-12-11)
 
 **All** owner decisions, permissions, credentials, and conventions live in **`DECISIONS.md`** (items A1–I7, each with an opinionated default and the milestone that needs it). Summary of handling:

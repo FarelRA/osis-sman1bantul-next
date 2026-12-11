@@ -37,6 +37,10 @@ CI (`.github/workflows/ci.yml`) runs typecheck/lint/unit/build + Playwright on e
 4. Invite everyone else from `/admin/users` (invites are claimed on their first sign-in). Pending users can be promoted manually there.
 5. Dev seed placeholder: `content/seed:seedSimpleForm` creates a `users` row named “Seed Admin (dev placeholder)” if no user exists — demote it to `pending` in `/admin/users` after real bootstrap.
 
+## Passkeys (canonical host only)
+
+Passkey sign-in/up uses RP `farel.is-a.dev` (prod) / `localhost` (dev) — set via `PASSKEY_RP_ID`/`PASSKEY_ORIGIN` Convex envs. On the school domain (`osis.sman1bantul.sch.id`) passkeys cannot work (different registrable domain); use the email link there. New passkey accounts start `pending` — promote them in `/admin/users`. Manual check still owed: one headed-browser passkey registration + sign-in on `https://osis.farel.is-a.dev/login` with a real/virtual authenticator (headless CI cannot complete the ceremony — see `tests/e2e/passkey.spec.ts`).
+
 ## Content seeding (fresh deployment)
 
 ```bash
