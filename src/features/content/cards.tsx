@@ -1,0 +1,145 @@
+import Image from "next/image";
+import { Link } from "@/i18n/navigation";
+import { getTranslations } from "next-intl/server";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { CalendarDays, MapPin } from "lucide-react";
+import { formatDateLong } from "@/lib/format";
+
+export async function EventCard({
+  slug,
+  title,
+  description,
+  date,
+  location,
+  imageUrl,
+  locale,
+}: {
+  slug: string;
+  title: string;
+  description: string;
+  date: number;
+  location: string | null;
+  imageUrl: string | null;
+  locale: string;
+}) {
+  const t = await getTranslations("Home2");
+  return (
+    <Card className="overflow-hidden">
+      {imageUrl ? (
+        <div className="relative aspect-[16/9] w-full">
+          <Image src={imageUrl} alt={title} fill className="object-cover" sizes="(max-width: 768px) 100vw, 400px" />
+        </div>
+      ) : null}
+      <CardHeader>
+        <CardTitle className="line-clamp-1">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="line-clamp-2 text-sm text-muted-foreground">{description}</p>
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <CalendarDays className="size-3.5" /> {formatDateLong(date, locale)}
+          </span>
+          {location ? (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="size-3.5" /> {location}
+            </span>
+          ) : null}
+        </div>
+        <Link
+          href={{ pathname: "/events/[slug]", params: { slug } }}
+          className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"
+        >
+          {t("joinEvent")} →
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function PostCard({
+  slug,
+  title,
+  excerpt,
+  category,
+  publishedAt,
+  coverUrl,
+  locale,
+  readMoreLabel,
+}: {
+  slug: string;
+  title: string;
+  excerpt: string;
+  category: string;
+  publishedAt: number;
+  coverUrl: string | null;
+  locale: string;
+  readMoreLabel: string;
+}) {
+  return (
+    <Card className="overflow-hidden">
+      {coverUrl ? (
+        <div className="relative aspect-[16/9] w-full">
+          <Image src={coverUrl} alt={title} fill className="object-cover" sizes="(max-width: 768px) 100vw, 400px" />
+        </div>
+      ) : null}
+      <CardHeader>
+        <div className="mb-1 flex items-center gap-2">
+          <Badge variant="secondary">{category}</Badge>
+          <span className="text-xs text-muted-foreground">
+            {formatDateLong(publishedAt, locale)}
+          </span>
+        </div>
+        <CardTitle className="line-clamp-2">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="line-clamp-3 text-sm text-muted-foreground">{excerpt}</p>
+        <Link
+          href={{ pathname: "/blog/[slug]", params: { slug } }}
+          className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"
+        >
+          {readMoreLabel} →
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function OrganizationCard({
+  kind,
+  slug,
+  name,
+  description,
+  imageUrl,
+  readMoreLabel,
+}: {
+  kind: "club" | "community";
+  slug: string;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  readMoreLabel: string;
+}) {
+  const pathname = kind === "club" ? "/clubs/[slug]" : "/communities/[slug]";
+  return (
+    <Card className="overflow-hidden">
+      {imageUrl ? (
+        <div className="relative aspect-[16/9] w-full">
+          <Image src={imageUrl} alt={name} fill className="object-cover" sizes="(max-width: 768px) 100vw, 400px" />
+        </div>
+      ) : null}
+      <CardHeader>
+        <CardTitle className="line-clamp-1">{name}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="line-clamp-3 text-sm text-muted-foreground">{description}</p>
+        <Link
+          href={{ pathname, params: { slug } }}
+          className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"
+        >
+          {readMoreLabel} →
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}

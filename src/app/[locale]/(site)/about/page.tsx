@@ -1,0 +1,43 @@
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { api } from "@/convex/_generated/api";
+import { serverQuery } from "@/lib/serverFetch";
+import { toLocale } from "@/i18n/routing";
+import { Markdown } from "@/features/content/Markdown";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+export default async function AboutPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale: rawLocale } = await params;
+  const locale = toLocale(rawLocale);
+  setRequestLocale(locale);
+  const t = await getTranslations("About");
+  const settings = await serverQuery(api.content.site.getPublic, { locale }).catch(() => null);
+
+  return (
+    <main className="mx-auto w-full max-w-4xl px-4 pt-28 pb-16">
+      <h1 className="mb-8 text-4xl font-bold">{t("title")}</h1>
+      <div className="grid gap-6 md:grid-cols-2">
+        {settings?.vision ? (
+          <Card>
+            <CardHeader><CardTitle>{t("vision")}</CardTitle></CardHeader>
+            <CardContent><p className="text-muted-foreground">{settings.vision}</p></CardContent>
+          </Card>
+        ) : null}
+        {settings?.mission ? (
+          <Card>
+            <CardHeader><CardTitle>{t("mission")}</CardTitle></CardHeader>
+            <CardContent><p className="text-muted-foreground">{settings.mission}</p></CardContent>
+          </Card>
+        ) : null}
+      </div>
+      {settings?.aboutMarkdown ? (
+        <div className="mt-10">
+          <Markdown>{settings.aboutMarkdown}</Markdown>
+        </div>
+      ) : null}
+    </main>
+  );
+}
