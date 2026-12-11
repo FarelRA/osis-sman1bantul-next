@@ -112,7 +112,7 @@ const FIELD_TYPES: FieldType[] = [
   "select", "radio", "checkbox", "date", "file",
 ];
 
-function slugKeyFromLabel(label: string): string {
+export function slugKeyFromLabel(label: string): string {
   return label
     .toLowerCase()
     .normalize("NFKD")
@@ -122,14 +122,88 @@ function slugKeyFromLabel(label: string): string {
     .slice(0, 40);
 }
 
-function toLocalInput(ts: number | undefined): string {
+export function toLocalInput(ts: number | undefined): string {
   if (!ts) return "";
   const d = new Date(ts - new Date(ts).getTimezoneOffset() * 60_000);
   return d.toISOString().slice(0, 16);
 }
 
+export type DragEndLike = {
+  active: { id: string | number; data?: { current?: unknown } };
+  over: { id: string | number; data?: { current?: unknown } } | null;
+};
+
+/**
+ * Pure drag-reorder for steps and fields (extracted from StepsEditor so the
+ * ordering rules are unit-testable without simulating pointer drags).
+ * Returns the original array reference when the drag is a no-op.
+ */
+export function applyDragEnd(steps: StepDef[], event: DragEndLike): StepDef[] {
+  const { active, over } = event;
+  if (!over || active.id === over.id) return steps;
+  const activeData = active.data?.current as
+    | { type: "step" }
+    | { type: "field"; stepId: string }
+    | undefined;
+  const overData = over.data?.current as
+    | { type: "step" }
+    | { type: "field"; stepId: string }
+    | undefined;
+  if (!activeData) return steps;
+
+  if (activeData.type === "step") {
+    const from = steps.findIndex((s) => s.id === active.id);
+    const to = steps.findIndex((s) => s.id === over.id);
+    if (from === -1 || to === -1) return steps;
+    const next = [...steps];
+    const [item] = next.splice(from, 1);
+    if (!item) return steps;
+    next.splice(to, 0, item);
+    return next;
+  }
+
+  const sourceStepIndex = steps.findIndex((s) => s.id === activeData.stepId);
+  if (sourceStepIndex === -1) return steps;
+  const sourceStep = steps[sourceStepIndex];
+  if (!sourceStep) return steps;
+  const fromIndex = sourceStep.fields.findIndex((fld) => fld.id === active.id);
+  if (fromIndex === -1) return steps;
+  const moving = sourceStep.fields[fromIndex];
+  if (!moving) return steps;
+
+  let targetStepIndex = sourceStepIndex;
+  let targetIndex = sourceStep.fields.length - 1;
+  if (overData?.type === "field") {
+    const ts = steps.findIndex((s) => s.id === overData.stepId);
+    if (ts !== -1) {
+      targetStepIndex = ts;
+      const target = steps[ts];
+      if (target) {
+        const ti = target.fields.findIndex((fld) => fld.id === over.id);
+        if (ti !== -1) targetIndex = ti;
+      }
+    }
+  } else if (overData?.type === "step") {
+    const ts = steps.findIndex((s) => s.id === over.id);
+    if (ts !== -1) {
+      targetStepIndex = ts;
+      targetIndex = steps[ts]?.fields.length ?? 0;
+    }
+  }
+
+  const next = steps.map((s) => ({ ...s, fields: [...s.fields] }));
+  const fromStep = next[sourceStepIndex];
+  const toStep = next[targetStepIndex];
+  if (!fromStep || !toStep) return steps;
+  fromStep.fields.splice(fromIndex, 1);
+  const insertAt = Math.min(targetIndex, toStep.fields.length);
+  toStep.fields.splice(insertAt, 0, moving);
+  return next;
+}
+
 export function FormsDashboard() {
   const t = useTranslations("Forms");
+  const common = useTranslations("Common");
   const forms = useQuery(api.forms.forms.listForms);
   const upsert = useMutation(api.forms.forms.upsertForm);
   const setStatus = useMutation(api.forms.forms.setFormStatus);
@@ -165,12 +239,8 @@ export function FormsDashboard() {
   }
 
   if (forms === undefined) {
-    return <p className="p-6 text-sm text-muted-foreground">{t("loadError")}</p>;
+    return <p className="p-6 text-sm text-muted-foreground">{common("loading")}</p>;
   }
-
-  const loc: LocalizedString =
-    locTab === "id" ? form.title : form.title;
-  void loc;
 
   function setLocString(
     target: "title" | "description",
@@ -240,11 +310,12 @@ export function FormsDashboard() {
                 type="button"
                 variant="ghost"
                 size="sm"
+                aria-label={t("copyLink")}
                 onClick={async () => {
                   await navigator.clipboard
                     .writeText(`${window.location.origin}/register/${f.slug}`)
                     .catch(() => {});
-                  toast.success(t("saveForm"));
+                  toast.success(t("linkCopied"));
                 }}
               >
                 <Copy className="size-4" />
@@ -252,10 +323,14 @@ export function FormsDashboard() {
               <Select
                 value={f.status}
                 onValueChange={async (v) => {
-                  await setStatus({ id: f._id, status: v as typeof f.status });
+                  try {
+                    await setStatus({ id: f._id, status: v as typeof f.status });
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Failed");
+                  }
                 }}
               >
-                <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label={`${t("status")}: ${f.slug}`} className="w-32"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="active">{t("active")}</SelectItem>
                   <SelectItem value="paused">{t("paused")}</SelectItem>
@@ -290,14 +365,14 @@ export function FormsDashboard() {
               openField={openField}
               setOpenField={setOpenField}
             />
-            <SettingsSection form={form} setForm={setForm} />
+            <SettingsSection key={selectedId ?? "new"} form={form} setForm={setForm} />
             <Button onClick={save}>{t("saveForm")}</Button>
           </TabsContent>
           <TabsContent value="preview" className="space-y-4 pt-4">
             <div className="flex flex-wrap items-center gap-3">
               <LocaleTabsList value={previewLocale} onValueChange={(v) => setPreviewLocale(v as "id" | "en")} />
               <Select value={String(previewStep)} onValueChange={(v) => setPreviewStep(Number(v))}>
-                <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label={t("preview")} className="w-52"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {form.steps.map((s, i) => (
                     <SelectItem key={s.id} value={String(i)}>
@@ -356,7 +431,7 @@ function BasicSection({
         />
         <TextareaField
           id="form-desc"
-          label="Description"
+          label={t("description")}
           value={form.description[locTab] ?? ""}
           onChange={(v) => setLocString("description", locTab, v)}
         />
@@ -371,7 +446,7 @@ function BasicSection({
           <div className="space-y-2">
             <Label>{t("status")}</Label>
             <Select value={form.status} onValueChange={(v) => setForm((f) => ({ ...f, status: v as FormState["status"] }))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label={t("status")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="active">{t("active")}</SelectItem>
                 <SelectItem value="paused">{t("paused")}</SelectItem>
@@ -395,9 +470,9 @@ function BasicSection({
           onChange={(v) => setForm((f) => ({ ...f, closesAt: v ? new Date(v).getTime() : undefined }))}
         />
         <div className="space-y-2">
-          <Label>Context</Label>
+          <Label>{t("context")}</Label>
           <Select value={form.contextKind} onValueChange={(v) => setForm((f) => ({ ...f, contextKind: v as FormState["contextKind"] }))}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("context")}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="standalone">standalone</SelectItem>
               <SelectItem value="event">event</SelectItem>
@@ -407,7 +482,7 @@ function BasicSection({
         </div>
         <TextField
           id="form-context-ref"
-          label="Context slug (event/org)"
+          label={t("contextSlug")}
           value={form.contextRefId}
           onChange={(v) => setForm((f) => ({ ...f, contextRefId: v }))}
         />
@@ -443,75 +518,7 @@ function StepsEditor({
   }
 
   function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const activeData = active.data.current as
-      | { type: "step" }
-      | { type: "field"; stepId: string }
-      | undefined;
-    const overData = over.data.current as
-      | { type: "step" }
-      | { type: "field"; stepId: string }
-      | undefined;
-    if (!activeData) return;
-
-    if (activeData.type === "step") {
-      setForm((f) => {
-        const from = f.steps.findIndex((s) => s.id === active.id);
-        const to = f.steps.findIndex((s) => s.id === over.id);
-        if (from === -1 || to === -1) return f;
-        const steps = [...f.steps];
-        const [item] = steps.splice(from, 1);
-        if (!item) return f;
-        steps.splice(to, 0, item);
-        return { ...f, steps };
-      });
-      return;
-    }
-
-    // Field drag: determine target step + index.
-    setForm((f) => {
-      const sourceStepIndex = f.steps.findIndex((s) => s.id === activeData.stepId);
-      if (sourceStepIndex === -1) return f;
-      const sourceStep = f.steps[sourceStepIndex];
-      if (!sourceStep) return f;
-      const fromIndex = sourceStep.fields.findIndex((fld) => fld.id === active.id);
-      if (fromIndex === -1) return f;
-      const moving = sourceStep.fields[fromIndex];
-      if (!moving) return f;
-
-      let targetStepIndex = sourceStepIndex;
-      let targetIndex = sourceStep.fields.length - 1;
-      if (overData?.type === "field") {
-        const ts = f.steps.findIndex((s) => s.id === overData.stepId);
-        if (ts !== -1) {
-          targetStepIndex = ts;
-          const target = f.steps[ts];
-          if (target) {
-            const ti = target.fields.findIndex((fld) => fld.id === over.id);
-            if (ti !== -1) targetIndex = ti;
-          }
-        }
-      } else if (overData?.type === "step") {
-        const ts = f.steps.findIndex((s) => s.id === over.id);
-        if (ts !== -1) {
-          targetStepIndex = ts;
-          targetIndex = f.steps[ts]?.fields.length ?? 0;
-        }
-      }
-
-      const steps = f.steps.map((s) => ({ ...s, fields: [...s.fields] }));
-      const fromStep = steps[sourceStepIndex];
-      const toStep = steps[targetStepIndex];
-      if (!fromStep || !toStep) return f;
-      fromStep.fields.splice(fromIndex, 1);
-      const insertAt =
-        targetStepIndex === sourceStepIndex
-          ? Math.min(targetIndex, toStep.fields.length)
-          : Math.min(targetIndex, toStep.fields.length);
-      toStep.fields.splice(insertAt, 0, moving);
-      return { ...f, steps };
-    });
+    setForm((f) => ({ ...f, steps: applyDragEnd(f.steps, event) }));
   }
 
   return (
@@ -625,7 +632,7 @@ function SortableStep({
             variant="ghost"
             size="icon"
             className="cursor-grab active:cursor-grabbing"
-            aria-label="Drag step"
+            aria-label={t("dragStep")}
             {...attributes}
             {...listeners}
           >
@@ -634,9 +641,9 @@ function SortableStep({
           <Input
             value={step.title[locTab] ?? ""}
             onChange={(e) => onTitleChange(e.target.value)}
-            placeholder="Step title"
+            placeholder={t("stepTitle")}
             className="max-w-xs"
-            aria-label="Step title"
+            aria-label={t("stepTitle")}
           />
           <span className="text-xs text-muted-foreground">
             {stepIndex + 1}/{totalSteps}
@@ -647,7 +654,7 @@ function SortableStep({
             size="icon"
             className="text-destructive"
             onClick={onDelete}
-            aria-label="Delete step"
+            aria-label={t("deleteStep")}
           >
             <Trash2 className="size-4" />
           </Button>
@@ -695,6 +702,7 @@ function SortableFieldRow({
   locTab: "id" | "en";
   onPatch: (patch: Partial<FieldDef>) => void;
 }) {
+  const t = useTranslations("Forms");
   const {
     attributes,
     listeners,
@@ -716,7 +724,7 @@ function SortableFieldRow({
           variant="ghost"
           size="icon"
           className="cursor-grab active:cursor-grabbing"
-          aria-label="Drag field"
+          aria-label={t("dragField")}
           {...attributes}
           {...listeners}
         >
@@ -755,6 +763,10 @@ function FieldEditor({
   const optionsText = (field.options ?? [])
     .map((o) => `${o.value}|${o.label.id}|${o.label.en ?? ""}`)
     .join("\n");
+  // Local draft: feeding the parsed options straight back as the textarea
+  // value rewrites in-progress lines on every keystroke (a trailing "|" or
+  // a half-typed line gets normalized away), breaking multi-line entry.
+  const [optionsDraft, setOptionsDraft] = useState(optionsText);
 
   return (
     <div className="space-y-3 border-t px-3 py-3">
@@ -782,7 +794,7 @@ function FieldEditor({
         <div className="space-y-2">
           <Label>{t("type")}</Label>
           <Select value={field.type} onValueChange={(v) => onPatch({ type: v as FieldType })}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("type")}><SelectValue /></SelectTrigger>
             <SelectContent>
               {FIELD_TYPES.map((ft) => (
                 <SelectItem key={ft} value={ft}>{ft}</SelectItem>
@@ -817,9 +829,10 @@ function FieldEditor({
         <TextareaField
           id={`fld-opts-${field.id}`}
           label={t("options")}
-          value={optionsText}
+          value={optionsDraft}
           rows={4}
-          onChange={(v) =>
+          onChange={(v) => {
+            setOptionsDraft(v);
             onPatch({
               options: v
                 .split("\n")
@@ -832,8 +845,8 @@ function FieldEditor({
                   const labelEn = parts[2] ?? "";
                   return { value: value || labelId, label: ls(labelId, labelEn) };
                 }),
-            })
-          }
+            });
+          }}
         />
       ) : null}
     </div>
@@ -859,19 +872,19 @@ function SettingsSection({
       <FormSection title={t("settings")}>
         <TextField
           id="set-timeout"
-          label="Step timeout (sec)"
+          label={t("stepTimeout")}
           type="number"
           value={String(s.stepTimeoutSec)}
           onChange={(v) => setSettings({ stepTimeoutSec: Number(v) || 0 })}
         />
         <div className="space-y-2">
-          <Label>Identity fields</Label>
+          <Label>{t("identityFields")}</Label>
           <div className="grid gap-3 sm:grid-cols-3">
             <Select
               value={s.identityFieldKeys.name}
               onValueChange={(v) => setSettings({ identityFieldKeys: { ...s.identityFieldKeys, name: v } })}
             >
-              <SelectTrigger><SelectValue placeholder="name field" /></SelectTrigger>
+              <SelectTrigger aria-label={`${t("identityFields")} (name)`}><SelectValue placeholder="name field" /></SelectTrigger>
               <SelectContent>
                 {allKeys.map((k) => <SelectItem key={k} value={k}>{k} (name)</SelectItem>)}
               </SelectContent>
@@ -880,7 +893,7 @@ function SettingsSection({
               value={s.identityFieldKeys.phone ?? ""}
               onValueChange={(v) => setSettings({ identityFieldKeys: { ...s.identityFieldKeys, phone: v || undefined } })}
             >
-              <SelectTrigger><SelectValue placeholder="phone field (optional)" /></SelectTrigger>
+              <SelectTrigger aria-label={`${t("identityFields")} (phone)`}><SelectValue placeholder="phone field (optional)" /></SelectTrigger>
               <SelectContent>
                 {allKeys.map((k) => <SelectItem key={k} value={k}>{k} (phone)</SelectItem>)}
               </SelectContent>
@@ -889,7 +902,7 @@ function SettingsSection({
               value={s.identityFieldKeys.studentNumber ?? ""}
               onValueChange={(v) => setSettings({ identityFieldKeys: { ...s.identityFieldKeys, studentNumber: v || undefined } })}
             >
-              <SelectTrigger><SelectValue placeholder="student no. field" /></SelectTrigger>
+              <SelectTrigger aria-label={`${t("identityFields")} (student no.)`}><SelectValue placeholder="student no. field" /></SelectTrigger>
               <SelectContent>
                 {allKeys.map((k) => <SelectItem key={k} value={k}>{k} (student no.)</SelectItem>)}
               </SelectContent>
@@ -897,7 +910,7 @@ function SettingsSection({
           </div>
         </div>
         <div className="space-y-2">
-          <Label>Unique fields</Label>
+          <Label>{t("uniqueFields")}</Label>
           <div className="flex flex-wrap gap-3">
             {allKeys.map((k) => (
               <label key={k} className="flex items-center gap-1.5 text-sm">
@@ -919,10 +932,10 @@ function SettingsSection({
         </div>
       </FormSection>
 
-      <FormSection title="Document verification">
+      <FormSection title={t("documentVerification")}>
         <SwitchField
           id="set-doc-on"
-          label="Enable document verification"
+          label={t("enableDocumentVerification")}
           checked={Boolean(s.documentVerification)}
           onCheckedChange={(on) =>
             setSettings({
@@ -934,11 +947,11 @@ function SettingsSection({
         />
         {s.documentVerification ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <TextField id="doc-title-id" label="Title (ID)" value={s.documentVerification.title.id} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, title: { ...s.documentVerification!.title, id: v } } })} />
-            <TextField id="doc-title-en" label="Title (EN)" value={s.documentVerification.title.en ?? ""} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, title: { ...s.documentVerification!.title, en: v } } })} />
-            <TextField id="doc-attempts" label="Max attempts" type="number" value={String(s.documentVerification.maxAttempts)} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, maxAttempts: Number(v) || 1 } })} />
-            <TextField id="doc-timeout" label="Timeout (sec)" type="number" value={String(s.documentVerification.timeoutSec)} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, timeoutSec: Number(v) || 0 } })} />
-            <SwitchField id="doc-ai" label="AI verification" checked={s.documentVerification.aiVerify} onCheckedChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, aiVerify: v } })} />
+            <TextField id="doc-title-id" label={`${t("fieldLabel")} (ID)`} value={s.documentVerification.title.id} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, title: { ...s.documentVerification!.title, id: v } } })} />
+            <TextField id="doc-title-en" label={`${t("fieldLabel")} (EN)`} value={s.documentVerification.title.en ?? ""} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, title: { ...s.documentVerification!.title, en: v } } })} />
+            <TextField id="doc-attempts" label={t("maxAttempts")} type="number" value={String(s.documentVerification.maxAttempts)} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, maxAttempts: Number(v) || 1 } })} />
+            <TextField id="doc-timeout" label={t("timeoutSec")} type="number" value={String(s.documentVerification.timeoutSec)} onChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, timeoutSec: Number(v) || 0 } })} />
+            <SwitchField id="doc-ai" label={t("aiVerification")} checked={s.documentVerification.aiVerify} onCheckedChange={(v) => setSettings({ documentVerification: { ...s.documentVerification!, aiVerify: v } })} />
           </div>
         ) : null}
       </FormSection>
@@ -956,6 +969,7 @@ function PaymentSection({
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
 }) {
+  const t = useTranslations("Forms");
   const s = form.settings;
   const payment = s.payment;
   const setPayment = (patch: Partial<NonNullable<FormSettings["payment"]>>) =>
@@ -968,10 +982,10 @@ function PaymentSection({
     }));
 
   return (
-    <FormSection title="Payment">
+    <FormSection title={t("payment")}>
       <SwitchField
         id="pay-on"
-        label="Enable payment"
+        label={t("enablePayment")}
         checked={Boolean(payment)}
         onCheckedChange={(on) =>
           setForm((f) => ({
@@ -997,40 +1011,40 @@ function PaymentSection({
       {payment ? (
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <TextField id="pay-fee" label="Fee (IDR)" type="number" value={String(payment.feeIDR)} onChange={(v) => setPayment({ feeIDR: Number(v) || 0 })} />
-            <TextField id="pay-timeout" label="Timeout (sec)" type="number" value={String(payment.timeoutSec)} onChange={(v) => setPayment({ timeoutSec: Number(v) || 0 })} />
-            <TextField id="pay-attempts" label="Max attempts" type="number" value={String(payment.maxAttempts)} onChange={(v) => setPayment({ maxAttempts: Number(v) || 1 })} />
-            <TextField id="pay-wa" label="WhatsApp group link" value={payment.whatsappGroupLink ?? ""} onChange={(v) => setPayment({ whatsappGroupLink: v || undefined })} />
+            <TextField id="pay-fee" label={t("feeIdr")} type="number" value={String(payment.feeIDR)} onChange={(v) => setPayment({ feeIDR: Number(v) || 0 })} />
+            <TextField id="pay-timeout" label={t("timeoutSec")} type="number" value={String(payment.timeoutSec)} onChange={(v) => setPayment({ timeoutSec: Number(v) || 0 })} />
+            <TextField id="pay-attempts" label={t("maxAttempts")} type="number" value={String(payment.maxAttempts)} onChange={(v) => setPayment({ maxAttempts: Number(v) || 1 })} />
+            <TextField id="pay-wa" label={t("whatsappGroupLink")} value={payment.whatsappGroupLink ?? ""} onChange={(v) => setPayment({ whatsappGroupLink: v || undefined })} />
           </div>
-          <SwitchField id="pay-online" label="Online transfer" checked={payment.onlineEnabled} onCheckedChange={(v) => setPayment({ onlineEnabled: v })} />
-          <SwitchField id="pay-offline" label="Offline payment" checked={payment.offlineEnabled} onCheckedChange={(v) => setPayment({ offlineEnabled: v })} />
-          <SwitchField id="pay-ai" label="AI verification" checked={payment.aiVerify} onCheckedChange={(v) => setPayment({ aiVerify: v })} />
+          <SwitchField id="pay-online" label={t("onlineTransfer")} checked={payment.onlineEnabled} onCheckedChange={(v) => setPayment({ onlineEnabled: v })} />
+          <SwitchField id="pay-offline" label={t("offlinePayment")} checked={payment.offlineEnabled} onCheckedChange={(v) => setPayment({ offlineEnabled: v })} />
+          <SwitchField id="pay-ai" label={t("aiVerification")} checked={payment.aiVerify} onCheckedChange={(v) => setPayment({ aiVerify: v })} />
           <div className="space-y-2">
-            <Label>Bank accounts</Label>
+            <Label>{t("bankAccounts")}</Label>
             {payment.accounts.map((a, i) => (
               <div key={i} className="flex flex-wrap gap-2">
-                <Input value={a.bankName} placeholder="Bank" onChange={(e) => setPayment({ accounts: payment.accounts.map((x, j) => j === i ? { ...x, bankName: e.target.value } : x) })} className="w-32" />
-                <Input value={a.accountNumber} placeholder="Account number" onChange={(e) => setPayment({ accounts: payment.accounts.map((x, j) => j === i ? { ...x, accountNumber: e.target.value } : x) })} className="w-44" />
-                <Input value={a.accountHolder} placeholder="Account holder" onChange={(e) => setPayment({ accounts: payment.accounts.map((x, j) => j === i ? { ...x, accountHolder: e.target.value } : x) })} className="flex-1" />
-                <Button type="button" variant="ghost" size="icon" onClick={() => setPayment({ accounts: payment.accounts.filter((_, j) => j !== i) })} aria-label="Remove account">
+                <Input value={a.bankName} placeholder={t("bank")} onChange={(e) => setPayment({ accounts: payment.accounts.map((x, j) => j === i ? { ...x, bankName: e.target.value } : x) })} className="w-32" />
+                <Input value={a.accountNumber} placeholder={t("accountNumber")} onChange={(e) => setPayment({ accounts: payment.accounts.map((x, j) => j === i ? { ...x, accountNumber: e.target.value } : x) })} className="w-44" />
+                <Input value={a.accountHolder} placeholder={t("accountHolder")} onChange={(e) => setPayment({ accounts: payment.accounts.map((x, j) => j === i ? { ...x, accountHolder: e.target.value } : x) })} className="flex-1" />
+                <Button type="button" variant="ghost" size="icon" onClick={() => setPayment({ accounts: payment.accounts.filter((_, j) => j !== i) })} aria-label={t("removeAccount")}>
                   <Trash2 className="size-4" />
                 </Button>
               </div>
             ))}
             <Button type="button" variant="outline" size="sm" onClick={() => setPayment({ accounts: [...payment.accounts, { bankName: "", accountNumber: "", accountHolder: "" }] })}>
-              <Plus className="mr-1 size-4" /> Account
+              <Plus className="mr-1 size-4" /> {t("account")}
             </Button>
           </div>
           {payment.offlineEnabled ? (
             <div className="grid gap-3 sm:grid-cols-3">
-              <TextField id="pay-off-loc" label="Offline location" value={payment.offline?.location ?? ""} onChange={(v) => setPayment({ offline: { location: v, hours: payment.offline?.hours ?? "", deadline: payment.offline?.deadline ?? Date.now() + 86400000 } })} />
-              <TextField id="pay-off-hours" label="Offline hours" value={payment.offline?.hours ?? ""} onChange={(v) => setPayment({ offline: { location: payment.offline?.location ?? "", hours: v, deadline: payment.offline?.deadline ?? Date.now() + 86400000 } })} />
-              <TextField id="pay-off-deadline" label="Offline deadline" type="datetime-local" value={toLocalInput(payment.offline?.deadline)} onChange={(v) => setPayment({ offline: { location: payment.offline?.location ?? "", hours: payment.offline?.hours ?? "", deadline: v ? new Date(v).getTime() : Date.now() } })} />
+              <TextField id="pay-off-loc" label={t("offlineLocation")} value={payment.offline?.location ?? ""} onChange={(v) => setPayment({ offline: { location: v, hours: payment.offline?.hours ?? "", deadline: payment.offline?.deadline ?? Date.now() + 86400000 } })} />
+              <TextField id="pay-off-hours" label={t("offlineHours")} value={payment.offline?.hours ?? ""} onChange={(v) => setPayment({ offline: { location: payment.offline?.location ?? "", hours: v, deadline: payment.offline?.deadline ?? Date.now() + 86400000 } })} />
+              <TextField id="pay-off-deadline" label={t("offlineDeadline")} type="datetime-local" value={toLocalInput(payment.offline?.deadline)} onChange={(v) => setPayment({ offline: { location: payment.offline?.location ?? "", hours: payment.offline?.hours ?? "", deadline: v ? new Date(v).getTime() : Date.now() } })} />
             </div>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <TextareaField id="pay-complete-id" label="Completion message (ID)" value={payment.completionMessage.id} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, id: v } })} />
-            <TextareaField id="pay-complete-en" label="Completion message (EN)" value={payment.completionMessage.en ?? ""} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, en: v } })} />
+            <TextareaField id="pay-complete-id" label={`${t("completionMessage")} (ID)`} value={payment.completionMessage.id} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, id: v } })} />
+            <TextareaField id="pay-complete-en" label={`${t("completionMessage")} (EN)`} value={payment.completionMessage.en ?? ""} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, en: v } })} />
           </div>
         </div>
       ) : null}
@@ -1045,6 +1059,7 @@ function AssignmentSection({
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
 }) {
+  const t = useTranslations("Forms");
   const s = form.settings;
   const assignment = s.assignment;
   const setAssignment = (patch: Partial<NonNullable<FormSettings["assignment"]>>) =>
@@ -1063,12 +1078,17 @@ function AssignmentSection({
       const [name, max] = l.split("|").map((x) => x?.trim() ?? "");
       return { name: name || l, max: Number(max) || 0 };
     });
+  // Local drafts for the same reason as the options editor: parsing on
+  // every keystroke and feeding the result back mangles multi-line entry.
+  // The parent keys this section by selected form, so drafts reset on switch.
+  const [classesDraft, setClassesDraft] = useState(() => lines(assignment?.classes ?? []));
+  const [gatesDraft, setGatesDraft] = useState(() => lines(assignment?.gates ?? []));
 
   return (
-    <FormSection title="Assignment (class/gate)">
+    <FormSection title={t("assignment")}>
       <SwitchField
         id="assign-on"
-        label="Enable class/gate assignment"
+        label={t("enableAssignment")}
         checked={Boolean(assignment)}
         onCheckedChange={(on) =>
           setForm((f) => ({
@@ -1079,8 +1099,8 @@ function AssignmentSection({
       />
       {assignment ? (
         <div className="space-y-3">
-          <TextareaField id="assign-classes" label="Classes (name|max per line)" value={lines(assignment.classes)} rows={4} onChange={(v) => setAssignment({ classes: parseLines(v) })} />
-          <TextareaField id="assign-gates" label="Gates (name|max per line)" value={lines(assignment.gates)} rows={4} onChange={(v) => setAssignment({ gates: parseLines(v) })} />
+          <TextareaField id="assign-classes" label={t("classesLines")} value={classesDraft} rows={4} onChange={(v) => { setClassesDraft(v); setAssignment({ classes: parseLines(v) }); }} />
+          <TextareaField id="assign-gates" label={t("gatesLines")} value={gatesDraft} rows={4} onChange={(v) => { setGatesDraft(v); setAssignment({ gates: parseLines(v) }); }} />
         </div>
       ) : null}
     </FormSection>

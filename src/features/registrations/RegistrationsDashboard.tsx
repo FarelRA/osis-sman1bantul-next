@@ -56,6 +56,8 @@ export function RegistrationsDashboard({
   locale: "id" | "en";
 }) {
   const t = useTranslations("Register");
+  const admin = useTranslations("Admin");
+  const common = useTranslations("Common");
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Id<"registrations"> | null>(null);
@@ -94,14 +96,14 @@ export function RegistrationsDashboard({
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">{t("checkStatus") === "Check status" ? "Registrations" : "Pendaftar"}</h1>
+        <h1 className="text-2xl font-bold">{admin("registrationsTitle")}</h1>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="REG-… / nama / WA"
             className="w-56"
-            aria-label="Search"
+            aria-label={common("search")}
           />
           <Select value={status} onValueChange={(v) => setStatus(v as (typeof STATUSES)[number])}>
             <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
@@ -120,11 +122,11 @@ export function RegistrationsDashboard({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Code</TableHead>
-            <TableHead>Name</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Class/Gate</TableHead>
-            <TableHead>Payment</TableHead>
+            <TableHead>{t("colCode")}</TableHead>
+            <TableHead>{t("colName")}</TableHead>
+            <TableHead>{admin("status")}</TableHead>
+            <TableHead>{t("classGate")}</TableHead>
+            <TableHead>{t("paymentStage")}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -152,7 +154,7 @@ export function RegistrationsDashboard({
       </Table>
       {pageStatus === "CanLoadMore" ? (
         <Button type="button" variant="outline" onClick={() => loadMore(25)}>
-          Load more
+          {t("loadMore")}
         </Button>
       ) : null}
 
@@ -177,6 +179,7 @@ function RegistrationDetail({
   onClose: () => void;
 }) {
   const t = useTranslations("Register");
+  const admin = useTranslations("Admin");
   const detail = useQuery(api.registrations.dashboard.getRegistrationDetail, { registrationId });
   const approve = useMutation(api.registrations.dashboard.approveRegistration);
   const reject = useMutation(api.registrations.dashboard.rejectRegistration);
@@ -236,14 +239,14 @@ function RegistrationDetail({
             <div className="grid gap-4 sm:grid-cols-2">
               {detail.documentUrl ? (
                 <figure>
-                  <figcaption className="mb-1 text-xs font-medium">Document</figcaption>
+                  <figcaption className="mb-1 text-xs font-medium">{t("document")}</figcaption>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={detail.documentUrl} alt="Document" className="max-h-64 w-full rounded-lg object-contain" />
                 </figure>
               ) : null}
               {detail.paymentProofUrl ? (
                 <figure>
-                  <figcaption className="mb-1 text-xs font-medium">Payment proof</figcaption>
+                  <figcaption className="mb-1 text-xs font-medium">{t("paymentProof")}</figcaption>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={detail.paymentProofUrl} alt="Payment proof" className="max-h-64 w-full rounded-lg object-contain" />
                 </figure>
@@ -253,7 +256,7 @@ function RegistrationDetail({
 
           {detail.aiVerifications.length > 0 ? (
             <Card>
-              <CardHeader><CardTitle className="text-base">AI verification</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-base">{t("aiVerification")}</CardTitle></CardHeader>
               <CardContent className="space-y-2 text-sm">
                 {detail.aiVerifications.map((a) => (
                   <div key={a._id} className="rounded-lg border p-3">
@@ -271,63 +274,79 @@ function RegistrationDetail({
           ) : null}
 
           <Card>
-            <CardHeader><CardTitle className="text-base">Assignment</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">{t("assignment")}</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Input placeholder={t("classLabel")} value={cls} onChange={(e) => setCls(e.target.value)} />
-                <Input placeholder={t("gateLabel")} value={gate} onChange={(e) => setGate(e.target.value)} />
+                <Input aria-label={t("classLabel")} placeholder={t("classLabel")} value={cls} onChange={(e) => setCls(e.target.value)} />
+                <Input aria-label={t("gateLabel")} placeholder={t("gateLabel")} value={gate} onChange={(e) => setGate(e.target.value)} />
               </div>
               <Button
                 type="button" size="sm" variant="secondary"
                 onClick={async () => {
-                  await setAssignment({
-                    registrationId,
-                    assignedClass: cls || null,
-                    assignedGate: gate || null,
-                  });
-                  toast.success("Saved");
+                  try {
+                    await setAssignment({
+                      registrationId,
+                      assignedClass: cls || null,
+                      assignedGate: gate || null,
+                    });
+                    toast.success(admin("saved"));
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Failed");
+                  }
                 }}
               >
-                Save assignment
+                {t("saveAssignment")}
               </Button>
               <p className="text-xs text-muted-foreground">
-                Current: {[reg.assignedClass, reg.assignedGate].filter(Boolean).join(" / ")}
+                {t("currentAssignment")}: {[reg.assignedClass, reg.assignedGate].filter(Boolean).join(" / ")}
               </p>
             </CardContent>
           </Card>
 
-          <Textarea placeholder="Reviewer note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
+          <Textarea aria-label={t("reviewerNote")} placeholder={t("reviewerNote")} value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               onClick={async () => {
-                await approve({ registrationId });
-                toast.success("Approved");
+                try {
+                  await approve({ registrationId });
+                  toast.success(t("approveDone"));
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : "Failed");
+                }
               }}
             >
-              Approve
+              {t("approve")}
             </Button>
             <Button
               type="button"
               variant="destructive"
               onClick={async () => {
-                await reject({ registrationId, note: note || undefined });
-                toast.success("Rejected");
+                try {
+                  await reject({ registrationId, note: note || undefined });
+                  toast.success(t("rejectDone"));
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : "Failed");
+                }
               }}
             >
-              Reject
+              {t("reject")}
             </Button>
             <Button
               type="button"
               variant="outline"
               className="text-destructive"
               onClick={async () => {
-                if (!window.confirm("Delete permanently?")) return;
-                await remove({ registrationId });
-                onClose();
+                if (!window.confirm(admin("confirmDelete"))) return;
+                try {
+                  await remove({ registrationId });
+                  onClose();
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : "Failed");
+                }
               }}
             >
-              Delete
+              {admin("delete")}
             </Button>
           </div>
 
