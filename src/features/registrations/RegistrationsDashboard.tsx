@@ -34,7 +34,8 @@ import {
 } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/format";
-import { Download, Eye } from "lucide-react";
+import { Download, Eye, QrCode } from "lucide-react";
+import { Link } from "@/i18n/navigation";
 
 const STATUSES = [
   "all",
@@ -58,6 +59,7 @@ export function RegistrationsDashboard({
   const t = useTranslations("Register");
   const admin = useTranslations("Admin");
   const common = useTranslations("Common");
+  const operatorT = useTranslations("Operator");
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Id<"registrations"> | null>(null);
@@ -98,6 +100,11 @@ export function RegistrationsDashboard({
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{admin("registrationsTitle")}</h1>
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" asChild>
+            <Link href={{ pathname: "/dashboard/forms/[formId]/operator", params: { formId } }}>
+              <QrCode className="mr-1 size-4" /> {operatorT("console")}
+            </Link>
+          </Button>
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}

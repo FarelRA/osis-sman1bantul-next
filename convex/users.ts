@@ -4,12 +4,17 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { env } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
+  requireFormAdminOrSite,
   requireSignedIn,
   requireSiteAdmin,
   type Ctx,
 } from "./lib/authz";
 import { normalizeEmail } from "./lib/locale";
-import { localeValidator, roleValidator } from "./lib/validators";
+import {
+  localeValidator,
+  operatorActionValidator,
+  roleValidator,
+} from "./lib/validators";
 import type { Id } from "./_generated/dataModel";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -129,6 +134,24 @@ export const claimRole = mutation({
         acceptedUserId: profile._id,
       });
       await ctx.db.patch(profile._id, { role: invite.role });
+      if (invite.role === "operator" && invite.operatorFormId) {
+        const existing = await ctx.db
+          .query("formStaff")
+          .withIndex("by_form_user", (q) =>
+            q.eq("formId", invite.operatorFormId as Id<"forms">).eq("userId", profile._id),
+          )
+          .unique();
+        if (existing === null) {
+          await ctx.db.insert("formStaff", {
+            formId: invite.operatorFormId,
+            userId: profile._id,
+            role: invite.operatorStaffRole ?? "operator",
+            allowedActions: invite.operatorAllowedActions ?? [],
+            allowedLocationIds: invite.operatorAllowedLocationIds ?? [],
+            active: true,
+          });
+        }
+      }
       return invite.role;
     }
     return profile.role;
@@ -281,6 +304,12 @@ export const deleteUser = mutation({
       .collect();
     for (const row of events) await ctx.db.patch(row._id, { actorId: undefined });
 
+    const staffRows = await ctx.db
+      .query("formStaff")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const row of staffRows) await ctx.db.delete(row._id);
+
     await ctx.db.delete(userId);
     return null;
   },
@@ -289,10 +318,21 @@ export const deleteUser = mutation({
 export const createInvite = mutation({
   args: {
     email: v.string(),
-    role: v.union(v.literal("site_admin"), v.literal("form_admin")),
+    role: v.union(
+      v.literal("site_admin"),
+      v.literal("form_admin"),
+      v.literal("operator"),
+    ),
+    operatorFormId: v.optional(v.id("forms")),
+    operatorStaffRole: v.optional(v.union(v.literal("operator"), v.literal("lead"))),
+    operatorAllowedActions: v.optional(v.array(operatorActionValidator)),
+    operatorAllowedLocationIds: v.optional(v.array(v.id("formLocations"))),
   },
   returns: v.id("invites"),
-  handler: async (ctx, { email, role }) => {
+  handler: async (
+    ctx,
+    { email, role, operatorFormId, operatorStaffRole, operatorAllowedActions, operatorAllowedLocationIds },
+  ) => {
     const me = await requireSiteAdmin(ctx);
     const normalized = normalizeEmail(email);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
@@ -310,9 +350,21 @@ export const createInvite = mutation({
       }
       await ctx.db.delete(inv._id);
     }
+    if (role === "operator") {
+      if (!operatorFormId) throw new Error("Operator invites need a form");
+      if ((await ctx.db.get("forms", operatorFormId)) === null) {
+        throw new Error("Form not found");
+      }
+    }
     return await ctx.db.insert("invites", {
       email: normalized,
       role,
+      operatorFormId: role === "operator" ? operatorFormId : undefined,
+      operatorStaffRole: role === "operator" ? operatorStaffRole : undefined,
+      operatorAllowedActions:
+        role === "operator" ? operatorAllowedActions : undefined,
+      operatorAllowedLocationIds:
+        role === "operator" ? operatorAllowedLocationIds : undefined,
       createdBy: me._id,
       expiresAt: Date.now() + 30 * DAY_MS,
     });
@@ -340,6 +392,34 @@ export const listInvites = query({
       expiresAt: r.expiresAt,
       acceptedAt: r.acceptedAt,
     }));
+  },
+});
+
+/** Users a form admin may assign as operators (emails resolved for picker). */
+export const listAssignableUsers = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      _id: v.id("users"),
+      name: v.optional(v.string()),
+      email: v.union(v.string(), v.null()),
+      role: roleValidator,
+    }),
+  ),
+  handler: async (ctx) => {
+    await requireFormAdminOrSite(ctx);
+    const rows = await ctx.db.query("users").take(300);
+    const out = [];
+    for (const u of rows) {
+      if (u.role === "pending") continue;
+      out.push({
+        _id: u._id,
+        name: u.name,
+        email: await primaryEmail(ctx, u._id),
+        role: u.role,
+      });
+    }
+    return out;
   },
 });
 

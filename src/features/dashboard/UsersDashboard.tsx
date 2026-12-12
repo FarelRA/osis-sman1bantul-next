@@ -29,7 +29,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDeleteButton } from "@/features/dashboard/fields";
 import { formatDateTime } from "@/lib/format";
 
-const ROLES = ["pending", "form_admin", "site_admin"] as const;
+const ROLES = ["pending", "form_admin", "site_admin", "operator"] as const;
 type Role = (typeof ROLES)[number];
 
 export function UsersDashboard() {
@@ -51,7 +51,9 @@ export function UsersDashboard() {
       ? t("roleSiteAdmin")
       : role === "form_admin"
         ? t("roleFormAdmin")
-        : t("rolePending");
+        : role === "operator"
+          ? t("roleOperator")
+          : t("rolePending");
 
   if (users === undefined || invites === undefined) {
     return <p className="p-6 text-sm text-muted-foreground">{t("loading")}</p>;

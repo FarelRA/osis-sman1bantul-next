@@ -6,12 +6,43 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   me: { current: undefined as unknown },
+  myForms: { current: undefined as unknown },
   claimRole: vi.fn(),
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: () => mocks.me.current,
-  useMutation: () => mocks.claimRole,
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useQuery: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "users:getMe") return mocks.me.current;
+      if (name === "operator/operator:myForms") return mocks.myForms.current;
+      throw new Error(`unexpected query ${name}`);
+    },
+    useMutation: () => mocks.claimRole,
+  };
+});
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...props }: { href: unknown; children: React.ReactNode }) => {
+    let resolved = "#";
+    if (typeof href === "string") resolved = href;
+    else if (href && typeof href === "object") {
+      const h = href as { pathname: string; params?: Record<string, string> };
+      resolved = Object.entries(h.params ?? {}).reduce(
+        (acc, [k, v]) => acc.replace(`[${k}]`, v),
+        h.pathname,
+      );
+    }
+    return (
+      <a href={resolved} {...props}>
+        {children}
+      </a>
+    );
+  },
+  usePathname: () => "/dashboard",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  redirect: vi.fn(),
+  getPathname: ({ pathname }: { pathname: string }) => pathname,
 }));
 
 import { DashboardHome } from "./DashboardHome";
@@ -19,6 +50,7 @@ import idMessages from "../../../messages/id.json";
 
 beforeEach(() => {
   mocks.me.current = undefined;
+  mocks.myForms.current = undefined;
   mocks.claimRole.mockReset();
   mocks.claimRole.mockResolvedValue("pending");
 });
@@ -71,6 +103,23 @@ describe("DashboardHome", () => {
     expect(screen.getByText("site_admin")).toBeInTheDocument();
     expect(screen.queryByText(idMessages.Pending.title)).not.toBeInTheDocument();
     expect(mocks.claimRole).not.toHaveBeenCalled();
+  });
+
+  it("lists assigned forms with console and scanner links for operators", () => {
+    mocks.me.current = { _id: "u9", name: "Operator Satu", role: "operator", preferredLocale: "id", email: "op@example.com" };
+    mocks.myForms.current = [
+      { formId: "form1", slug: "sintesa", title: { id: "Form Sintesa" }, isLead: true },
+      { formId: "form2", slug: "pstt", title: { id: "Form PSTT" }, isLead: false },
+    ];
+    renderHome();
+    expect(screen.getByText(idMessages.Operator.myForms)).toBeInTheDocument();
+    expect(screen.getByText("Form Sintesa")).toBeInTheDocument();
+    const scanLinks = screen.getAllByRole("link", { name: new RegExp(idMessages.Operator.scanPage) });
+    expect(scanLinks).toHaveLength(2);
+    expect(scanLinks[0]).toHaveAttribute("href", "/dashboard/forms/form1/operator/scan");
+    const teamLinks = screen.getAllByRole("link", { name: new RegExp(idMessages.Operator.teamPage) });
+    expect(teamLinks).toHaveLength(1);
+    expect(teamLinks[0]).toHaveAttribute("href", "/dashboard/forms/form1/operator/accounts");
   });
 
   it("falls back to email for the title when name is missing", () => {

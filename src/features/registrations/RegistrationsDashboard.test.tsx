@@ -42,6 +42,28 @@ vi.mock("convex/react", async () => {
 });
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 vi.mock("@/components/ui/select", async () => await import("@/test/selectMock"));
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...props }: { href: unknown; children: React.ReactNode }) => {
+    let resolved = "#";
+    if (typeof href === "string") resolved = href;
+    else if (href && typeof href === "object") {
+      const h = href as { pathname: string; params?: Record<string, string> };
+      resolved = Object.entries(h.params ?? {}).reduce(
+        (acc, [k, v]) => acc.replace(`[${k}]`, v),
+        h.pathname,
+      );
+    }
+    return (
+      <a href={resolved} {...props}>
+        {children}
+      </a>
+    );
+  },
+  usePathname: () => "/dashboard/forms/form1/registrations",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  redirect: vi.fn(),
+  getPathname: ({ pathname }: { pathname: string }) => pathname,
+}));
 vi.mock("@/components/ui/dialog", async () => {
   const React = await import("react");
   return {

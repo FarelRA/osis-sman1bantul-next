@@ -32,6 +32,8 @@ import type * as lib_registrationMachine from "../lib/registrationMachine.js";
 import type * as lib_storage from "../lib/storage.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as media from "../media.js";
+import type * as operator_ocr from "../operator/ocr.js";
+import type * as operator_operator from "../operator/operator.js";
 import type * as passkeyEnroll from "../passkeyEnroll.js";
 import type * as passkeyMultiOrigin from "../passkeyMultiOrigin.js";
 import type * as registrations_dashboard from "../registrations/dashboard.js";
@@ -70,6 +72,8 @@ declare const fullApi: ApiFromModules<{
   "lib/storage": typeof lib_storage;
   "lib/validators": typeof lib_validators;
   media: typeof media;
+  "operator/ocr": typeof operator_ocr;
+  "operator/operator": typeof operator_operator;
   passkeyEnroll: typeof passkeyEnroll;
   passkeyMultiOrigin: typeof passkeyMultiOrigin;
   "registrations/dashboard": typeof registrations_dashboard;

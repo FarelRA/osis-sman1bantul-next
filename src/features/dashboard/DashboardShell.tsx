@@ -45,6 +45,7 @@ type Item = {
   labelKey: "dashboard" | "events" | "blog" | "organizations" | "divisions" | "twibbons" | "about" | "media" | "users" | "forms" | "analytics" | "security";
   Icon: LucideIcon;
   siteAdminOnly?: boolean;
+  hideForOperator?: boolean;
 };
 
 const ITEMS: Item[] = [
@@ -57,7 +58,7 @@ const ITEMS: Item[] = [
   { href: "/dashboard/about", labelKey: "about", Icon: Settings, siteAdminOnly: true },
   { href: "/dashboard/media", labelKey: "media", Icon: Images, siteAdminOnly: true },
   { href: "/dashboard/users", labelKey: "users", Icon: Users, siteAdminOnly: true },
-  { href: "/dashboard/forms", labelKey: "forms", Icon: ClipboardList },
+  { href: "/dashboard/forms", labelKey: "forms", Icon: ClipboardList, hideForOperator: true },
   { href: "/dashboard/analytics", labelKey: "analytics", Icon: BarChart3, siteAdminOnly: true },
   { href: "/dashboard/security", labelKey: "security", Icon: KeyRound },
 ];
@@ -79,7 +80,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   if (me === null) return null;
 
   const visible = ITEMS.filter(
-    (i) => !i.siteAdminOnly || role === "site_admin",
+    (i) =>
+      (!i.siteAdminOnly || role === "site_admin") &&
+      !(i.hideForOperator && role === "operator"),
   );
 
   return (

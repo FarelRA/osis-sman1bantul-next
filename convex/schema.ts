@@ -5,6 +5,7 @@ import {
   formSettingsValidator,
   localeValidator,
   localizedStringValidator,
+  operatorActionValidator,
   registrationDataValueValidator,
   registrationStatusValidator,
   roleValidator,
@@ -38,7 +39,17 @@ export default defineSchema({
 
   invites: defineTable({
     email: v.string(),
-    role: v.union(v.literal("site_admin"), v.literal("form_admin")),
+    role: v.union(
+      v.literal("site_admin"),
+      v.literal("form_admin"),
+      v.literal("operator"),
+    ),
+    // Operator invites carry their staff assignment so claimRole can
+    // create the formStaff row when the invite is accepted.
+    operatorFormId: v.optional(v.id("forms")),
+    operatorStaffRole: v.optional(v.union(v.literal("operator"), v.literal("lead"))),
+    operatorAllowedActions: v.optional(v.array(operatorActionValidator)),
+    operatorAllowedLocationIds: v.optional(v.array(v.id("formLocations"))),
     createdBy: v.id("users"),
     expiresAt: v.number(),
     acceptedAt: v.optional(v.number()),
@@ -245,6 +256,17 @@ export default defineSchema({
       phone: v.optional(v.string()),
       studentNumber: v.optional(v.string()),
     }),
+    operatorState: v.optional(
+      v.object({
+        checkedInAt: v.optional(v.number()),
+        checkedInBy: v.optional(v.id("users")),
+        paymentVerifiedAt: v.optional(v.number()),
+        merchGivenAt: v.optional(v.number()),
+        merchGivenBy: v.optional(v.id("users")),
+        currentLocationId: v.optional(v.id("formLocations")),
+        updatedAt: v.number(),
+      }),
+    ),
     documentStorageId: v.optional(v.id("_storage")),
     paymentProofStorageId: v.optional(v.id("_storage")),
     paymentMethod: v.optional(
@@ -306,6 +328,7 @@ export default defineSchema({
     actorKind: v.union(
       v.literal("public"),
       v.literal("admin"),
+      v.literal("operator"),
       v.literal("system"),
       v.literal("ai"),
     ),
@@ -334,6 +357,61 @@ export default defineSchema({
     model: v.string(),
     createdAt: v.number(),
   }).index("by_registration", ["registrationId", "createdAt"]),
+
+  // --- operator domain (event-day console, under /dashboard) ------------------
+  formStaff: defineTable({
+    formId: v.id("forms"),
+    userId: v.id("users"),
+    role: v.union(v.literal("operator"), v.literal("lead")),
+    allowedActions: v.array(operatorActionValidator),
+    allowedLocationIds: v.array(v.id("formLocations")),
+    active: v.boolean(),
+  })
+    .index("by_form_user", ["formId", "userId"])
+    .index("by_user", ["userId"]),
+
+  formLocations: defineTable({
+    formId: v.id("forms"),
+    name: v.string(),
+    sortOrder: v.number(),
+  }).index("by_form", ["formId", "sortOrder"]),
+
+  operatorEvents: defineTable({
+    formId: v.id("forms"),
+    registrationId: v.id("registrations"),
+    type: v.union(
+      v.literal("check_in"),
+      v.literal("payment_verified"),
+      v.literal("payment_denied"),
+      v.literal("merch_given"),
+      v.literal("location_enter"),
+      v.literal("location_exit"),
+    ),
+    operatorUserId: v.id("users"),
+    locationId: v.optional(v.id("formLocations")),
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_form_created", ["formId", "createdAt"])
+    .index("by_form_type_created", ["formId", "type", "createdAt"])
+    .index("by_registration", ["registrationId", "createdAt"]),
+
+  broadcasts: defineTable({
+    formId: v.id("forms"),
+    message: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    expiresAt: v.optional(v.number()),
+  }).index("by_form_created", ["formId", "createdAt"]),
+
+  // Desk/participant numbers imported from the committee CSV
+  // (columns: participant number, full name, ..., desk number).
+  participantDeskNumbers: defineTable({
+    formId: v.id("forms"),
+    normalizedName: v.string(),
+    participantNumber: v.string(),
+    deskNumber: v.string(),
+  }).index("by_form_name", ["formId", "normalizedName"]),
 
   // --- misc -------------------------------------------------------------------
   eventRsvps: defineTable({

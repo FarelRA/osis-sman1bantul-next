@@ -1,0 +1,507 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { Link } from "@/i18n/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { CheckCircle2, Gift, QrCode, Search, ScanLine, Wallet, XCircle } from "lucide-react";
+import { formatDateTime } from "@/lib/format";
+
+type Participant = {
+  id: Id<"registrations">;
+  code: string;
+  status: string;
+  name: string;
+  phone: string | null;
+  studentNumber: string | null;
+  paymentMethod: string | null;
+  assignedClass: string | null;
+  assignedGate: string | null;
+  hasPaymentProof: boolean;
+  paymentProofUrl: string | null;
+  checkedInAt: number | null;
+  merchGivenAt: number | null;
+  currentLocationId: Id<"formLocations"> | null;
+  currentLocationName: string | null;
+  deskNumber: string | null;
+  externalParticipantNumber: string | null;
+  updatedAt: number;
+};
+
+export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
+  const t = useTranslations("Operator");
+  const adminT = useTranslations("Admin");
+  const locale = useLocale();
+  const staff = useQuery(api.operator.operator.myStaff, { formId });
+  const locations = useQuery(
+    api.operator.operator.listLocations,
+    staff ? { formId } : "skip",
+  );
+
+  const [stationId, setStationId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(`osis:station:${formId}`) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [codeInput, setCodeInput] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [participantOverride, setParticipantOverride] = useState<Participant | null>(null);
+  const [searched, setSearched] = useState(false);
+  const [note, setNote] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const readerRef = useRef<{ stop: () => void } | null>(null);
+
+  // Normal operators only see their allowed stations when restricted.
+  const visibleLocations = (locations ?? []).filter(
+    (l) =>
+      staff?.isLead ||
+      !staff ||
+      staff.allowedLocationIds.length === 0 ||
+      staff.allowedLocationIds.includes(l._id),
+  );
+  const station = stationId ? (stationId as Id<"formLocations">) : undefined;
+  const canAct = staff !== null && staff !== undefined;
+
+  const lookupQuery = useQuery(
+    api.operator.operator.lookup,
+    formId && codeInput.trim().length >= 4 && searched
+      ? { formId, code: codeInput.trim() }
+      : "skip",
+  );
+  const searchQuery = useQuery(
+    api.operator.operator.searchParticipants,
+    formId && searchInput.trim().length >= 2 && searched
+      ? { formId, query: searchInput.trim() }
+      : "skip",
+  );
+
+  const participant: Participant | null =
+    participantOverride ?? lookupQuery ?? null;
+  const results: Participant[] =
+    participantOverride === null && lookupQuery ? [] : (searchQuery ?? []);
+
+  const checkIn = useMutation(api.operator.operator.checkIn);
+  const giveMerch = useMutation(api.operator.operator.giveMerch);
+  const setLocation = useMutation(api.operator.operator.setLocation);
+  const verifyPayment = useMutation(api.operator.operator.verifyPaymentManually);
+  const denyPayment = useMutation(api.operator.operator.denyPayment);
+  const generateOcrUrl = useMutation(api.operator.operator.generateOcrUploadUrl);
+  const extractIdText = useAction(api.operator.ocr.extractIdText);
+
+  async function startScan() {
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const reader = new BrowserMultiFormatReader();
+      readerRef.current = reader as unknown as { stop: () => void };
+      setScanning(true);
+      const devices = await BrowserMultiFormatReader.listVideoInputDevices();
+      const deviceId = devices[devices.length - 1]?.deviceId;
+      await reader.decodeFromVideoDevice(deviceId, videoRef.current ?? undefined, (result) => {
+        if (result) {
+          const text = result.getText();
+          const match = text.match(/REG-[A-Z0-9]+/i);
+          setParticipantOverride(null);
+          setCodeInput((match?.[0] ?? text).trim());
+          setSearched(true);
+          stopScan();
+        }
+      });
+    } catch {
+      toast.error(t("cameraError"));
+      setScanning(false);
+    }
+  }
+
+  function stopScan() {
+    try {
+      readerRef.current?.stop();
+    } catch {
+      // already stopped
+    }
+    readerRef.current = null;
+    setScanning(false);
+  }
+
+  useEffect(() => () => stopScan(), []);
+
+  async function onPhotoQr(file: File | undefined) {
+    if (!file) return;
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const reader = new BrowserMultiFormatReader();
+      const url = URL.createObjectURL(file);
+      const result = await reader.decodeFromImageUrl(url);
+      URL.revokeObjectURL(url);
+      const text = result.getText();
+      const match = text.match(/REG-[A-Z0-9]+/i);
+      setParticipantOverride(null);
+      setCodeInput((match?.[0] ?? text).trim());
+      setSearched(true);
+    } catch {
+      toast.error(t("cameraError"));
+    }
+  }
+
+  async function onOcrPhoto(file: File | undefined) {
+    if (!file) return;
+    setOcrBusy(true);
+    try {
+      const url = await generateOcrUrl({ formId });
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": file.type || "image/jpeg" },
+        body: file,
+      });
+      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+      const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+      const out = await extractIdText({ formId, storageId });
+      setParticipantOverride(null);
+      if (out.code) {
+        setCodeInput(out.code);
+        setSearched(true);
+      } else if (out.studentNumber) {
+        setSearchInput(out.studentNumber);
+        setSearched(true);
+      } else {
+        toast.error(t("ocrFailed"));
+      }
+    } catch {
+      toast.error(t("ocrFailed"));
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
+  function chooseStation(v: string) {
+    setStationId(v);
+    try {
+      if (v) localStorage.setItem(`osis:station:${formId}`, v);
+      else localStorage.removeItem(`osis:station:${formId}`);
+    } catch {
+      // storage unavailable; selection still applies for this session
+    }
+  }
+
+  async function act(action: "checkIn" | "merch" | "verifyPayment" | "denyPayment") {
+    if (!participant) return;
+    if (!station && visibleLocations.length > 0) {
+      toast.error(t("chooseStation"));
+      return;
+    }
+    try {
+      let updated: Participant;
+      if (action === "checkIn") {
+        updated = await checkIn({ registrationId: participant.id, stationId: station });
+      } else if (action === "merch") {
+        updated = await giveMerch({ registrationId: participant.id, stationId: station });
+      } else if (action === "verifyPayment") {
+        updated = await verifyPayment({ registrationId: participant.id, stationId: station });
+      } else {
+        updated = await denyPayment({
+          registrationId: participant.id,
+          note: note || undefined,
+          stationId: station,
+        });
+      }
+      setParticipantOverride(updated);
+      toast.success(adminT("saved"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  }
+
+  if (staff === undefined) {
+    return <p className="p-6 text-sm text-muted-foreground">{adminT("loading")}</p>;
+  }
+  if (staff === null) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+        <p className="text-muted-foreground">{t("noAccess")}</p>
+      </main>
+    );
+  }
+
+  const allowed = staff.allowedActions;
+  const can = (action: string) => staff.isLead || allowed.includes(action as never);
+
+  return (
+    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{t("scanPage")}</h1>
+        <Button type="button" size="sm" variant="outline" asChild>
+          <Link href={{ pathname: "/dashboard/forms/[formId]/operator", params: { formId } }}>
+            {t("console")}
+          </Link>
+        </Button>
+      </div>
+
+      {visibleLocations.length > 0 ? (
+        <div className="space-y-2">
+          <Label htmlFor="op-station">{t("station")}</Label>
+          <Select value={stationId} onValueChange={chooseStation}>
+            <SelectTrigger id="op-station">
+              <SelectValue placeholder={t("chooseStation")} />
+            </SelectTrigger>
+            <SelectContent>
+              {visibleLocations.map((l) => (
+                <SelectItem key={l._id} value={l._id}>
+                  {l.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+
+      <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2"><QrCode className="size-5" /> {t("scan")}</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          {scanning ? (
+            <div className="space-y-3">
+              <video ref={videoRef} className="w-full rounded-lg bg-black" muted playsInline />
+              <Button type="button" variant="outline" onClick={stopScan}>{t("stopScan")}</Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => void startScan()}>
+                <QrCode className="mr-2 size-4" /> {t("startScan")}
+              </Button>
+              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+                {t("scan")}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  aria-label={t("scan")}
+                  onChange={(e) => {
+                    void onPhotoQr(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+                <ScanLine className="mr-2 size-4" /> {ocrBusy ? "…" : t("ocrPhoto")}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  aria-label={t("ocrPhoto")}
+                  disabled={ocrBusy}
+                  onChange={(e) => {
+                    void onOcrPhoto(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+          )}
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setParticipantOverride(null);
+              setSearched(true);
+            }}
+          >
+            <div className="flex-1 space-y-2">
+              <Label htmlFor="op-code">{t("codeLabel")}</Label>
+              <Input
+                id="op-code"
+                value={codeInput}
+                onChange={(e) => setCodeInput(e.target.value)}
+                placeholder="REG-…"
+              />
+            </div>
+            <Button type="submit" className="self-end"><Search className="mr-1 size-4" /> {t("lookup")}</Button>
+          </form>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setParticipantOverride(null);
+              setSearched(true);
+            }}
+          >
+            <div className="flex-1 space-y-2">
+              <Label htmlFor="op-search">{t("manual")}</Label>
+              <Input
+                id="op-search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={t("searchPlaceholder")}
+              />
+            </div>
+            <Button type="submit" variant="secondary" className="self-end"><Search className="mr-1 size-4" /> {t("lookup")}</Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      {searched && !participant && results.length === 0 ? (
+        <p className="text-muted-foreground">{t("notFound")}</p>
+      ) : null}
+
+      {results.length > 0 && !participant ? (
+        <div className="space-y-2">
+          {results.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setParticipantOverride(r)}
+              className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted"
+            >
+              <span>{r.name} <span className="text-muted-foreground">· {r.code}</span></span>
+              <Badge variant="secondary">{r.status}</Badge>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {participant ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {participant.name}
+              <Badge>{participant.status}</Badge>
+              <span className="font-mono text-sm">{participant.code}</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
+              {participant.phone ? <p>WhatsApp: {participant.phone}</p> : null}
+              {participant.studentNumber ? <p>No. induk: {participant.studentNumber}</p> : null}
+              {participant.assignedClass ? <p>Kelas: {participant.assignedClass}</p> : null}
+              {participant.assignedGate ? <p>Gerbang: {participant.assignedGate}</p> : null}
+              {participant.deskNumber ? <p>{t("deskNumber")}: {participant.deskNumber}</p> : null}
+              {participant.externalParticipantNumber ? (
+                <p>{t("externalParticipantNumber")}: {participant.externalParticipantNumber}</p>
+              ) : null}
+              <p>{t("currentLocation")}: {participant.currentLocationName ?? t("noLocation")}</p>
+              {participant.checkedInAt ? (
+                <p>{t("checkedIn")}: {formatDateTime(participant.checkedInAt, locale)}</p>
+              ) : null}
+              {participant.merchGivenAt ? (
+                <p>{t("merchGiven")}: {formatDateTime(participant.merchGivenAt, locale)}</p>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                onClick={() => void act("checkIn")}
+                disabled={!canAct || !can("check_in") || Boolean(participant.checkedInAt)}
+              >
+                <CheckCircle2 className="mr-1 size-4" /> {t("checkIn")}
+              </Button>
+              <Button
+                type="button" variant="secondary"
+                onClick={() => void act("merch")}
+                disabled={!canAct || !can("merch") || Boolean(participant.merchGivenAt)}
+              >
+                <Gift className="mr-1 size-4" /> {t("merch")}
+              </Button>
+            </div>
+
+            <div className="space-y-2">
+              <Label>{t("setLocation")}</Label>
+              <div className="flex gap-2">
+                <Select
+                  value={participant.currentLocationId ?? ""}
+                  onValueChange={async (v) => {
+                    try {
+                      setParticipantOverride(
+                        await setLocation({
+                          registrationId: participant.id,
+                          locationId: v ? (v as Id<"formLocations">) : null,
+                        }),
+                      );
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Failed");
+                    }
+                  }}
+                >
+                  <SelectTrigger disabled={!can("location")} className="flex-1" aria-label={t("setLocation")}>
+                    <SelectValue placeholder={t("noLocation")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {visibleLocations.map((l) => (
+                      <SelectItem key={l._id} value={l._id}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button" variant="outline" size="sm"
+                  disabled={!can("location")}
+                  onClick={async () => {
+                    try {
+                      setParticipantOverride(
+                        await setLocation({ registrationId: participant.id, locationId: null }),
+                      );
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Failed");
+                    }
+                  }}
+                >
+                  {t("clearLocation")}
+                </Button>
+              </div>
+            </div>
+
+            {participant.hasPaymentProof ? (
+              <div className="space-y-2">
+                {participant.paymentProofUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={participant.paymentProofUrl} alt="Payment proof" className="max-h-56 rounded-lg object-contain" />
+                ) : (
+                  <p className="text-sm text-muted-foreground">{t("verifyPayment")}</p>
+                )}
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    disabled={!canAct || !can("payment")}
+                    onClick={() => void act("verifyPayment")}
+                  >
+                    <Wallet className="mr-1 size-4" /> {t("verifyPayment")}
+                  </Button>
+                  <Button
+                    type="button" variant="destructive"
+                    disabled={!canAct || !can("payment")}
+                    onClick={() => void act("denyPayment")}
+                  >
+                    <XCircle className="mr-1 size-4" /> {t("denyPayment")}
+                  </Button>
+                </div>
+                <Input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder={t("paymentNote")}
+                  aria-label={t("paymentNote")}
+                />
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+    </main>
+  );
+}

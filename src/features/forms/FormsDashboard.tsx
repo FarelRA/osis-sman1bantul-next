@@ -39,6 +39,7 @@ import {
   Copy,
   GripVertical,
   Plus,
+  QrCode,
   Trash2,
 } from "lucide-react";
 import {
@@ -204,6 +205,7 @@ export function applyDragEnd(steps: StepDef[], event: DragEndLike): StepDef[] {
 export function FormsDashboard() {
   const t = useTranslations("Forms");
   const common = useTranslations("Common");
+  const operatorT = useTranslations("Operator");
   const forms = useQuery(api.forms.forms.listForms);
   const upsert = useMutation(api.forms.forms.upsertForm);
   const setStatus = useMutation(api.forms.forms.setFormStatus);
@@ -340,6 +342,11 @@ export function FormsDashboard() {
               <Button asChild size="sm" variant="outline">
                 <Link href={{ pathname: "/dashboard/forms/[formId]/registrations", params: { formId: f._id } }}>
                   <ClipboardList className="mr-1 size-4" /> {t("registrations")}
+                </Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href={{ pathname: "/dashboard/forms/[formId]/operator", params: { formId: f._id } }}>
+                  <QrCode className="mr-1 size-4" /> {operatorT("console")}
                 </Link>
               </Button>
             </span>

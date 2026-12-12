@@ -55,5 +55,10 @@ export const routing = defineRouting({
     "/dashboard/forms": "/dashboard/forms",
     "/dashboard/forms/[formId]/registrations":
       "/dashboard/forms/[formId]/registrations",
+    "/dashboard/forms/[formId]/operator": "/dashboard/forms/[formId]/operator",
+    "/dashboard/forms/[formId]/operator/scan":
+      "/dashboard/forms/[formId]/operator/scan",
+    "/dashboard/forms/[formId]/operator/accounts":
+      "/dashboard/forms/[formId]/operator/accounts",
   },
 });

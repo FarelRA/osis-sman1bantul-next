@@ -79,7 +79,7 @@ const roleClientCache = new WeakMap<object, Map<string, Promise<unknown>>>();
 export async function signInAsRole(
   t: AuthTest,
   email: string,
-  role: "pending" | "form_admin" | "site_admin",
+  role: "pending" | "form_admin" | "site_admin" | "operator",
 ) {
   let perTest = roleClientCache.get(t);
   if (!perTest) {

@@ -1,0 +1,384 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery } from "convex/react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { Link } from "@/i18n/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  ClipboardList,
+  MapPin,
+  Megaphone,
+  QrCode,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { formatDateTime } from "@/lib/format";
+import { useLocale } from "next-intl";
+
+const EVENT_TYPES = [
+  "check_in",
+  "payment_verified",
+  "payment_denied",
+  "merch_given",
+  "location_enter",
+  "location_exit",
+] as const;
+type EventType = (typeof EVENT_TYPES)[number];
+
+function downloadCsv(filename: string, rows: string[][]) {
+  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const csv = "\uFEFF" + rows.map((r) => r.map(escape).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Minimal CSV row parser: handles quoted cells with commas and doubled quotes.
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i] as string;
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ",") {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
+  const t = useTranslations("Operator");
+  const adminT = useTranslations("Admin");
+  const locale = useLocale();
+  const staff = useQuery(api.operator.operator.myStaff, { formId });
+  const isLead = staff?.isLead ?? false;
+
+  const [broadcastText, setBroadcastText] = useState("");
+  const [feedType, setFeedType] = useState<EventType | "all">("all");
+  const deskInputRef = useRef<HTMLInputElement>(null);
+
+  const stats = useQuery(
+    api.operator.operator.getStats,
+    staff ? { formId, recentType: feedType === "all" ? undefined : feedType } : "skip",
+  );
+  const broadcasts = useQuery(
+    api.operator.operator.listBroadcasts,
+    staff ? { formId } : "skip",
+  );
+  const deskCount = useQuery(
+    api.operator.operator.deskNumberCount,
+    staff ? { formId } : "skip",
+  );
+  const deleteBroadcast = useMutation(api.operator.operator.deleteBroadcast);
+  const postBroadcast = useMutation(api.operator.operator.postBroadcast);
+  const importDesk = useMutation(api.operator.operator.importDeskNumbers);
+  const attendees = useQuery(
+    api.operator.operator.exportAttendees,
+    staff ? { formId } : "skip",
+  );
+  const opEvents = useQuery(
+    api.operator.operator.exportOperatorEvents,
+    staff ? { formId } : "skip",
+  );
+
+  if (staff === undefined) {
+    return <p className="p-6 text-sm text-muted-foreground">{adminT("loading")}</p>;
+  }
+  if (staff === null) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+        <p className="text-muted-foreground">{t("noAccess")}</p>
+      </main>
+    );
+  }
+
+  const typeLabel = (type: string) =>
+    type === "check_in"
+      ? t("checkIn")
+      : type === "merch_given"
+        ? t("merch")
+        : type === "payment_verified"
+          ? t("verifyPayment")
+          : type === "payment_denied"
+            ? t("denyPayment")
+            : type === "location_enter"
+              ? t("setLocation")
+              : t("clearLocation");
+
+  async function onDeskFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rows = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map(parseCsvLine)
+        .filter((cells) => cells.length >= 2)
+        .filter((cells) => !/^(nama|name)$/i.test(cells[1] ?? ""))
+        .map((cells) => ({
+          participantNumber: cells[0] ?? "",
+          name: cells[1] ?? "",
+          deskNumber: cells[4] ?? cells[2] ?? "",
+        }))
+        .filter((r) => r.name.trim() !== "");
+      if (rows.length === 0) {
+        toast.error(t("notFound"));
+        return;
+      }
+      await importDesk({ formId, rows });
+      toast.success(t("deskImported"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{t("console")}</h1>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" asChild>
+            <Link href={{ pathname: "/dashboard/forms/[formId]/operator/scan", params: { formId } }}>
+              <QrCode className="mr-1 size-4" /> {t("openScanner")}
+            </Link>
+          </Button>
+          <Button type="button" size="sm" variant="outline" asChild>
+            <Link href={{ pathname: "/dashboard/forms/[formId]/operator/accounts", params: { formId } }}>
+              <Users className="mr-1 size-4" /> {t("teamPage")}
+            </Link>
+          </Button>
+          <Button type="button" size="sm" variant="outline" asChild>
+            <Link href={{ pathname: "/dashboard/forms/[formId]/registrations", params: { formId } }}>
+              <ClipboardList className="mr-1 size-4" /> {adminT("registrationsTitle")}
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      {broadcasts && broadcasts.length > 0 ? (
+        <div className="space-y-2">
+          {broadcasts.map((b) => (
+            <div
+              key={b._id}
+              className="flex items-center justify-between rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+            >
+              <span>{b.message}</span>
+              {isLead ? (
+                <button
+                  type="button"
+                  aria-label={t("deleteBroadcast")}
+                  className="ml-2 shrink-0"
+                  onClick={async () => {
+                    try {
+                      await deleteBroadcast({ id: b._id });
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Failed");
+                    }
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {isLead ? (
+        <form
+          className="flex gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!broadcastText.trim()) return;
+            try {
+              await postBroadcast({ formId, message: broadcastText });
+              setBroadcastText("");
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Failed");
+            }
+          }}
+        >
+          <Input
+            value={broadcastText}
+            onChange={(e) => setBroadcastText(e.target.value)}
+            placeholder={t("broadcastPlaceholder")}
+            aria-label={t("broadcasts")}
+          />
+          <Button type="submit" size="sm">
+            <Megaphone className="mr-1 size-4" /> {t("postBroadcast")}
+          </Button>
+        </form>
+      ) : null}
+
+      {stats ? (
+        <Card>
+          <CardHeader><CardTitle>{t("stats")}</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <Stat label={t("total")} value={stats.total} />
+              <Stat label={t("checkedIn")} value={stats.checkedIn} />
+              <Stat label={t("merchGiven")} value={stats.merchGiven} />
+            </div>
+            {stats.locations.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{t("occupancy")}</p>
+                <ul className="space-y-1 text-sm">
+                  {stats.locations.map((l) => (
+                    <li key={l.locationId} className="flex justify-between">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="size-3.5" /> {l.name}
+                      </span>
+                      <span className="font-medium">{l.count}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">{t("feed")}</p>
+                <Select
+                  value={feedType}
+                  onValueChange={(v) => setFeedType(v as EventType | "all")}
+                >
+                  <SelectTrigger aria-label={t("feed")} className="w-44">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t("allTypes")}</SelectItem>
+                    {EVENT_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {typeLabel(type)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <ul className="space-y-1 text-sm">
+                {stats.recentEvents.map((e) => (
+                  <li key={e._id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
+                    <Badge variant="secondary">{typeLabel(e.type)}</Badge>
+                    <span className="font-medium">{e.name}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{e.code}</span>
+                    {e.locationName ? <span className="text-xs text-muted-foreground">{e.locationName}</span> : null}
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      {formatDateTime(e.createdAt, locale)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button
+                type="button" variant="outline" size="sm"
+                disabled={!attendees}
+                onClick={() =>
+                  attendees &&
+                  downloadCsv("attendees.csv", [
+                    ["code", "name", "studentNumber", "phone", "status", "assignedClass", "assignedGate", "paymentMethod", "checkedInAt", "merchGivenAt", "deskNumber", "externalParticipantNumber"],
+                    ...attendees.map((a) => [
+                      a.code, a.name, a.studentNumber ?? "", a.phone ?? "", a.status,
+                      a.assignedClass ?? "", a.assignedGate ?? "", a.paymentMethod ?? "",
+                      a.checkedInAt ? new Date(a.checkedInAt).toISOString() : "",
+                      a.merchGivenAt ? new Date(a.merchGivenAt).toISOString() : "",
+                      a.deskNumber ?? "", a.externalParticipantNumber ?? "",
+                    ]),
+                  ])
+                }
+              >
+                {t("exportAttendees")}
+              </Button>
+              <Button
+                type="button" variant="outline" size="sm"
+                disabled={!opEvents}
+                onClick={() =>
+                  opEvents &&
+                  downloadCsv("operator-events.csv", [
+                    ["timestamp", "type", "code", "name", "operator", "location", "note"],
+                    ...opEvents.map((e) => [
+                      new Date(e.timestamp).toISOString(), e.type, e.code, e.name, e.operator, e.location, e.note,
+                    ]),
+                  ])
+                }
+              >
+                {t("exportEvents")}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {isLead ? (
+        <Card>
+          <CardHeader><CardTitle className="text-base">{t("deskTitle")}</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            <p className="text-sm text-muted-foreground">{t("deskHelp")}</p>
+            <p className="text-sm text-muted-foreground">
+              {t("deskCount", { count: deskCount ?? 0 })}
+            </p>
+            <input
+              ref={deskInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              aria-label={t("deskTitle")}
+              onChange={(e) => {
+                void onDeskFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <Button
+              type="button" variant="outline" size="sm"
+              onClick={() => deskInputRef.current?.click()}
+            >
+              {t("deskTitle")}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-lg bg-muted px-2 py-3">
+      <div className="text-xl font-bold tabular-nums">{value}</div>
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+    </div>
+  );
+}
