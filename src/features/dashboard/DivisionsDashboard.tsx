@@ -39,6 +39,7 @@ export function DivisionsDashboard() {
   const upsertMember = useMutation(api.content.divisions.upsertMember);
   const removeMember = useMutation(api.content.divisions.removeMember);
   const upsertProgram = useMutation(api.content.divisions.upsertProgram);
+  const removeProgram = useMutation(api.content.divisions.removeProgram);
 
   const [selectedId, setSelectedId] = useState<Id<"divisions"> | "new" | null>(null);
   const [tab, setTab] = useState<"id" | "en">("id");
@@ -65,6 +66,7 @@ export function DivisionsDashboard() {
   const [progDescId, setProgDescId] = useState("");
   const [progTitleEn, setProgTitleEn] = useState("");
   const [progDescEn, setProgDescEn] = useState("");
+  const [progSort, setProgSort] = useState("1");
 
   const selected = divisions?.find((d) => d._id === selectedId);
 
@@ -153,11 +155,11 @@ export function DivisionsDashboard() {
       await upsertProgram({
         id: progId ?? undefined,
         divisionId: selectedId,
-        sortOrder: 1,
+        sortOrder: Number(progSort) || 1,
         translations,
       });
       toast.success(t("saved"));
-      setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn("");
+      setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn(""); setProgSort("1");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Save failed");
     }
@@ -287,6 +289,7 @@ export function DivisionsDashboard() {
                             className="w-full rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted"
                             onClick={() => {
                               setProgId(p._id);
+                              setProgSort(String(p.sortOrder));
                               setProgTitleId(p.translations.find((r) => r.locale === "id")?.title ?? "");
                               setProgDescId(p.translations.find((r) => r.locale === "id")?.description ?? "");
                               setProgTitleEn(p.translations.find((r) => r.locale === "en")?.title ?? "");
@@ -303,7 +306,25 @@ export function DivisionsDashboard() {
                   <TextareaField id="prog-desc-id" label={t("description")} value={progDescId} onChange={setProgDescId} />
                   <TextField id="prog-title-en" label={`${t("title")} (EN)`} value={progTitleEn} onChange={setProgTitleEn} />
                   <TextareaField id="prog-desc-en" label={`${t("description")} (EN)`} value={progDescEn} onChange={setProgDescEn} />
-                  <Button type="button" size="sm" onClick={saveProgram}>{t("addProgram")}</Button>
+                  <TextField id="prog-sort" label={t("sortOrder")} type="number" value={progSort} onChange={setProgSort} />
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" onClick={saveProgram}>{t("addProgram")}</Button>
+                    {progId ? (
+                      <ConfirmDeleteButton
+                        label={t("delete")}
+                        confirmLabel={t("confirmDelete")}
+                        onConfirm={async () => {
+                          try {
+                            await removeProgram({ id: progId });
+                            setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn(""); setProgSort("1");
+                            toast.success(t("saved"));
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : "Save failed");
+                          }
+                        }}
+                      />
+                    ) : null}
+                  </div>
                 </FormSection>
               </>
             ) : null}

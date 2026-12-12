@@ -297,7 +297,7 @@ export const removeDivision = mutation({
       .query("programs")
       .withIndex("by_division", (q) => q.eq("divisionId", id))
       .collect();
-    for (const p of progs) await removeProgram(ctx, p._id);
+    for (const p of progs) await deleteProgramRow(ctx, p._id);
     const trs = await translationsFor(ctx, id);
     for (const t of trs) await ctx.db.delete(t._id);
     await ctx.db.delete(id);
@@ -305,7 +305,7 @@ export const removeDivision = mutation({
   },
 });
 
-async function removeProgram(
+async function deleteProgramRow(
   ctx: import("convex/server").GenericMutationCtx<DataModel>,
   programId: Id<"programs">,
 ) {
@@ -316,6 +316,17 @@ async function removeProgram(
   for (const t of trs) await ctx.db.delete(t._id);
   await ctx.db.delete(programId);
 }
+
+export const removeProgram = mutation({
+  args: { id: v.id("programs") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    await requireSiteAdmin(ctx);
+    if ((await ctx.db.get("programs", id)) === null) return null;
+    await deleteProgramRow(ctx, id);
+    return null;
+  },
+});
 
 export const upsertMember = mutation({
   args: {

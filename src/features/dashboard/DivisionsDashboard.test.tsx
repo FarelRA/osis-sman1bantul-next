@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   upsertMember: vi.fn(),
   removeMember: vi.fn(),
   upsertProgram: vi.fn(),
+  removeProgram: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("convex/react", async () => {
     "content/divisions:upsertMember": mocks.upsertMember,
     "content/divisions:removeMember": mocks.removeMember,
     "content/divisions:upsertProgram": mocks.upsertProgram,
+    "content/divisions:removeProgram": mocks.removeProgram,
   };
   return {
     useQuery: () => mocks.divisions.current,
@@ -72,7 +74,7 @@ const existingDivision = {
 
 beforeEach(() => {
   mocks.divisions.current = undefined;
-  for (const fn of [mocks.upsertDivision, mocks.removeDivision, mocks.upsertMember, mocks.removeMember, mocks.upsertProgram, mocks.toastSuccess, mocks.toastError]) {
+  for (const fn of [mocks.upsertDivision, mocks.removeDivision, mocks.upsertMember, mocks.removeMember, mocks.upsertProgram, mocks.removeProgram, mocks.toastSuccess, mocks.toastError]) {
     fn.mockReset();
   }
   mocks.upsertDivision.mockResolvedValue("div-new");

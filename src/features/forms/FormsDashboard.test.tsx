@@ -7,8 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   forms: { current: undefined as unknown },
+  me: { current: { _id: "admin1", name: "Admin", role: "site_admin", preferredLocale: "id", email: "admin@example.com" } as unknown },
+  adminEvents: { current: [] as unknown },
+  adminOrgs: { current: [] as unknown },
   upsert: vi.fn(),
   setStatus: vi.fn(),
+  uploadPdf: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   clipboardWrite: vi.fn(),
@@ -17,7 +21,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: () => mocks.forms.current,
+    useQuery: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "forms/forms:listForms") return mocks.forms.current;
+      if (name === "users:getMe") return mocks.me.current;
+      if (name === "content/events:listAdmin") return mocks.adminEvents.current;
+      if (name === "content/organizations:listAdmin") return mocks.adminOrgs.current;
+      if (name === "media:getUrl") return null;
+      throw new Error(`unexpected query ${name}`);
+    },
     useMutation: (ref: unknown) => {
       const name = getFunctionName(ref as never);
       if (name === "forms/forms:upsertForm") return mocks.upsert;
@@ -27,6 +39,14 @@ vi.mock("convex/react", async () => {
   };
 });
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
+vi.mock("@/features/dashboard/useMediaUpload", async () => {
+  const React = await import("react");
+  return {
+    useMediaUpload: () => ({ upload: mocks.uploadPdf }),
+    ImageUploadField: ({ id, label }: { id: string; label: string }) =>
+      React.createElement("button", { id, type: "button" }, label),
+  };
+});
 vi.mock("@/components/ui/select", async () => await import("@/test/selectMock"));
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children, ...props }: { href: unknown; children: React.ReactNode }) => {
@@ -574,5 +594,82 @@ describe("FormsDashboard preview", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: idMessages.Forms.preview }), "1");
     expect(screen.getByLabelText(/Asal sekolah/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Nama lengkap/)).not.toBeInTheDocument();
+  });
+});
+
+describe("FormsDashboard builder completeness", () => {
+  async function openExisting(user: ReturnType<typeof userEvent.setup>) {
+    renderForms();
+    await user.click(screen.getByRole("button", { name: "Sintesa 2026" }));
+  }
+
+  it("context picker offers real event slugs and saves the chosen ref", async () => {
+    mocks.forms.current = [existingForm];
+    mocks.adminEvents.current = [
+      { _id: "ev1", translations: [{ locale: "id", slug: "acara-baru", title: "Acara Baru" }] },
+    ];
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.selectOptions(screen.getByLabelText(idMessages.Forms.contextSlug), "acara-baru");
+    await user.click(screen.getByRole("button", { name: idMessages.Forms.saveForm }));
+    await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
+    const arg = mocks.upsert.mock.calls[0]?.[0] as {
+      form: { context?: { kind: string; refId?: string } };
+    };
+    expect(arg.form.context).toEqual({ kind: "event", refId: "acara-baru" });
+  });
+
+  it("field validation bounds flow into the save payload", async () => {
+    mocks.forms.current = [existingForm];
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(screen.getByRole("button", { name: /Nama lengkap/ }));
+    await user.type(screen.getByLabelText(idMessages.Forms.minLength), "3");
+    await user.type(screen.getByLabelText(idMessages.Forms.maxLength), "20");
+    await user.click(screen.getByRole("button", { name: idMessages.Forms.saveForm }));
+    await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
+    const arg = mocks.upsert.mock.calls[0]?.[0] as {
+      form: { steps: Array<{ fields: Array<Record<string, unknown>> }> };
+    };
+    expect(arg.form.steps[0]?.fields[0]?.validation).toEqual({ minLength: 3, maxLength: 20 });
+  });
+
+  it("special-needs assignment edits flow into settings", async () => {
+    mocks.forms.current = [existingForm];
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(screen.getByRole("switch", { name: idMessages.Forms.enableAssignment }));
+    await user.click(screen.getByRole("switch", { name: idMessages.Forms.specialNeeds }));
+    await user.type(screen.getByLabelText(idMessages.Forms.specialNeedsValue), "Ya");
+    await user.type(screen.getByLabelText(idMessages.Forms.specialNeedsClass), "Cue");
+    await user.type(screen.getByLabelText(idMessages.Forms.specialNeedsGate), "Gate khusus");
+    await user.click(screen.getByRole("button", { name: idMessages.Forms.saveForm }));
+    await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
+    const arg = mocks.upsert.mock.calls[0]?.[0] as {
+      form: { settings: { assignment?: { specialNeeds?: Record<string, string> } } };
+    };
+    expect(arg.form.settings.assignment?.specialNeeds).toEqual({
+      fieldKey: "full_name",
+      value: "Ya",
+      className: "Cue",
+      gateName: "Gate khusus",
+    });
+  });
+
+  it("event PDF upload stores the registered storage id", async () => {
+    mocks.forms.current = [existingForm];
+    mocks.uploadPdf.mockResolvedValue("pdf-storage-1");
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(screen.getByRole("switch", { name: idMessages.Forms.enablePayment }));
+    const file = new File(["%PDF"], "rundown.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(idMessages.Forms.uploadEventPdf), file);
+    await waitFor(() => expect(mocks.uploadPdf).toHaveBeenCalledWith(file));
+    await user.click(screen.getByRole("button", { name: idMessages.Forms.saveForm }));
+    await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
+    const arg = mocks.upsert.mock.calls[0]?.[0] as {
+      form: { settings: { payment?: { eventPdfStorageId?: string } } };
+    };
+    expect(arg.form.settings.payment?.eventPdfStorageId).toBe("pdf-storage-1");
   });
 });

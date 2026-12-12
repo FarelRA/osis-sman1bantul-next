@@ -33,6 +33,7 @@ import {
   TextareaField,
 } from "@/features/dashboard/fields";
 import { FormRenderer } from "@/features/forms/FormRenderer";
+import { useMediaUpload } from "@/features/dashboard/useMediaUpload";
 import { Link } from "@/i18n/navigation";
 import {
   ClipboardList,
@@ -207,6 +208,24 @@ export function FormsDashboard() {
   const common = useTranslations("Common");
   const operatorT = useTranslations("Operator");
   const forms = useQuery(api.forms.forms.listForms);
+  const me = useQuery(api.users.getMe);
+  const isSiteAdmin = me?.role === "site_admin";
+  const adminEvents = useQuery(
+    api.content.events.listAdmin,
+    isSiteAdmin ? {} : "skip",
+  );
+  const adminOrgs = useQuery(
+    api.content.organizations.listAdmin,
+    isSiteAdmin ? {} : "skip",
+  );
+  const contextEvents = (adminEvents ?? []).flatMap((e) => {
+    const tr = e.translations.find((r) => r.locale === "id");
+    return tr ? [{ slug: tr.slug, label: tr.title }] : [];
+  });
+  const contextOrgs = (adminOrgs ?? []).flatMap((o) => {
+    const tr = o.translations.find((r) => r.locale === "id");
+    return tr ? [{ slug: tr.slug, label: tr.name }] : [];
+  });
   const upsert = useMutation(api.forms.forms.upsertForm);
   const setStatus = useMutation(api.forms.forms.setFormStatus);
 
@@ -364,7 +383,7 @@ export function FormsDashboard() {
             <TabsTrigger value="preview">{t("preview")}</TabsTrigger>
           </TabsList>
           <TabsContent value="editor" className="space-y-4 pt-4">
-            <BasicSection form={form} setForm={setForm} locTab={locTab} setLocTab={setLocTab} setLocString={setLocString} />
+            <BasicSection form={form} setForm={setForm} locTab={locTab} setLocTab={setLocTab} setLocString={setLocString} contextEvents={contextEvents} contextOrgs={contextOrgs} />
             <StepsEditor
               form={form}
               setForm={setForm}
@@ -372,7 +391,7 @@ export function FormsDashboard() {
               openField={openField}
               setOpenField={setOpenField}
             />
-            <SettingsSection key={selectedId ?? "new"} form={form} setForm={setForm} />
+            <SettingsSection key={selectedId ?? "new"} form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} />
             <Button onClick={save}>{t("saveForm")}</Button>
           </TabsContent>
           <TabsContent value="preview" className="space-y-4 pt-4">
@@ -412,12 +431,16 @@ function BasicSection({
   locTab,
   setLocTab,
   setLocString,
+  contextEvents,
+  contextOrgs,
 }: {
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
   locTab: "id" | "en";
   setLocTab: (v: "id" | "en") => void;
   setLocString: (target: "title" | "description", locale: "id" | "en", value: string) => void;
+  contextEvents: Array<{ slug: string; label: string }>;
+  contextOrgs: Array<{ slug: string; label: string }>;
 }) {
   const t = useTranslations("Forms");
   return (
@@ -487,12 +510,40 @@ function BasicSection({
             </SelectContent>
           </Select>
         </div>
-        <TextField
-          id="form-context-ref"
-          label={t("contextSlug")}
-          value={form.contextRefId}
-          onChange={(v) => setForm((f) => ({ ...f, contextRefId: v }))}
-        />
+        {form.contextKind !== "standalone" ? (
+          (contextEvents.length > 0 || contextOrgs.length > 0) ? (
+            <div className="space-y-2">
+              <Label htmlFor="form-context-ref">{t("contextSlug")}</Label>
+              <Select
+                value={form.contextRefId || "__none__"}
+                onValueChange={(v) =>
+                  setForm((f) => ({ ...f, contextRefId: v === "__none__" ? "" : v }))
+                }
+              >
+                <SelectTrigger id="form-context-ref" aria-label={t("contextSlug")}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">-</SelectItem>
+                  {(form.contextKind === "event" ? contextEvents : contextOrgs).map((o) => (
+                    <SelectItem key={o.slug} value={o.slug}>{o.label} ({o.slug})</SelectItem>
+                  ))}
+                  {form.contextRefId &&
+                  !(form.contextKind === "event" ? contextEvents : contextOrgs).some(
+                    (o) => o.slug === form.contextRefId,
+                  ) ? (
+                    <SelectItem value={form.contextRefId}>{form.contextRefId}</SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <TextField
+              id="form-context-ref"
+              label={t("contextSlug")}
+              value={form.contextRefId}
+              onChange={(v) => setForm((f) => ({ ...f, contextRefId: v }))}
+            />
+          )
+        ) : null}
       </div>
     </FormSection>
   );
@@ -831,6 +882,49 @@ function FieldEditor({
             onPatch({ helpText: { ...(field.helpText ?? { id: "" }), [locTab]: v } })
           }
         />
+        {field.type === "number" ? (
+          <>
+            <TextField
+              id={`fld-min-${field.id}`}
+              label={t("minValue")}
+              type="number"
+              value={field.validation?.min !== undefined ? String(field.validation.min) : ""}
+              onChange={(v) =>
+                onPatch({ validation: { ...field.validation, min: v === "" ? undefined : Number(v) } })
+              }
+            />
+            <TextField
+              id={`fld-max-${field.id}`}
+              label={t("maxValue")}
+              type="number"
+              value={field.validation?.max !== undefined ? String(field.validation.max) : ""}
+              onChange={(v) =>
+                onPatch({ validation: { ...field.validation, max: v === "" ? undefined : Number(v) } })
+              }
+            />
+          </>
+        ) : field.type === "text" || field.type === "textarea" || field.type === "email" || field.type === "phone" ? (
+          <>
+            <TextField
+              id={`fld-minlen-${field.id}`}
+              label={t("minLength")}
+              type="number"
+              value={field.validation?.minLength !== undefined ? String(field.validation.minLength) : ""}
+              onChange={(v) =>
+                onPatch({ validation: { ...field.validation, minLength: v === "" ? undefined : Number(v) } })
+              }
+            />
+            <TextField
+              id={`fld-maxlen-${field.id}`}
+              label={t("maxLength")}
+              type="number"
+              value={field.validation?.maxLength !== undefined ? String(field.validation.maxLength) : ""}
+              onChange={(v) =>
+                onPatch({ validation: { ...field.validation, maxLength: v === "" ? undefined : Number(v) } })
+              }
+            />
+          </>
+        ) : null}
       </div>
       {(field.type === "select" || field.type === "radio" || field.type === "checkbox") ? (
         <TextareaField
@@ -863,9 +957,11 @@ function FieldEditor({
 function SettingsSection({
   form,
   setForm,
+  isSiteAdmin,
 }: {
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
+  isSiteAdmin: boolean;
 }) {
   const t = useTranslations("Forms");
   const s = form.settings;
@@ -963,7 +1059,7 @@ function SettingsSection({
         ) : null}
       </FormSection>
 
-      <PaymentSection form={form} setForm={setForm} />
+      <PaymentSection form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} />
       <AssignmentSection form={form} setForm={setForm} />
     </div>
   );
@@ -972,11 +1068,15 @@ function SettingsSection({
 function PaymentSection({
   form,
   setForm,
+  isSiteAdmin,
 }: {
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
+  isSiteAdmin: boolean;
 }) {
   const t = useTranslations("Forms");
+  const { upload } = useMediaUpload();
+  const [pdfBusy, setPdfBusy] = useState(false);
   const s = form.settings;
   const payment = s.payment;
   const setPayment = (patch: Partial<NonNullable<FormSettings["payment"]>>) =>
@@ -987,6 +1087,12 @@ function PaymentSection({
         payment: f.settings.payment ? { ...f.settings.payment, ...patch } : undefined,
       },
     }));
+  const pdfUrl = useQuery(
+    api.media.getUrl,
+    isSiteAdmin && payment?.eventPdfStorageId
+      ? { storageId: payment.eventPdfStorageId }
+      : "skip",
+  );
 
   return (
     <FormSection title={t("payment")}>
@@ -1053,6 +1159,51 @@ function PaymentSection({
             <TextareaField id="pay-complete-id" label={`${t("completionMessage")} (ID)`} value={payment.completionMessage.id} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, id: v } })} />
             <TextareaField id="pay-complete-en" label={`${t("completionMessage")} (EN)`} value={payment.completionMessage.en ?? ""} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, en: v } })} />
           </div>
+          <div className="space-y-2">
+            <Label>{t("eventPdf")}</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              {payment.eventPdfStorageId ? (
+                <>
+                  {pdfUrl ? (
+                    <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300">
+                      {t("eventPdf")}
+                    </a>
+                  ) : (
+                    <span className="text-sm text-muted-foreground">{payment.eventPdfStorageId}</span>
+                  )}
+                  <Button type="button" variant="outline" size="sm" onClick={() => setPayment({ eventPdfStorageId: undefined })}>
+                    {t("removeEventPdf")}
+                  </Button>
+                </>
+              ) : null}
+              {isSiteAdmin ? (
+                <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+                  {pdfBusy ? "…" : t("uploadEventPdf")}
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    className="hidden"
+                    aria-label={t("uploadEventPdf")}
+                    disabled={pdfBusy}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setPdfBusy(true);
+                      try {
+                        const storageId = await upload(file);
+                        setPayment({ eventPdfStorageId: storageId });
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Failed");
+                      } finally {
+                        setPdfBusy(false);
+                      }
+                    }}
+                  />
+                </label>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
     </FormSection>
@@ -1108,6 +1259,56 @@ function AssignmentSection({
         <div className="space-y-3">
           <TextareaField id="assign-classes" label={t("classesLines")} value={classesDraft} rows={4} onChange={(v) => { setClassesDraft(v); setAssignment({ classes: parseLines(v) }); }} />
           <TextareaField id="assign-gates" label={t("gatesLines")} value={gatesDraft} rows={4} onChange={(v) => { setGatesDraft(v); setAssignment({ gates: parseLines(v) }); }} />
+          <SwitchField
+            id="assign-sn-on"
+            label={t("specialNeeds")}
+            checked={Boolean(assignment.specialNeeds)}
+            onCheckedChange={(on) =>
+              setAssignment({
+                specialNeeds: on
+                  ? { fieldKey: form.steps.flatMap((st) => st.fields)[0]?.key ?? "", value: "", className: "", gateName: "" }
+                  : undefined,
+              })
+            }
+          />
+          {assignment.specialNeeds ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>{t("specialNeedsField")}</Label>
+                <Select
+                  value={assignment.specialNeeds.fieldKey}
+                  onValueChange={(v) =>
+                    setAssignment({ specialNeeds: { ...assignment.specialNeeds!, fieldKey: v } })
+                  }
+                >
+                  <SelectTrigger aria-label={t("specialNeedsField")}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {form.steps.flatMap((st) => st.fields).filter((f) => f.key).map((f) => (
+                      <SelectItem key={f.id} value={f.key}>{f.key}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <TextField
+                id="assign-sn-value"
+                label={t("specialNeedsValue")}
+                value={assignment.specialNeeds.value}
+                onChange={(v) => setAssignment({ specialNeeds: { ...assignment.specialNeeds!, value: v } })}
+              />
+              <TextField
+                id="assign-sn-class"
+                label={t("specialNeedsClass")}
+                value={assignment.specialNeeds.className}
+                onChange={(v) => setAssignment({ specialNeeds: { ...assignment.specialNeeds!, className: v } })}
+              />
+              <TextField
+                id="assign-sn-gate"
+                label={t("specialNeedsGate")}
+                value={assignment.specialNeeds.gateName}
+                onChange={(v) => setAssignment({ specialNeeds: { ...assignment.specialNeeds!, gateName: v } })}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </FormSection>

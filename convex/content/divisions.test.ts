@@ -166,6 +166,17 @@ describe("content/divisions", () => {
     expect(adminList[0]?.programs[0]?.translations).toEqual([
       { locale: "id", title: "P Baru", description: "d baru" },
     ]);
+
+    await admin.mutation(api.content.divisions.removeProgram, { id: programId });
+    const afterRemove = await admin.query(api.content.divisions.listAdmin, {});
+    expect(afterRemove[0]?.programs).toEqual([]);
+    const orphanTranslations = await t.run(async (ctx) =>
+      ctx.db.query("programTranslations").take(10),
+    );
+    expect(orphanTranslations).toEqual([]);
+    await expect(
+      admin.mutation(api.content.divisions.removeProgram, { id: programId }),
+    ).resolves.toBeNull();
   });
 
   it("admin endpoints require site_admin", async () => {
