@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link, usePathname } from "@/i18n/navigation";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Menu, X } from "lucide-react";
@@ -83,6 +84,9 @@ export function SiteHeader() {
             </Link>
           ))}
           <span className={!scrolled ? "text-white" : undefined}>
+            <ThemeToggle />
+          </span>
+          <span className={!scrolled ? "text-white" : undefined}>
             <LanguageSwitcher />
           </span>
           <Button asChild size="sm" variant="secondary">
@@ -90,6 +94,9 @@ export function SiteHeader() {
           </Button>
         </nav>
         <div className="flex items-center gap-1 md:hidden">
+          <span className={!scrolled && !open ? "text-white" : undefined}>
+            <ThemeToggle />
+          </span>
           <span className={!scrolled && !open ? "text-white" : undefined}>
             <LanguageSwitcher />
           </span>

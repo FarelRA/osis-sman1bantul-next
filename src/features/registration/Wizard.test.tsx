@@ -40,6 +40,28 @@ vi.mock("browser-image-compression", () => ({
   default: (...args: unknown[]) => mocks.compress(...args),
 }));
 vi.mock("@/components/ui/select", async () => await import("@/test/selectMock"));
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...props }: { href: unknown; children: React.ReactNode }) => {
+    let resolved = "#";
+    if (typeof href === "string") resolved = href;
+    else if (href && typeof href === "object") {
+      const h = href as { pathname: string; params?: Record<string, string> };
+      resolved = Object.entries(h.params ?? {}).reduce(
+        (acc, [k, v]) => acc.replace(`[${k}]`, v),
+        h.pathname,
+      );
+    }
+    return (
+      <a href={resolved} {...props}>
+        {children}
+      </a>
+    );
+  },
+  usePathname: () => "/register/form-uji",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  redirect: vi.fn(),
+  getPathname: ({ pathname }: { pathname: string }) => pathname,
+}));
 
 import { Wizard, type PublicForm } from "./Wizard";
 import idMessages from "../../../messages/id.json";
@@ -246,6 +268,25 @@ describe("Wizard closed and bootstrap states", () => {
     expect(localStorage.getItem("osis:claim:form-uji")).toBe(JSON.stringify(claim));
   });
 
+  it("shows the start-failed card after retries are exhausted", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.startRegistration.mockRejectedValue(new Error("network down"));
+      mocks.getMine.current = undefined;
+      renderWizard(baseForm());
+      for (let i = 0; i < 6; i += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1500);
+        });
+      }
+      expect(mocks.startRegistration.mock.calls.length).toBeGreaterThanOrEqual(6);
+      expect(screen.getByText(idMessages.Register.startFailed)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: idMessages.Register.restart })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("loading mine shows the restoring text", () => {
     seedClaim();
     mocks.getMine.current = undefined;
@@ -283,6 +324,25 @@ describe("Wizard header", () => {
     expect(container.textContent).toContain("(Data Diri)");
     expect(screen.getByText(/2m/)).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  });
+
+  it("expiry chip ticks down every second", async () => {
+    vi.useFakeTimers();
+    try {
+      seedClaim();
+      mocks.getMine.current = baseMine({
+        expiresAt: Date.now() + 90_000,
+        remainingSec: 90,
+      });
+      renderWizard(baseForm());
+      expect(screen.getByText(/1m/)).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      expect(screen.getByText(/0m/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("omits the expiry chip when there is no deadline", () => {
@@ -689,7 +749,11 @@ describe("Wizard completion and terminal statuses", () => {
     expect(screen.getByText(/XII-A/)).toBeInTheDocument();
     expect(screen.getByText(/Utara/)).toBeInTheDocument();
     expect(screen.getByText("Pendaftaran selesai")).toBeInTheDocument();
-    expect(container.querySelector("svg")).not.toBeNull();
+    expect(container.querySelector("canvas")).not.toBeNull();
+    expect(screen.getByRole("link", { name: new RegExp(idMessages.Register.checkStatus) })).toHaveAttribute(
+      "href",
+      `/register/form-uji/status/${claim.code}`,
+    );
     expect(screen.getByRole("link", { name: new RegExp(idMessages.Register.whatsappGroup) })).toHaveAttribute(
       "href",
       "https://chat.whatsapp.com/grup",
@@ -698,6 +762,22 @@ describe("Wizard completion and terminal statuses", () => {
       "href",
       "https://files.example/acara.pdf",
     );
+  });
+
+  it("QR download button serializes the canvas to a PNG", async () => {
+    seedClaim();
+    mocks.getMine.current = completeMine();
+    const toDataURL = vi
+      .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue("data:image/png;base64,xxx");
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const user = userEvent.setup();
+    renderWizard(baseForm());
+    await user.click(screen.getByRole("button", { name: idMessages.Register.downloadQr }));
+    expect(toDataURL).toHaveBeenCalledWith("image/png");
+    expect(click).toHaveBeenCalled();
   });
 
   it("verified status wins even when the stage is still a form step", () => {

@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   BarChart3,
   CalendarDays,
@@ -91,7 +92,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <SidebarHeader>
           <div className="flex items-center justify-between px-2 py-1">
             <span className="font-bold">OSIS Admin</span>
-            <LanguageSwitcher />
+            <span className="flex items-center gap-1">
+              <ThemeToggle />
+              <LanguageSwitcher />
+            </span>
           </div>
         </SidebarHeader>
         <SidebarContent>

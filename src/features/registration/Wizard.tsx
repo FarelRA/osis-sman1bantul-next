@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
-import { QRCodeSVG } from "qrcode.react";
+import { QRCodeCanvas } from "qrcode.react";
+import { Link } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import type { RegistrationDataValue } from "@/convex/lib/validators";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -86,8 +87,9 @@ export function Wizard({
   const startRegistration = useMutation(api.registrations.public.startRegistration);
 
   const [startAttempt, setStartAttempt] = useState(0);
+  const [startFailed, setStartFailed] = useState(false);
   useEffect(() => {
-    if (claim !== null || startedRef.current || !form.isOpen) return;
+    if (claim !== null || startedRef.current || !form.isOpen || startFailed) return;
     startedRef.current = true;
     startRegistration({ formSlug: form.slug })
       .then((res) => {
@@ -99,9 +101,11 @@ export function Wizard({
         startedRef.current = false;
         if (startAttempt < 5) {
           setTimeout(() => setStartAttempt((a) => a + 1), 1500);
+        } else {
+          setStartFailed(true);
         }
       });
-  }, [claim, form.isOpen, form.slug, startRegistration, startAttempt]);
+  }, [claim, form.isOpen, form.slug, startRegistration, startAttempt, startFailed]);
 
   if (!form.isOpen) {
     const reason =
@@ -119,6 +123,16 @@ export function Wizard({
   }
 
   if (!claim) {
+    if (startFailed) {
+      return (
+        <Card className="mx-auto max-w-lg" role="alert">
+          <CardHeader><CardTitle>{t("startFailed")}</CardTitle></CardHeader>
+          <CardContent>
+            <Button onClick={() => window.location.reload()}>{t("restart")}</Button>
+          </CardContent>
+        </Card>
+      );
+    }
     return <p className="text-center text-muted-foreground">{t("restoring")}</p>;
   }
 
@@ -152,6 +166,15 @@ function WizardInner({
     code: claim.code,
     claimToken: claim.claimToken,
   });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!mine?.expiresAt) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [mine?.expiresAt]);
+  const tickingRemainingSec = mine?.expiresAt
+    ? Math.max(0, Math.floor((mine.expiresAt - nowMs) / 1000))
+    : (mine?.remainingSec ?? 0);
 
   if (mine === undefined) {
     return <p className="text-center text-muted-foreground">{t("restoring")}</p>;
@@ -198,7 +221,7 @@ function WizardInner({
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3.5" />
               {t("expiresIn")}{" "}
-              {Math.floor((mine.remainingSec ?? 0) / 60)}m
+              {Math.floor(tickingRemainingSec / 60)}m
             </span>
           ) : null}
         </div>
@@ -712,6 +735,16 @@ function Completion({
   const mintRestore = useMutation(api.registrations.public.mintRestoreToken);
   const [restoreUrl, setRestoreUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const qrRef = useRef<HTMLCanvasElement | null>(null);
+
+  function downloadQr() {
+    const canvas = qrRef.current;
+    if (!canvas) return;
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `QR-${code}.png`;
+    a.click();
+  }
 
   async function makeRestoreLink() {
     const { token } = await mintRestore({ code, claimToken });
@@ -733,7 +766,7 @@ function Completion({
       <CardContent className="space-y-5">
         <div className="flex flex-col items-center gap-4 sm:flex-row">
           <div className="rounded-xl bg-white p-3">
-            <QRCodeSVG value={code} size={144} />
+            <QRCodeCanvas ref={qrRef} value={code} size={144} />
           </div>
           <div className="space-y-1 text-center sm:text-left">
             <p className="text-xs text-muted-foreground">{t("yourCode")}</p>
@@ -750,6 +783,19 @@ function Completion({
           <p className="text-muted-foreground">{pickLocalized(completionMessage, locale)}</p>
         ) : null}
         <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link
+              href={{
+                pathname: "/register/[formSlug]/status/[code]",
+                params: { formSlug: form.slug, code },
+              }}
+            >
+              {t("checkStatus")}
+            </Link>
+          </Button>
+          <Button type="button" variant="outline" onClick={downloadQr}>
+            {t("downloadQr")}
+          </Button>
           {form.payment?.whatsappGroupLink ? (
             <Button asChild>
               <a href={form.payment.whatsappGroupLink} target="_blank" rel="noreferrer">
