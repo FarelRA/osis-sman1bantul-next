@@ -118,14 +118,16 @@ export function validateStepValues(
           errors[field.key] = "invalid_email";
           break;
         }
-        normalized[field.key] = raw.trim().toLowerCase();
+        checkLength(field, raw.trim(), errors);
+        if (!errors[field.key]) normalized[field.key] = raw.trim().toLowerCase();
         break;
       }
       case "phone": {
         if (typeof raw !== "string") { errors[field.key] = "invalid_phone"; break; }
         const phone = normalizePhone(raw);
         if (!/^628\d{8,12}$/.test(phone)) { errors[field.key] = "invalid_phone"; break; }
-        normalized[field.key] = phone;
+        checkLength(field, phone, errors);
+        if (!errors[field.key]) normalized[field.key] = phone;
         break;
       }
       case "number": {

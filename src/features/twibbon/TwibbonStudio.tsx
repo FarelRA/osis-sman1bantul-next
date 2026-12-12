@@ -37,8 +37,14 @@ export function TwibbonStudio({
   const [isWebview] = useState(
     () =>
       typeof navigator !== "undefined" &&
-      /Instagram|Facebook|FBAN|FBAV|TikTok|Twitter|LinkedIn/i.test(navigator.userAgent),
+      /Instagram|Facebook|FBAN|FBAV|Messenger|TikTok|Twitter|LinkedIn|Pinterest|Snapchat|MicroMessenger/i.test(
+        navigator.userAgent,
+      ),
   );
+  const isAndroidWebview =
+    isWebview &&
+    typeof navigator !== "undefined" &&
+    /Android/i.test(navigator.userAgent);
   const fileRef = useRef<HTMLInputElement>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -134,6 +140,14 @@ export function TwibbonStudio({
             className="select-all font-mono text-xs"
             onFocus={(e) => e.target.select()}
           />
+          {isAndroidWebview ? (
+            <a
+              href={`intent:${typeof window !== "undefined" ? window.location.href : ""}#Intent;scheme=https;package=com.android.browser;end`}
+              className="text-sm font-medium text-navy-700 underline dark:text-navy-300"
+            >
+              {t("openExternalTitle")}
+            </a>
+          ) : null}
           {copyFailed ? (
             <p role="alert" className="text-sm text-destructive">
               {t("copyFailed")}

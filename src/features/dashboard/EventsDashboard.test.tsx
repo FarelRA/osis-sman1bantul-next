@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   updateRsvp: vi.fn(),
   deleteRsvp: vi.fn(),
   setRsvpAttendance: vi.fn(),
+  ticket: { current: null as unknown },
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -27,6 +28,7 @@ vi.mock("convex/react", async () => {
       if (name === "content/events:listAdmin") return mocks.events.current;
       if (name === "forms/forms:listForms") return mocks.forms.current;
       if (name === "content/events:listRsvpsAdmin") return mocks.rsvps.current;
+      if (name === "content/events:getRsvpByTicket") return mocks.ticket.current;
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => {

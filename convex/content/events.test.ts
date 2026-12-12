@@ -298,3 +298,53 @@ describe("RSVP public counts", () => {
     expect(counts).toEqual({ total: 2, attendingGuests: 3 });
   });
 });
+
+describe("RSVP ticket lookup", () => {
+  it("finds an RSVP by ticket id for door staff", async () => {
+    const t = setupRsvpTest();
+    const { admin, id: eventId } = await seedEvent(t);
+    const rsvpId = await admin.mutation(api.content.events.createRsvpAdmin, {
+      eventId,
+      name: "Tamu Tiket",
+      attendance: "yes",
+      guests: 2,
+      phone: "0812",
+    });
+    const found = await admin.query(api.content.events.getRsvpByTicket, {
+      ticketId: String(rsvpId),
+    });
+    expect(found?.name).toBe("Tamu Tiket");
+    expect(
+      await admin.query(api.content.events.getRsvpByTicket, { ticketId: "bukan-id" }),
+    ).toBeNull();
+  });
+});
+
+describe("RSVP admin field updates", () => {
+  it("rejects short names and applies attendance/guests/phone/generation edits", async () => {
+    const t = setupRsvpTest();
+    const { admin, id: eventId } = await seedEvent(t);
+    const rsvpId = await admin.mutation(api.content.events.createRsvpAdmin, {
+      eventId, name: "Semula", attendance: "yes", guests: 1,
+    });
+    await expect(
+      admin.mutation(api.content.events.updateRsvpAdmin, { id: rsvpId, name: "x" }),
+    ).rejects.toThrow(/Name is required/);
+    await admin.mutation(api.content.events.updateRsvpAdmin, {
+      id: rsvpId,
+      attendance: "maybe",
+      guests: 99,
+      phone: " 0812 ",
+      generation: " 2022 ",
+      message: " catatan ",
+    });
+    const rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId });
+    expect(rows[0]).toMatchObject({
+      attendance: "maybe",
+      guests: 10,
+      phone: "0812",
+      generation: "2022",
+      message: "catatan",
+    });
+  });
+});

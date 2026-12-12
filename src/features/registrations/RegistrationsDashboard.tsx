@@ -50,6 +50,7 @@ const STATUSES = [
   "awaiting_payment_online",
   "awaiting_payment_offline",
   "verified",
+  "pending_review",
   "rejected",
   "expired",
   "failed",
@@ -72,6 +73,8 @@ function useStatusLabel() {
         return t("awaitingOffline");
       case "verified":
         return t("verified");
+      case "pending_review":
+        return t("awaitingReview");
       case "rejected":
         return t("rejected");
       case "expired":
@@ -147,6 +150,70 @@ export function RegistrationsDashboard({
             ? admin("sortStatus")
             : admin("sortClass");
 
+  async function downloadAllFiles() {
+    setExportBusy(true);
+    try {
+      const data = await convex.query(api.registrations.dashboard.exportRows, {
+        formId,
+        status: status === "all" ? undefined : status,
+      });
+      const codeIdx = data.headers.indexOf("code");
+      const urlIdxs = data.headers
+        .map((h, i) => (h.includes("_url") || h === "document_url" || h === "payment_proof_url" ? i : -1))
+        .filter((i) => i >= 0);
+      const targets: Array<{ code: string; header: string; url: string }> = [];
+      for (const row of data.rows) {
+        for (const idx of urlIdxs) {
+          const url = row[idx];
+          if (url && url.startsWith("http")) {
+            targets.push({ code: row[codeIdx] ?? "file", header: data.headers[idx] ?? "file", url });
+          }
+        }
+        if (targets.length >= 300) break;
+      }
+      if (targets.length === 0) {
+        toast.error(admin("noFilesToDownload"));
+        return;
+      }
+      const JSZip = (await import("jszip")).default;
+      const zip = new JSZip();
+      let added = 0;
+      for (const target of targets.slice(0, 300)) {
+        try {
+          const res = await fetch(target.url);
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const ext =
+            blob.type === "application/pdf"
+              ? "pdf"
+              : blob.type.includes("png")
+                ? "png"
+                : blob.type.includes("webp")
+                  ? "webp"
+                  : blob.type.includes("jpeg")
+                    ? "jpg"
+                    : "bin";
+          zip.file(`${target.code}/${target.header}.${ext}`, blob);
+          added += 1;
+        } catch {
+          // Skip unreachable files; the rest of the archive still ships.
+        }
+      }
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `registration-files-${formId}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`${admin("downloadAllFiles")} (${added})`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   async function downloadExport() {
     setExportBusy(true);
     try {
@@ -206,6 +273,9 @@ export function RegistrationsDashboard({
           </Select>
           <Button type="button" variant="outline" size="sm" onClick={() => void downloadExport()} disabled={exportBusy}>
             <Download className="mr-1 size-4" /> CSV
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => void downloadAllFiles()} disabled={exportBusy}>
+            <Download className="mr-1 size-4" /> {admin("downloadAllFiles")}
           </Button>
         </span>
       </div>
@@ -355,6 +425,7 @@ function DetailBody({
   const setAssignment = useMutation(api.registrations.dashboard.setAssignment);
   const mintShare = useMutation(api.registrations.dashboard.mintShareLink);
   const editValues = useMutation(api.registrations.dashboard.editRegistrationValues);
+  const setStatusMut = useMutation(api.registrations.dashboard.setRegistrationStatus);
   const [note, setNote] = useState("");
   const [cls, setCls] = useState(detail.registration.assignedClass ?? "");
   const [gate, setGate] = useState(detail.registration.assignedGate ?? "");
@@ -373,19 +444,33 @@ function DetailBody({
   // If the registrant edits via share link while this dialog is open,
   // resync drafts to the fresh values instead of silently overwriting
   // their edits with stale state on save.
+  const serverValueMap = () =>
+    Object.fromEntries(
+      detail.values.map((v) => [
+        v.key,
+        Array.isArray(v.value) ? v.value.join(", ") : String(v.value ?? ""),
+      ]),
+    );
   const [prevUpdatedAt, setPrevUpdatedAt] = useState(reg.updatedAt);
+  const [prevServerValues, setPrevServerValues] = useState(serverValueMap);
   if (reg.updatedAt !== prevUpdatedAt) {
     setPrevUpdatedAt(reg.updatedAt);
-    setDraft(
-      Object.fromEntries(
-        detail.values.map((v) => [
-          v.key,
-          Array.isArray(v.value) ? v.value.join(", ") : String(v.value ?? ""),
-        ]),
-      ),
-    );
-    setCls(reg.assignedClass ?? "");
-    setGate(reg.assignedGate ?? "");
+    // Adopt fresh server values only for fields the admin has not
+    // edited away from the previous server snapshot; in-progress
+    // admin edits win over concurrent registrant autosaves.
+    setDraft((current) => {
+      const next = { ...current };
+      for (const v of detail.values) {
+        const fresh = Array.isArray(v.value)
+          ? v.value.join(", ")
+          : String(v.value ?? "");
+        if (next[v.key] === prevServerValues[v.key]) {
+          next[v.key] = fresh;
+        }
+      }
+      return next;
+    });
+    setPrevServerValues(serverValueMap());
   }
 
   async function saveValues() {
@@ -440,6 +525,31 @@ function DetailBody({
         <div className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge>{statusLabel(reg.status)}</Badge>
+            <Select
+              value={reg.status}
+              onValueChange={async (v) => {
+                try {
+                  await setStatusMut({
+                    registrationId,
+                    status: v as typeof reg.status,
+                  });
+                  toast.success(admin("saved"));
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : "Failed");
+                }
+              }}
+            >
+              <SelectTrigger className="w-48" aria-label={admin("status")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUSES.filter((s) => s !== "all").map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {statusLabel(s)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {reg.paymentMethod ? (
               <Badge variant="outline">
                 {reg.paymentMethod === "online" ? t("online") : t("offline")}

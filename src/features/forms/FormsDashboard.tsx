@@ -1078,6 +1078,12 @@ function SettingsSection({
           checked={s.merchEnabled !== false}
           onCheckedChange={(v) => setSettings({ merchEnabled: v })}
         />
+        <SwitchField
+          id="set-require-approval"
+          label={t("requireApproval")}
+          checked={s.requireApproval === true}
+          onCheckedChange={(v) => setSettings({ requireApproval: v })}
+        />
       </FormSection>
 
       <FormSection title={t("documentVerification")}>
@@ -1104,7 +1110,8 @@ function SettingsSection({
         ) : null}
       </FormSection>
 
-      <PaymentSection form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} formId={selectedId !== "new" && selectedId !== null ? selectedId : undefined} />
+      <PaymentSection form={form} setForm={setForm} />
+      <CompletionSection form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} formId={selectedId !== "new" && selectedId !== null ? selectedId : undefined} />
       <AssignmentSection form={form} setForm={setForm} />
     </div>
   );
@@ -1113,19 +1120,11 @@ function SettingsSection({
 function PaymentSection({
   form,
   setForm,
-  isSiteAdmin,
-  formId,
 }: {
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
-  isSiteAdmin: boolean;
-  formId?: Id<"forms">;
 }) {
   const t = useTranslations("Forms");
-  const { upload } = useMediaUpload();
-  const generateFormPdfUrl = useMutation(api.media.generateFormPdfUploadUrl);
-  const setEventPdf = useMutation(api.media.setEventPdf);
-  const [pdfBusy, setPdfBusy] = useState(false);
   const s = form.settings;
   const payment = s.payment;
   const setPayment = (patch: Partial<NonNullable<FormSettings["payment"]>>) =>
@@ -1136,11 +1135,6 @@ function PaymentSection({
         payment: f.settings.payment ? { ...f.settings.payment, ...patch } : undefined,
       },
     }));
-  const pdfUrl = useQuery(
-    api.media.formPdfUrl,
-    formId && payment?.eventPdfStorageId ? { formId } : "skip",
-  );
-
   return (
     <FormSection title={t("payment")}>
       <SwitchField
@@ -1202,74 +1196,108 @@ function PaymentSection({
               <TextField id="pay-off-deadline" label={t("offlineDeadline")} type="datetime-local" value={toLocalInput(payment.offline?.deadline)} onChange={(v) => setPayment({ offline: { location: payment.offline?.location ?? "", hours: payment.offline?.hours ?? "", deadline: v ? new Date(v).getTime() : Date.now() } })} />
             </div>
           ) : null}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <TextareaField id="pay-complete-id" label={`${t("completionMessage")} (ID)`} value={payment.completionMessage.id} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, id: v } })} />
-            <TextareaField id="pay-complete-en" label={`${t("completionMessage")} (EN)`} value={payment.completionMessage.en ?? ""} onChange={(v) => setPayment({ completionMessage: { ...payment.completionMessage, en: v } })} />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("eventPdf")}</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              {payment.eventPdfStorageId ? (
-                <>
-                  {pdfUrl ? (
-                    <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300">
-                      {t("eventPdf")}
-                    </a>
-                  ) : (
-                    <span className="text-sm text-muted-foreground">{payment.eventPdfStorageId}</span>
-                  )}
-                  <Button type="button" variant="outline" size="sm" onClick={() => setPayment({ eventPdfStorageId: undefined })}>
-                    {t("removeEventPdf")}
-                  </Button>
-                </>
-              ) : null}
-              {isSiteAdmin || formId ? (
-                <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
-                  {pdfBusy ? "…" : t("uploadEventPdf")}
-                  <input
-                    type="file"
-                    accept="application/pdf"
-                    className="hidden"
-                    aria-label={t("uploadEventPdf")}
-                    disabled={pdfBusy}
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      setPdfBusy(true);
-                      try {
-                        if (isSiteAdmin) {
-                          const storageId = await upload(file);
-                          setPayment({ eventPdfStorageId: storageId });
-                        } else if (formId) {
-                          const url = await generateFormPdfUrl({ formId });
-                          const res = await fetch(url, {
-                            method: "POST",
-                            headers: { "Content-Type": file.type || "application/pdf" },
-                            body: file,
-                          });
-                          if (!res.ok) throw new Error(`Upload failed (${res.status})`);
-                          const { storageId } = (await res.json()) as {
-                            storageId: Id<"_storage">;
-                          };
-                          await setEventPdf({ formId, storageId });
-                          setPayment({ eventPdfStorageId: storageId });
-                        }
-                      } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Failed");
-                      } finally {
-                        setPdfBusy(false);
-                      }
-                    }}
-                  />
-                </label>
-              ) : (
-                <span className="text-xs text-muted-foreground">{t("pdfSaveFirst")}</span>
-              )}
-            </div>
-          </div>
         </div>
       ) : null}
+    </FormSection>
+  );
+}
+
+
+function CompletionSection({
+  form,
+  setForm,
+  isSiteAdmin,
+  formId,
+}: {
+  form: FormState;
+  setForm: React.Dispatch<React.SetStateAction<FormState>>;
+  isSiteAdmin: boolean;
+  formId?: Id<"forms">;
+}) {
+  const t = useTranslations("Forms");
+  const { upload } = useMediaUpload();
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const generateFormPdfUrl = useMutation(api.media.generateFormPdfUploadUrl);
+  const setEventPdf = useMutation(api.media.setEventPdf);
+  const s = form.settings;
+  const setSettings = (patch: Partial<FormSettings>) =>
+    setForm((f) => ({ ...f, settings: { ...f.settings, ...patch } }));
+  const completion = s.completionMessage ?? s.payment?.completionMessage ?? { id: "" };
+  const pdfStorageId = s.eventPdfStorageId ?? s.payment?.eventPdfStorageId;
+  const pdfUrl = useQuery(
+    api.media.formPdfUrl,
+    formId && pdfStorageId ? { formId } : "skip",
+  );
+
+  return (
+    <FormSection title={t("completionExtras")}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextareaField id="complete-id" label={`${t("completionMessage")} (ID)`} value={completion.id} onChange={(v) => setSettings({ completionMessage: { ...completion, id: v } })} />
+        <TextareaField id="complete-en" label={`${t("completionMessage")} (EN)`} value={completion.en ?? ""} onChange={(v) => setSettings({ completionMessage: { ...completion, en: v } })} />
+      </div>
+      <TextField id="complete-wa" label={t("whatsappGroupLink")} value={s.whatsappGroupLink ?? s.payment?.whatsappGroupLink ?? ""} onChange={(v) => setSettings({ whatsappGroupLink: v || undefined })} />
+      <div className="space-y-2">
+        <Label>{t("eventPdf")}</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          {pdfStorageId ? (
+            <>
+              {pdfUrl ? (
+                <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300">
+                  {t("eventPdf")}
+                </a>
+              ) : (
+                <span className="text-sm text-muted-foreground">{pdfStorageId}</span>
+              )}
+              <Button type="button" variant="outline" size="sm" onClick={() => setSettings({ eventPdfStorageId: undefined })}>
+                {t("removeEventPdf")}
+              </Button>
+            </>
+          ) : null}
+          {isSiteAdmin || formId ? (
+            <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+              {pdfBusy ? "…" : t("uploadEventPdf")}
+              <input
+                type="file"
+                accept="application/pdf"
+                className="hidden"
+                aria-label={t("uploadEventPdf")}
+                disabled={pdfBusy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setPdfBusy(true);
+                  try {
+                    if (isSiteAdmin) {
+                      const storageId = await upload(file);
+                      setSettings({ eventPdfStorageId: storageId });
+                    } else if (formId) {
+                      const url = await generateFormPdfUrl({ formId });
+                      const res = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": file.type || "application/pdf" },
+                        body: file,
+                      });
+                      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+                      const { storageId } = (await res.json()) as {
+                        storageId: Id<"_storage">;
+                      };
+                      await setEventPdf({ formId, storageId });
+                      setSettings({ eventPdfStorageId: storageId });
+                    }
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Failed");
+                  } finally {
+                    setPdfBusy(false);
+                  }
+                }}
+              />
+            </label>
+          ) : (
+            <span className="text-xs text-muted-foreground">{t("pdfSaveFirst")}</span>
+          )}
+        </div>
+      </div>
     </FormSection>
   );
 }

@@ -100,6 +100,7 @@ export function countsTowardQuota(reg: {
   status: RegistrationStatus;
   currentStepIndex: number;
   data: Record<string, unknown>;
+  step0Submitted?: boolean;
 }): boolean {
   if (
     reg.status === "rejected" ||
@@ -112,10 +113,16 @@ export function countsTowardQuota(reg: {
   // the wizard auto-starts on mount, so counting it would let abandoned
   // visits exhaust quota (the old engine persisted nothing until the
   // first step submitted). Once any value is saved, it counts.
+  // Autosaved drafts alone never count: only an actual step-0 submit
+  // (step0Submitted) or advancing past step 0 makes the row count.
+  // This prevents cheap quota squatting with one-character autosaves.
+  // Rows predating the flag (undefined) fall back to saved-progress.
   if (
     reg.status === "in_progress" &&
     reg.currentStepIndex === 0 &&
-    !hasSavedRegistrationProgress(reg.data)
+    (reg.step0Submitted === false ||
+      (reg.step0Submitted === undefined &&
+        !hasSavedRegistrationProgress(reg.data)))
   ) {
     return false;
   }

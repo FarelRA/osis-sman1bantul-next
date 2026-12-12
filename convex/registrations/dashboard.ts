@@ -104,10 +104,11 @@ const STATUS_RANK: Record<string, number> = {
   awaiting_document: 1,
   awaiting_payment_online: 2,
   awaiting_payment_offline: 3,
-  verified: 4,
-  rejected: 5,
-  expired: 6,
-  failed: 7,
+  pending_review: 4,
+  verified: 5,
+  rejected: 6,
+  expired: 7,
+  failed: 8,
 };
 
 export const listRegistrations = query({
@@ -501,6 +502,68 @@ export const rejectRegistration = mutation({
   },
 });
 
+/**
+ * Direct status correction (legacy inbox parity): an admin may reopen a
+ * mistakenly rejected/expired registration or park one back into
+ * in-progress. Verifying runs the normal assignment path.
+ */
+export const setRegistrationStatus = mutation({
+  args: {
+    registrationId: v.id("registrations"),
+    status: registrationStatusValidator,
+  },
+  returns: registrationStatusValidator,
+  handler: async (ctx, { registrationId, status }) => {
+    const { me, reg, form } = await loadForReview(ctx, registrationId);
+    if (reg.status === status) return reg.status;
+    if (status === "verified") {
+      await appendRegistrationEvent(ctx, reg, {
+        type: "approved",
+        actorKind: "admin",
+        actorId: me._id,
+        fromStatus: reg.status,
+        toStatus: "verified",
+        detail: "status set to verified by admin",
+      });
+      await verifyRegistration(ctx, reg, form);
+      const fresh = await ctx.db.get("registrations", registrationId);
+      return fresh?.status ?? ("verified" as const);
+    }
+    const terminal =
+      status === "rejected" || status === "expired" || status === "failed";
+    const patch: Record<string, unknown> = {
+      status,
+      completedAt: terminal || status === "pending_review" ? Date.now() : undefined,
+      updatedAt: Date.now(),
+    };
+    if (terminal || status === "pending_review") {
+      patch.expiresAt = undefined;
+      patch.expiryJobId = undefined;
+    }
+    await ctx.db.patch(reg._id, patch);
+    if (!terminal && status !== "pending_review") {
+      const expiresAt = expiresAtForStage(form, reg.currentStepIndex, Date.now());
+      if (expiresAt) {
+        const jobId = await ctx.scheduler.runAfter(
+          Math.max(0, expiresAt - Date.now()),
+          internal.registrations.internal.expireRegistration,
+          { registrationId },
+        );
+        await ctx.db.patch(reg._id, { expiresAt, expiryJobId: String(jobId) });
+      }
+    }
+    await appendRegistrationEvent(ctx, reg, {
+      type: "status_changed",
+      actorKind: "admin",
+      actorId: me._id,
+      fromStatus: reg.status,
+      toStatus: status,
+      detail: `status set to ${status} by admin`,
+    });
+    return status;
+  },
+});
+
 export const setAssignment = mutation({
   args: {
     registrationId: v.id("registrations"),
@@ -609,8 +672,10 @@ export const exportRows = query({
       "code", "status", "created_at", "current_step", "payment_method",
       "assigned_class", "assigned_gate",
       ...fields.map((f) => f.key),
-      "ai_document_status", "ai_document_confidence", "ai_document_issues",
-      "ai_payment_status", "ai_payment_confidence", "ai_payment_issues",
+      "document_url",
+      "payment_proof_url",
+      "ai_document_status", "ai_document_confidence", "ai_document_issues", "ai_document_detected",
+      "ai_payment_status", "ai_payment_confidence", "ai_payment_issues", "ai_payment_detected",
       "status_history",
     ];
     const regs = status
@@ -666,12 +731,28 @@ export const exportRows = query({
         r.assignedClass ?? "",
         r.assignedGate ?? "",
         ...fieldCells,
+        r.documentStorageId
+          ? ((await ctx.storage.getUrl(r.documentStorageId)) ?? "")
+          : "",
+        r.paymentProofStorageId
+          ? ((await ctx.storage.getUrl(r.paymentProofStorageId)) ?? "")
+          : "",
         doc?.status ?? "",
         doc ? String(doc.confidence) : "",
         doc?.issues.join("; ") ?? "",
+        doc
+          ? Object.entries(doc.detected)
+              .map(([k, v]) => `${k}=${v ?? ""}`)
+              .join("; ")
+          : "",
         pay?.status ?? "",
         pay ? String(pay.confidence) : "",
         pay?.issues.join("; ") ?? "",
+        pay
+          ? Object.entries(pay.detected)
+              .map(([k, v]) => `${k}=${v ?? ""}`)
+              .join("; ")
+          : "",
         events.map((e) => `${e.type}@${new Date(e.createdAt).toISOString()}`).join("; "),
       ]);
     }

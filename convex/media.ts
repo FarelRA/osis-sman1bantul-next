@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { requireFormAdminOrSite, requireSiteAdmin } from "./lib/authz";
 import {
@@ -204,9 +204,8 @@ export const setEventPdf = mutation({
     await requireFormAdminOrSite(ctx);
     const form = await ctx.db.get("forms", formId);
     if (!form) throw new Error("Form not found");
-    if (!form.settings.payment) {
-      throw new Error("Enable payment settings before attaching a guide PDF");
-    }
+    // Guide PDFs live at settings level (completion extras are not
+    // payment-scoped); no payment stage required.
     const meta = await getStorageMetadata(ctx, storageId);
     if (!meta) throw new Error("Uploaded file not found");
     const mime = meta.contentType ?? "";
@@ -216,10 +215,7 @@ export const setEventPdf = mutation({
       throw new Error("Guide must be a PDF under 10MB");
     }
     await ctx.db.patch(formId, {
-      settings: {
-        ...form.settings,
-        payment: { ...form.settings.payment, eventPdfStorageId: storageId },
-      },
+      settings: { ...form.settings, eventPdfStorageId: storageId },
     });
     return null;
   },
@@ -232,7 +228,26 @@ export const formPdfUrl = query({
   handler: async (ctx, { formId }) => {
     await requireFormAdminOrSite(ctx);
     const form = await ctx.db.get("forms", formId);
-    const sid = form?.settings.payment?.eventPdfStorageId;
+    const sid =
+      form?.settings.eventPdfStorageId ?? form?.settings.payment?.eventPdfStorageId;
     return sid ? await ctx.storage.getUrl(sid) : null;
+  },
+});
+
+/** Daily prune of expired upload-intent rows (crons.ts). */
+export const pruneExpiredUploadIntents = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const now = Date.now();
+    const rows = await ctx.db.query("uploadIntents").take(5000);
+    let deleted = 0;
+    for (const r of rows) {
+      if (r.expiresAt <= now) {
+        await ctx.db.delete(r._id);
+        deleted += 1;
+      }
+    }
+    return deleted;
   },
 });

@@ -97,7 +97,9 @@
     "errWrongPassword": "Incorrect password.",
     "passwordMinHint": "At least 8 characters.",
     "passkeyRemoved": "Passkey removed",
-    "retry": "Retry"
+    "retry": "Retry",
+    "displayName": "Display name",
+    "displayNameSaved": "Display name saved"
   },
   "Pending": {
     "title": "Waiting for an admin",
@@ -196,7 +198,8 @@
     "ticketTitle": "Your ticket",
     "ticketHint": "Show this QR at the door.",
     "registeredCount": "Registered",
-    "attendingCount": "Seats filled"
+    "attendingCount": "Seats filled",
+    "notFoundTicket": "Ticket not found."
   },
   "Organizations": {
     "clubsTitle": "Clubs",
@@ -336,7 +339,8 @@
     "allStationsHint": "Leave empty for access to all stations.",
     "save": "Save",
     "dismiss": "Dismiss",
-    "whatsappLabel": "WhatsApp"
+    "whatsappLabel": "WhatsApp",
+    "occupants": "Participants at this location"
   },
   "Admin": {
     "dashboard": "Dashboard",
@@ -489,7 +493,10 @@
     "activityTitle": "Activity title",
     "activityDescription": "Activity description",
     "range365Days": "365 days",
-    "searchRsvps": "Search RSVPs (name/phone/generation)"
+    "searchRsvps": "Search RSVPs (name/phone/generation)",
+    "downloadAllFiles": "Download all files",
+    "scanRsvpTicket": "Scan RSVP ticket",
+    "noFilesToDownload": "No files to download."
   },
   "Forms": {
     "title": "Forms",
@@ -570,7 +577,9 @@
     "merchEnabled": "Merchandise enabled",
     "pdfSaveFirst": "Save the form first, then upload the guide PDF.",
     "deleteForm": "Delete form",
-    "deleteFormConfirm": "Delete this form? Only works for forms without registrations."
+    "deleteFormConfirm": "Delete this form? Only works for forms without registrations.",
+    "requireApproval": "Manual committee approval",
+    "completionExtras": "Completion & links"
   },
   "Register": {
     "steps": "Step",
@@ -658,6 +667,11 @@
     "rejectDone": "Rejected",
     "autosaveFailed": "Your draft could not be saved automatically. Your latest changes are not on the server yet.",
     "restoreFailed": "This restore link is invalid, expired, or already used. Ask an admin for a new link, or start a new registration.",
-    "viewDetails": "Registration details"
+    "viewDetails": "Registration details",
+    "offlineQrHint": "Show this QR code when paying at the desk.",
+    "genericError": "Something went wrong. Please try again.",
+    "awaitingReview": "Awaiting committee approval",
+    "requireApproval": "Manual committee approval",
+    "completionExtras": "Completion & links"
   }
 }

@@ -34,17 +34,3 @@ export async function consume(
 ) {
   await rateLimiter.limit(ctx as never, name, { key, throws: true });
 }
-
-/** Read-only check for queries (queries cannot consume tokens). */
-export async function checkLimit(
-  ctx: Ctx,
-  name: "startRegistration" | "checkStatus" | "aiVerify" | "pageView" | "operatorOcr",
-  key: string,
-) {
-  const res = await rateLimiter.check(ctx as never, name, { key });
-  if (!res.ok) {
-    throw new Error(
-      `Rate limited${res.retryAfter ? `, retry after ${Math.ceil(res.retryAfter / 1000)}s` : ""}`,
-    );
-  }
-}

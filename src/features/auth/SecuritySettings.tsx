@@ -37,6 +37,15 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
   const [pwBusy, setPwBusy] = useState(false);
   const [emailBusy, setEmailBusy] = useState(false);
   const rememberPrefs = useMutation(api.email.rememberEmailPreferences);
+  const me = useQuery(api.users.getMe);
+  const setMyName = useMutation(api.users.setMyName);
+  const [displayName, setDisplayName] = useState("");
+  const [nameLoadedFor, setNameLoadedFor] = useState<string | null>(null);
+  if (me && nameLoadedFor !== me._id) {
+    setNameLoadedFor(me._id);
+    setDisplayName(me.name ?? "");
+  }
+  const [nameBusy, setNameBusy] = useState(false);
   const { theme } = useTheme();
 
   async function submitChangePassword() {
@@ -171,6 +180,39 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
   return (
     <main className="mx-auto w-full max-w-2xl space-y-6 px-4 py-8">
       <h1 className="text-2xl font-bold">{t("securityTitle")}</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("displayName")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (nameBusy || !displayName.trim()) return;
+              setNameBusy(true);
+              try {
+                await setMyName({ name: displayName });
+                toast.success(t("displayNameSaved"));
+              } catch {
+                toast.error(t("genericError"));
+              } finally {
+                setNameBusy(false);
+              }
+            }}
+          >
+            <Input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              aria-label={t("displayName")}
+              className="max-w-sm"
+            />
+            <Button type="submit" size="sm" disabled={nameBusy || !displayName.trim()}>
+              {t("displayName")}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

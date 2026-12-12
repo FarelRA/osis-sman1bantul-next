@@ -1,6 +1,6 @@
 import { v, ConvexError } from "convex/values";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
-import { mutation, query } from "../_generated/server";
+import { internalQuery, mutation, query } from "../_generated/server";
 import { components, internal } from "../_generated/api";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
@@ -11,7 +11,7 @@ import {
 } from "../lib/authz";
 import { normalizeValueForIndex } from "../lib/formValidation";
 import { consume } from "../lib/rateLimits";
-import { getStorageMetadata } from "../lib/storage";
+import { getStorageMetadata, storageReferenceCount } from "../lib/storage";
 import {
   operatorActionValidator,
   registrationStatusValidator,
@@ -582,6 +582,40 @@ const operatorEventTypeValidator = v.union(
   v.literal("location_exit"),
 );
 
+export const listOccupants = query({
+  args: { formId: v.id("forms"), locationId: v.id("formLocations") },
+  returns: v.array(
+    v.object({
+      id: v.id("registrations"),
+      code: v.string(),
+      name: v.string(),
+      status: registrationStatusValidator,
+      phone: v.union(v.string(), v.null()),
+      checkedInAt: v.union(v.number(), v.null()),
+      merchGivenAt: v.union(v.number(), v.null()),
+    }),
+  ),
+  handler: async (ctx, { formId, locationId }) => {
+    await requireStaffForm(ctx, formId);
+    const regs = await ctx.db
+      .query("registrations")
+      .withIndex("by_form_created", (q) => q.eq("formId", formId))
+      .take(5000);
+    return regs
+      .filter((r) => r.operatorState?.currentLocationId === locationId)
+      .slice(0, 200)
+      .map((r) => ({
+        id: r._id,
+        code: r.code,
+        name: r.identity.name,
+        status: r.status,
+        phone: r.identity.phone ?? null,
+        checkedInAt: r.operatorState?.checkedInAt ?? null,
+        merchGivenAt: r.operatorState?.merchGivenAt ?? null,
+      }));
+  },
+});
+
 export const getStats = query({
   args: {
     formId: v.id("forms"),
@@ -655,7 +689,7 @@ export const getStats = query({
           .query("operatorEvents")
           .withIndex("by_form_created", (q) => q.eq("formId", formId))
           .order("desc")
-          .take(20);
+          .take(100);
     const recentEvents = [];
     for (const ev of recentRaw) {
       const reg = await ctx.db.get("registrations", ev.registrationId);
@@ -1059,7 +1093,7 @@ export const listBroadcasts = query({
       .query("broadcasts")
       .withIndex("by_form_created", (q) => q.eq("formId", formId))
       .order("desc")
-      .take(20);
+      .take(100);
     const now = Date.now();
     return rows
       .filter((b) => b.expiresAt === undefined || b.expiresAt > now)
@@ -1160,6 +1194,15 @@ export const registerOcrIntent = mutation({
       .withIndex("by_storage", (q) => q.eq("storageId", storageId))
       .collect();
     if (existing.some((r) => r.scopeKey === scopeKey)) return null;
+    const refs = await storageReferenceCount(ctx, storageId, {
+      excludeUploadIntents: true,
+    });
+    if (refs > 0) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "File is already in use",
+      });
+    }
     await ctx.db.insert("uploadIntents", {
       storageId,
       scopeKey,
@@ -1195,8 +1238,18 @@ export const consumeOcr = mutation({
       throw new ConvexError({ code: "VALIDATION", message: "Photo must be an image under 10 MB" });
     }
     await consume(ctx, "operatorOcr", String(access.profile._id));
+    await ctx.db.delete(intent._id);
     return null;
   },
+});
+
+export const blobRefCountExcludingIntents = internalQuery({
+  args: { storageId: v.id("_storage") },
+  returns: v.number(),
+  handler: async (ctx, { storageId }) =>
+    await storageReferenceCount(ctx, storageId, {
+      excludeUploadIntents: true,
+    }),
 });
 
 export const generateOcrUploadUrl = mutation({

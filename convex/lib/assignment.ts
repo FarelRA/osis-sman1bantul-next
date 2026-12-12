@@ -1,4 +1,4 @@
-import type { GenericMutationCtx } from "convex/server";
+import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { countsTowardQuota } from "./registrationMachine";
 
@@ -75,7 +75,7 @@ export async function applyAssignment(
  * verified-heavy forms past 5000 registrations.
  */
 export async function countForQuota(
-  ctx: MutationCtx,
+  ctx: MutationCtx | GenericQueryCtx<DataModel>,
   formId: Id<"forms">,
   limit = 5000,
 ): Promise<number> {

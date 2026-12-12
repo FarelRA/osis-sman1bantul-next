@@ -1075,3 +1075,25 @@ describe("reaudit operator misc branches", () => {
     ).rejects.toThrow(/Invalid location/);
   });
 });
+
+describe("reaudit occupants", () => {
+  it("listOccupants returns participants currently at a location", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Aula",
+      sortOrder: 1,
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-OCCU0001" });
+    await admin.mutation(api.operator.operator.setLocation, {
+      registrationId: regId,
+      locationId: locId,
+    });
+    const occupants = await admin.query(api.operator.operator.listOccupants, {
+      formId,
+      locationId: locId,
+    });
+    expect(occupants.map((o) => o.code)).toEqual(["REG-OCCU0001"]);
+  });
+});

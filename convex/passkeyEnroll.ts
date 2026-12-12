@@ -74,6 +74,18 @@ export const startEnrollPasskey = mutation({
       });
     }
 
+    // Bind finish to this password step-up: a short-lived single-use
+    // row must exist when finishEnrollPasskey runs.
+    const prior = await ctx.db
+      .query("passkeyStepUps")
+      .withIndex("by_user", (q) => q.eq("userId", profile._id))
+      .collect();
+    for (const row of prior) await ctx.db.delete(row._id);
+    await ctx.db.insert("passkeyStepUps", {
+      userId: profile._id,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+
     const start = await ctx.runMutation(
       components.authPasskey.registration.startRegistrationForExistingUser,
       { verifiedUserId: userId },
@@ -104,12 +116,25 @@ export const finishEnrollPasskey = mutation({
   returns: finishResultValidator,
   handler: async (ctx, { response, origin, name }) => {
     const profile = await requireSignedIn(ctx);
+    const expectedRpId = rpIdForOrigin(origin);
+    const stepUps = await ctx.db
+      .query("passkeyStepUps")
+      .withIndex("by_user", (q) => q.eq("userId", profile._id))
+      .collect();
+    const valid = stepUps.some((r) => r.expiresAt > Date.now());
+    for (const row of stepUps) await ctx.db.delete(row._id);
+    if (!valid) {
+      throw new ConvexError({
+        code: "FORBIDDEN",
+        message: "Password step-up expired; start enrolment again",
+      });
+    }
     const result = await ctx.runMutation(
       components.authPasskey.registration
         ._internal_dangerous_finishRegistrationForExistingUser,
       {
         response,
-        expectedRpId: rpIdForOrigin(origin),
+        expectedRpId,
         expectedOrigin: origin,
         verifiedUserId: String(profile._id),
         name,

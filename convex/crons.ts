@@ -18,6 +18,12 @@ crons.interval(
 );
 
 crons.interval(
+  "prune expired upload intents",
+  { hours: 24 },
+  internal.media.pruneExpiredUploadIntents,
+);
+
+crons.interval(
   "purge terminal registrations",
   { hours: 24 },
   internal.analytics.purgeTerminalRegistrations,

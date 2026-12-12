@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { register } from "@convex-dev/rate-limiter/test";
 import { describe, expect, it } from "vitest";
 import schema from "../schema";
-import { checkLimit, clientKey, consume } from "./rateLimits";
+import { clientKey, consume } from "./rateLimits";
 import type { Ctx } from "./authz";
 
 const modules = import.meta.glob("../**/*.ts");
@@ -37,19 +37,18 @@ describe("clientKey", () => {
   });
 });
 
-describe("consume and checkLimit with the rate limiter component", () => {
+describe("consume with the rate limiter component", () => {
   function setup() {
     const t = convexTest(schema, modules);
     register(t);
     return t;
   }
 
-  it("checkLimit passes under the limit and consume throws past capacity", async () => {
+  it("consume throws past capacity; a different key still has tokens", async () => {
     const t = setup();
     // startRegistration: token bucket, capacity 20 (classroom NAT headroom).
     await t.run(async (ctx) => {
       const c = ctx as unknown as Ctx;
-      await checkLimit(c, "startRegistration", "key-a");
       for (let i = 0; i < 20; i++) await consume(c, "startRegistration", "key-a");
     });
     await expect(
@@ -59,11 +58,11 @@ describe("consume and checkLimit with the rate limiter component", () => {
     ).rejects.toThrow();
     // A different key still has tokens.
     await t.run(async (ctx) => {
-      await checkLimit(ctx as unknown as Ctx, "startRegistration", "key-b");
+      await consume(ctx as unknown as Ctx, "startRegistration", "key-b");
     });
   });
 
-  it("checkLimit throws a plain retry-after error when exhausted", async () => {
+  it("consume on an exhausted bucket throws", async () => {
     const t = setup();
     await t.run(async (ctx) => {
       const c = ctx as unknown as Ctx;
@@ -71,9 +70,9 @@ describe("consume and checkLimit with the rate limiter component", () => {
     });
     await expect(
       t.run(async (ctx) => {
-        await checkLimit(ctx as unknown as Ctx, "startRegistration", "key-x");
+        await consume(ctx as unknown as Ctx, "startRegistration", "key-x");
       }),
-    ).rejects.toThrow(/Rate limited/);
+    ).rejects.toThrow();
   });
 
   it("buckets are independent per name", async () => {
@@ -81,8 +80,8 @@ describe("consume and checkLimit with the rate limiter component", () => {
     await t.run(async (ctx) => {
       const c = ctx as unknown as Ctx;
       for (let i = 0; i < 5; i++) await consume(c, "startRegistration", "shared-key");
-      await checkLimit(c, "checkStatus", "shared-key");
-      await checkLimit(c, "aiVerify", "shared-key");
+      await consume(c, "checkStatus", "shared-key");
+      await consume(c, "aiVerify", "shared-key");
     });
   });
 });

@@ -675,9 +675,9 @@ describe("FormsDashboard builder completeness", () => {
     await user.click(screen.getByRole("button", { name: idMessages.Forms.saveForm }));
     await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
     const arg = mocks.upsert.mock.calls[0]?.[0] as {
-      form: { settings: { payment?: { eventPdfStorageId?: string } } };
+      form: { settings: { eventPdfStorageId?: string } };
     };
-    expect(arg.form.settings.payment?.eventPdfStorageId).toBe("pdf-storage-1");
+    expect(arg.form.settings.eventPdfStorageId).toBe("pdf-storage-1");
   });
 });
 

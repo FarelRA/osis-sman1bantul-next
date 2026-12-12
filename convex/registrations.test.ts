@@ -155,14 +155,13 @@ describe("registration engine (public flow)", () => {
     const first = await t.mutation(api.registrations.public.startRegistration, {
       formSlug: "pendaftaran-uji",
     });
-    // Saving progress is what consumes the single quota slot; an
-    // untouched step-0 visit (previous test in publicExpanded) does not.
+    // Submitting step 0 is what consumes the single quota slot; an
+    // untouched or autosave-only step-0 visit does not count.
     await t.mutation(api.registrations.public.saveStep, {
       code: first.code,
       claimToken: first.claimToken,
       stepIndex: 0,
       values: { full_name: "Satu", whatsapp: "081234567890" },
-      autosave: true,
     });
     await expect(
       t.mutation(api.registrations.public.startRegistration, {

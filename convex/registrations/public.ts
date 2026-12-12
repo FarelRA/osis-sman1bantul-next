@@ -58,6 +58,22 @@ async function scheduleExpiry(
 }
 
 /**
+ * Paused/archived forms and closed registration windows reject new
+ * submissions (final step saves and stage uploads). Autosave drafts
+ * while paused are still tolerated by callers that check first.
+ */
+function assertFormAccepting(form: Doc<"forms">): void {
+  const now = Date.now();
+  if (
+    form.status !== "active" ||
+    (form.opensAt !== undefined && now < form.opensAt) ||
+    (form.closesAt !== undefined && now > form.closesAt)
+  ) {
+    throw new ConvexError({ code: "FORM_CLOSED", message: "Form is not available" });
+  }
+}
+
+/**
  * A blob may only be attached to (or deleted by) the registration whose
  * claim-scoped upload intent was recorded right after its POST. Storage
  * IDs of public content are visible in page URLs, so mere knowledge of
@@ -96,7 +112,10 @@ async function validateStoredFile(
   const kindOk =
     mime.startsWith("image/") || (opts.pdfAllowed && mime === "application/pdf");
   if (!kindOk || meta.size > MAX_FILE_BYTES) {
-    await ctx.storage.delete(storageId);
+    const refs = await storageReferenceCount(ctx, storageId, {
+      excludeUploadIntents: true,
+    });
+    if (refs === 0) await ctx.storage.delete(storageId);
     throw new ConvexError({
       code: "VALIDATION",
       message: `File rejected (type=${mime || "unknown"}, size=${meta.size}). Max 5MB images${opts.pdfAllowed ? "/PDF" : ""}.`,
@@ -222,7 +241,6 @@ export const startRegistration = mutation({
     // Idempotent retry: a lost response must not mint a second
     // registration for the same browser attempt. The client supplies
     // both the attempt key and its claim token; the hash must match.
-    let terminalAttemptRetry = false;
     if (attemptKey && suppliedToken) {
       const existing = await ctx.db
         .query("registrations")
@@ -243,7 +261,11 @@ export const startRegistration = mutation({
       // failed restart) falls through to a fresh registration; the new
       // row is inserted without the attempt key so the index stays
       // unique for future retries.
-      terminalAttemptRetry = existing !== null;
+      if (existing) {
+        // Free the attempt key for the fresh row (inserted below with
+        // the same key) so a lost-response retry finds the live row.
+        await ctx.db.patch(existing._id, { attemptKey: undefined });
+      }
     }
     await consume(ctx, "startRegistration", await clientKey(ctx));
     const now = Date.now();
@@ -275,7 +297,8 @@ export const startRegistration = mutation({
       formId: form._id,
       code,
       claimTokenHash,
-      attemptKey: terminalAttemptRetry ? undefined : attemptKey,
+      step0Submitted: false,
+      attemptKey,
       status: "in_progress",
       currentStepIndex: 0,
       data: {},
@@ -382,7 +405,13 @@ export const saveStep = mutation({
     // An explicitly cleared field (empty string submitted for a known
     // key) deletes the saved value instead of silently keeping it.
     for (const key of Object.keys(args.values)) {
-      if (args.values[key] === "") delete merged[key];
+      const submitted = args.values[key];
+      if (
+        submitted === "" ||
+        (Array.isArray(submitted) && submitted.length === 0)
+      ) {
+        delete merged[key];
+      }
     }
     // Quota race guard: untouched step-0 rows do not count, so recheck at
     // the exact moment this registration starts counting (first saved
@@ -396,7 +425,13 @@ export const saveStep = mutation({
     if (
       form.quota > 0 &&
       !countsTowardQuota(reg) &&
-      countsTowardQuota({ ...reg, data: merged, currentStepIndex: prospectiveIndex })
+      countsTowardQuota({
+        ...reg,
+        data: merged,
+        currentStepIndex: prospectiveIndex,
+        step0Submitted:
+          reg.step0Submitted || (!args.autosave && args.stepIndex === 0),
+      })
     ) {
       const count = await countForQuota(ctx, form._id, form.quota);
       if (count >= form.quota) {
@@ -407,6 +442,9 @@ export const saveStep = mutation({
     await ctx.db.patch(reg._id, {
       data: merged as never,
       identity,
+      ...(args.stepIndex === 0 && !args.autosave
+        ? { step0Submitted: true }
+        : {}),
       updatedAt: Date.now(),
     });
     await rewriteValues(ctx, reg, form, merged);
@@ -465,6 +503,31 @@ export const saveStep = mutation({
     const nextStage = stageAt(form, nextIndex);
     if (!nextStage) throw new Error("No next stage");
 
+    if (!args.autosave) assertFormAccepting(form);
+
+    if (nextStage.kind === "complete" && form.settings.requireApproval) {
+      await ctx.db.patch(reg._id, {
+        currentStepIndex: nextIndex,
+        status: "pending_review",
+        completedAt: Date.now(),
+        expiresAt: undefined,
+        expiryJobId: undefined,
+        updatedAt: Date.now(),
+        ...(args.stepIndex === 0 ? { step0Submitted: true } : {}),
+      });
+      const updated = await ctx.db.get("registrations", reg._id);
+      if (updated) {
+        await appendRegistrationEvent(ctx, updated, {
+          type: "status_changed",
+          actorKind: "public",
+          fromStatus: reg.status,
+          toStatus: "pending_review",
+          detail: "submitted for manual approval",
+        });
+      }
+      return { status: "pending_review" as const, currentStepIndex: nextIndex, expiresAt: null };
+    }
+
     if (nextStage.kind === "complete") {
       await ctx.db.patch(reg._id, { currentStepIndex: nextIndex });
       const updated = await ctx.db.get("registrations", reg._id);
@@ -506,10 +569,76 @@ export const saveStep = mutation({
   },
 });
 
+/**
+ * Step back to an earlier form step so a typo (e.g. wrong phone) can be
+ * corrected in the same registration instead of requiring admin help.
+ * Values already saved stay in reg.data and prefill the earlier step.
+ */
+export const goBack = mutation({
+  args: { code: v.string(), claimToken: v.string(), stepIndex: v.number() },
+  returns: saveResult,
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const form = await ctx.db.get("forms", reg.formId);
+    if (!form) throw new Error("Form not found");
+    if (isTerminalStatus(reg.status) || reg.status === "pending_review") {
+      throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
+    }
+    const current = stageAt(form, reg.currentStepIndex);
+    if (!current || current.kind !== "form" || current.formStepIndex <= args.stepIndex) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "Cannot go back from here",
+        data: { fieldErrors: { _stage: "stage_mismatch" } },
+      });
+    }
+    let targetIndex: number | null = null;
+    for (let i = 0; i < totalStages(form); i += 1) {
+      const s = stageAt(form, i);
+      if (s?.kind === "form" && s.formStepIndex === args.stepIndex) {
+        targetIndex = i;
+        break;
+      }
+    }
+    if (targetIndex === null) {
+      throw new ConvexError({ code: "VALIDATION", message: "Step not found" });
+    }
+    await ctx.db.patch(reg._id, {
+      currentStepIndex: targetIndex,
+      status: "in_progress",
+      updatedAt: Date.now(),
+    });
+    const fresh = await ctx.db.get("registrations", reg._id);
+    if (fresh) {
+      await appendRegistrationEvent(ctx, fresh, {
+        type: "status_changed",
+        actorKind: "public",
+        fromStatus: reg.status,
+        toStatus: "in_progress",
+        detail: `went back to step ${args.stepIndex}`,
+      });
+    }
+    const expiresAt = expiresAtForStage(form, targetIndex, Date.now());
+    if (fresh) await scheduleExpiry(ctx, fresh, expiresAt);
+    return { status: "in_progress" as const, currentStepIndex: targetIndex, expiresAt };
+  },
+});
+
 async function advanceFromDocument(ctx: MutationCtx, reg: Doc<"registrations">, form: Doc<"forms">) {
   const nextIndex = reg.currentStepIndex + 1;
   const nextStage = stageAt(form, nextIndex);
   if (!nextStage) return;
+  if (nextStage.kind === "complete" && form.settings.requireApproval) {
+    await ctx.db.patch(reg._id, {
+      currentStepIndex: nextIndex,
+      status: "pending_review",
+      completedAt: Date.now(),
+      expiresAt: undefined,
+      expiryJobId: undefined,
+      updatedAt: Date.now(),
+    });
+    return;
+  }
   if (nextStage.kind === "complete") {
     await verifyRegistration(ctx, reg, form);
     return;
@@ -538,6 +667,7 @@ export const attachDocument = mutation({
     if (isTerminalStatus(reg.status)) {
       throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
     }
+    assertFormAccepting(form);
     const stage = stageAt(form, reg.currentStepIndex);
     if (!stage || stage.kind !== "document") {
       throw new ConvexError({ code: "VALIDATION", message: "Not at document stage" });
@@ -548,7 +678,16 @@ export const attachDocument = mutation({
       updatedAt: Date.now(),
     });
     if (reg.documentStorageId && reg.documentStorageId !== args.storageId) {
-      await ctx.storage.delete(reg.documentStorageId);
+      const refs = await storageReferenceCount(ctx, reg.documentStorageId, {
+        excludeUploadIntents: true,
+      });
+      const ownRefs =
+        1 +
+        (reg.paymentProofStorageId === reg.documentStorageId ? 1 : 0) +
+        Object.values(reg.data).filter((v) => v === reg.documentStorageId).length;
+      if (refs <= ownRefs) {
+        await ctx.storage.delete(reg.documentStorageId).catch(() => undefined);
+      }
     }
     const fresh = await ctx.db.get("registrations", reg._id);
     if (!fresh) throw new Error("Registration vanished");
@@ -591,6 +730,7 @@ export const savePaymentMethod = mutation({
     if (isTerminalStatus(reg.status)) {
       throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
     }
+    assertFormAccepting(form);
     const stage = stageAt(form, reg.currentStepIndex);
     if (!stage || stage.kind !== "payment") {
       throw new ConvexError({ code: "VALIDATION", message: "Not at payment stage" });
@@ -652,6 +792,7 @@ export const attachPaymentProof = mutation({
     if (isTerminalStatus(reg.status)) {
       throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
     }
+    assertFormAccepting(form);
     const stage = stageAt(form, reg.currentStepIndex);
     if (!stage || stage.kind !== "payment") {
       throw new ConvexError({ code: "VALIDATION", message: "Not at payment stage" });
@@ -668,7 +809,16 @@ export const attachPaymentProof = mutation({
       updatedAt: Date.now(),
     });
     if (reg.paymentProofStorageId && reg.paymentProofStorageId !== args.storageId) {
-      await ctx.storage.delete(reg.paymentProofStorageId);
+      const refs = await storageReferenceCount(ctx, reg.paymentProofStorageId, {
+        excludeUploadIntents: true,
+      });
+      const ownRefs =
+        1 +
+        (reg.documentStorageId === reg.paymentProofStorageId ? 1 : 0) +
+        Object.values(reg.data).filter((v) => v === reg.paymentProofStorageId).length;
+      if (refs <= ownRefs) {
+        await ctx.storage.delete(reg.paymentProofStorageId).catch(() => undefined);
+      }
     }
     await appendRegistrationEvent(ctx, reg, {
       type: "payment_uploaded",
@@ -728,6 +878,19 @@ export const registerUploadIntent = mutation({
       .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
       .collect();
     if (existing.some((r) => r.scopeKey === scopeKey)) return null;
+    // Freshness alone does not prove ownership: a blob already
+    // referenced anywhere (e.g. a just-published public image whose
+    // storage ID is visible in page URLs) must never be intent-bound
+    // for attachment/replacement deletion by someone else.
+    const refs = await storageReferenceCount(ctx, args.storageId, {
+      excludeUploadIntents: true,
+    });
+    if (refs > 0) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "File is already in use",
+      });
+    }
     await ctx.db.insert("uploadIntents", {
       storageId: args.storageId,
       scopeKey,
@@ -962,7 +1125,11 @@ export const redeemRestoreToken = mutation({
         message: "Restore link is invalid or expired",
       });
     }
-    await ctx.db.patch(row._id, { usedAt: Date.now() });
+    // First use stamps usedAt; grace re-redeems keep the original stamp
+    // so the 5-minute window cannot be chained indefinitely.
+    if (!graceReuse) {
+      await ctx.db.patch(row._id, { usedAt: Date.now() });
+    }
     const reg = await ctx.db.get("registrations", row.registrationId);
     if (!reg) throw new Error("Registration not found");
     const form = await ctx.db.get("forms", reg.formId);

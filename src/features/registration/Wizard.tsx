@@ -52,6 +52,9 @@ export type PublicForm = {
     eventPdfUrl: string | null;
   } | null;
   hasAssignment: boolean;
+  completionMessage: LocalizedString | null;
+  whatsappGroupLink: string | null;
+  eventPdfUrl: string | null;
 };
 
 type Claim = { code: string; claimToken: string };
@@ -338,6 +341,7 @@ type Mine = {
     | "awaiting_payment_online"
     | "awaiting_payment_offline"
     | "verified"
+    | "pending_review"
     | "rejected"
     | "expired"
     | "failed";
@@ -424,6 +428,24 @@ function StageBody({
     );
   }
 
+  if (mine.status === "pending_review") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("awaitingReview")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            {t("yourCode")}: <strong>{mine.code}</strong>
+          </p>
+          {mine.reviewerNote ? (
+            <p className="text-muted-foreground">{mine.reviewerNote}</p>
+          ) : null}
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (mine.stage.kind === "complete" || mine.status === "verified") {
     return <Completion form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
   }
@@ -504,10 +526,12 @@ function FormStage({
 }) {
   const t = useTranslations("Register");
   const saveStep = useMutation(api.registrations.public.saveStep);
+  const goBack = useMutation(api.registrations.public.goBack);
   const uploadFile = useClaimUpload(code, claimToken);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [fileIds, setFileIds] = useState<Record<string, Id<"_storage">>>({});
+  const fileIdsRef = useRef<Record<string, Id<"_storage">>>({});
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepIndex = mine.stage.formStepIndex ?? 0;
   const step = form.steps[stepIndex];
@@ -524,7 +548,10 @@ function FormStage({
     try {
       const clean: Record<string, RegistrationDataValue> = {};
       for (const [k, v] of Object.entries(values)) {
-        if (v !== "__uploaded__" && v !== undefined) clean[k] = v;
+        if (v === "__uploaded__") continue;
+        // Cleared fields arrive as undefined (number) or [] (checkbox):
+        // send "" for keys the server already holds so it deletes them.
+        clean[k] = v === undefined ? "" : v;
       }
       await saveStep({
         code,
@@ -557,14 +584,17 @@ function FormStage({
     autosaveTimer.current = setTimeout(() => {
       const clean: Record<string, RegistrationDataValue> = {};
       for (const [k, v] of Object.entries(values)) {
-        if (v !== "__uploaded__" && v !== undefined) clean[k] = v;
+        if (v === "__uploaded__") continue;
+        // Cleared fields arrive as undefined (number) or [] (checkbox):
+        // send "" for keys the server already holds so it deletes them.
+        clean[k] = v === undefined ? "" : v;
       }
       void saveStep({
         code,
         claimToken,
         stepIndex,
         values: clean,
-        fileStorageIds: fileIds,
+        fileStorageIds: fileIdsRef.current,
         autosave: true,
       })
         .then(() => setAutosaveFailed(false))
@@ -580,7 +610,8 @@ function FormStage({
 
   async function onFileSelected(fieldKey: string, file: File) {
     const storageId = await uploadFile(file);
-    setFileIds((prev) => ({ ...prev, [fieldKey]: storageId }));
+    fileIdsRef.current = { ...fileIdsRef.current, [fieldKey]: storageId };
+    setFileIds(fileIdsRef.current);
   }
 
   return (
@@ -597,6 +628,25 @@ function FormStage({
           submitLabel={t("continue")}
           serverErrors={serverErrors}
         />
+        {stepIndex > 0 ? (
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await goBack({ code, claimToken, stepIndex: stepIndex - 1 });
+                } catch (e) {
+                  setServerErrors({
+                    _form: e instanceof Error ? e.message : t("uploading"),
+                  });
+                }
+              }}
+            >
+              {t("back")}
+            </Button>
+          </div>
+        ) : null}
         {autosaveFailed ? (
           <p role="status" className="mt-4 text-sm text-destructive">
             {t("autosaveFailed")}
@@ -721,15 +771,16 @@ function DocumentStage({
           </p>
         ) : null}
         <UploadControl
+          accept="image/*,application/pdf"
           label={t("uploadId")}
           busy={busy}
           onFile={async (file) => {
             setBusy(true);
             setUploadError(null);
             try {
-              setReplacedAt(Date.now());
               const storageId = await uploadFile(file);
               await attach({ code, claimToken, storageId });
+              setReplacedAt(Date.now());
             } catch (e) {
               setUploadError(e instanceof Error ? e.message : t("uploading"));
             } finally {
@@ -810,7 +861,36 @@ function PaymentStage({
               {t("offline")}
             </Button>
           </div>
-        ) : mine.paymentMethod === "online" ? (
+        ) : mine.paymentMethod ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">
+              {mine.paymentMethod === "online" ? t("online") : t("offline")}
+            </span>
+            {mine.paymentMethod === "online" && payment.offlineEnabled ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={methodBusy}
+                onClick={() => void chooseMethod("offline")}
+              >
+                {t("offline")}
+              </Button>
+            ) : null}
+            {mine.paymentMethod === "offline" && payment.onlineEnabled ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={methodBusy}
+                onClick={() => void chooseMethod("online")}
+              >
+                {t("online")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {false ? null : mine.paymentMethod === "online" ? (
           <div className="space-y-4">
             <ul className="space-y-2">
               {payment.accounts.map((a) => (
@@ -854,9 +934,9 @@ function PaymentStage({
                 setBusy(true);
                 setUploadError(null);
                 try {
-                  setReplacedAt(Date.now());
                   const storageId = await uploadFile(file);
                   await attachProof({ code, claimToken, storageId });
+                  setReplacedAt(Date.now());
                 } catch (e) {
                   setUploadError(e instanceof Error ? e.message : t("uploading"));
                 } finally {
@@ -871,6 +951,12 @@ function PaymentStage({
             <p><strong>{t("hours")}:</strong> {payment.offline.hours}</p>
             <p><strong>{t("deadline")}:</strong> {new Date(payment.offline.deadline).toLocaleString(locale === "en" ? "en-US" : "id-ID")}</p>
             <p className="text-muted-foreground">{t("awaitingOffline")}</p>
+            <div className="space-y-2 pt-2">
+              <div className="inline-block rounded-xl bg-white p-3">
+                <QRCodeCanvas value={mine.code} size={120} />
+              </div>
+              <p className="text-xs text-muted-foreground">{t("offlineQrHint")}</p>
+            </div>
           </div>
         ) : null}
       </CardContent>
@@ -882,10 +968,12 @@ function UploadControl({
   label,
   busy,
   onFile,
+  accept = "image/*",
 }: {
   label: string;
   busy: boolean;
   onFile: (file: File) => Promise<void>;
+  accept?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
@@ -895,7 +983,7 @@ function UploadControl({
         ref={inputRef}
         id="wizard-upload"
         type="file"
-        accept="image/*"
+        accept={accept}
         disabled={busy}
         onChange={async (e) => {
           const file = e.target.files?.[0];
@@ -948,7 +1036,7 @@ function Completion({
   }
 
   const completionMessage: LocalizedString | undefined =
-    form.payment?.completionMessage;
+    form.completionMessage ?? form.payment?.completionMessage ?? undefined;
 
   return (
     <Card>
@@ -991,16 +1079,24 @@ function Completion({
           <Button type="button" variant="outline" onClick={downloadQr}>
             {t("downloadQr")}
           </Button>
-          {form.payment?.whatsappGroupLink ? (
+          {(form.whatsappGroupLink ?? form.payment?.whatsappGroupLink) ? (
             <Button asChild>
-              <a href={form.payment.whatsappGroupLink} target="_blank" rel="noreferrer">
+              <a
+                href={(form.whatsappGroupLink ?? form.payment?.whatsappGroupLink) as string}
+                target="_blank"
+                rel="noreferrer"
+              >
                 {t("whatsappGroup")}
               </a>
             </Button>
           ) : null}
-          {form.payment?.eventPdfUrl ? (
+          {(form.eventPdfUrl ?? form.payment?.eventPdfUrl) ? (
             <Button asChild variant="outline">
-              <a href={form.payment.eventPdfUrl} target="_blank" rel="noreferrer">
+              <a
+                href={(form.eventPdfUrl ?? form.payment?.eventPdfUrl) as string}
+                target="_blank"
+                rel="noreferrer"
+              >
                 {t("downloadPdf")}
               </a>
             </Button>

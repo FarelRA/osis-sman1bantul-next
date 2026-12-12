@@ -356,3 +356,22 @@ describe("stale verdict binding", () => {
     expect(rows[0]?.issues).toContain("stale verdict ignored");
   });
 });
+
+describe("requireApproval after document AI pass", () => {
+  it("parks the registration in pending_review instead of verifying", async () => {
+    const t = setup();
+    const settings = {
+      ...advancedSettings,
+      requireApproval: true,
+      payment: undefined,
+    };
+    const { registrationId } = await seed(t, { settings });
+    await t.mutation(internal.registrations.internal.applyAiResult, {
+      registrationId,
+      kind: "student_id",
+      outcome: scored(true),
+    });
+    const reg = await regRow(t, registrationId);
+    expect(reg?.status).toBe("pending_review");
+  });
+});

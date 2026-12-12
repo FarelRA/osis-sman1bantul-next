@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   deleteBroadcast: vi.fn(),
   importDesk: vi.fn(),
   fetchQuery: vi.fn(),
+  occupants: { current: [] as unknown },
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -32,6 +33,7 @@ vi.mock("convex/react", async () => {
       if (name === "operator/operator:getStats") return mocks.stats.current;
       if (name === "operator/operator:listBroadcasts") return mocks.broadcasts.current;
       if (name === "operator/operator:deskNumberCount") return mocks.deskCount.current;
+      if (name === "operator/operator:listOccupants") return mocks.occupants.current;
       if (
         name === "operator/operator:exportAttendees" ||
         name === "operator/operator:exportOperatorEvents"
@@ -254,7 +256,11 @@ describe("OperatorConsole location drill-down", () => {
     };
     const user = userEvent.setup();
     renderConsole();
-    await user.click(screen.getByRole("button", { name: new RegExp("Gerbang 1") }));
+    await user.click(
+      screen.getByRole("button", {
+        name: new RegExp(`${idMessages.Operator.occupancy}: Gerbang 1`),
+      }),
+    );
     expect(screen.getByText("Budi")).toBeInTheDocument();
     expect(screen.queryByText("Ani")).not.toBeInTheDocument();
   });
@@ -271,5 +277,28 @@ describe("OperatorConsole reaudit exports", () => {
     renderConsole();
     await user.click(screen.getByRole("button", { name: idMessages.Operator.exportAttendees }));
     await waitFor(() => expect(mocks.fetchQuery).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("OperatorConsole roster", () => {
+  it("clicking a location name opens the occupant roster", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.broadcasts.current = [];
+    mocks.deskCount.current = 0;
+    mocks.occupants.current = [
+      { id: "r1", code: "REG-1", name: "Penghuni Satu", status: "verified", phone: null, checkedInAt: 5, merchGivenAt: null },
+    ];
+    mocks.stats.current = {
+      total: 1,
+      byStatus: {},
+      checkedIn: 1,
+      merchGiven: 0,
+      locations: [{ locationId: "loc1", name: "Gerbang 1", count: 1 }],
+      recentEvents: [],
+    };
+    const user = userEvent.setup();
+    renderConsole();
+    await user.click(screen.getByRole("button", { name: "Gerbang 1" }));
+    expect(await screen.findByText("Penghuni Satu")).toBeInTheDocument();
   });
 });

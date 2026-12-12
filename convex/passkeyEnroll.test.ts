@@ -88,6 +88,10 @@ describe("passkey enrolment", () => {
       t.mutation(api.passkeyEnroll.finishEnrollPasskey, { response: bogusResponse(), origin: CANONICAL }),
     ).rejects.toThrow(/Sign in required/);
     const client = await signInAsRole(t, "user@example.com", "pending");
+    await client.mutation(api.passkeyEnroll.startEnrollPasskey, {
+      password: PASSWORD,
+      origin: CANONICAL,
+    });
     const result = await client.mutation(api.passkeyEnroll.finishEnrollPasskey, {
       response: bogusResponse(),
       origin: CANONICAL,
@@ -105,5 +109,26 @@ describe("passkey enrolment", () => {
         origin: "https://evil.example",
       }),
     ).rejects.toThrow(/not allowed|INVALID_ORIGIN|origin/i);
+  });
+});
+
+describe("passkey step-up binding", () => {
+  it("finishEnroll refuses an expired password step-up", async () => {
+    const t = setupAuthTest();
+    const client = await signInAsRole(t, "stepup@example.com", "pending");
+    await client.mutation(api.passkeyEnroll.startEnrollPasskey, {
+      password: PASSWORD,
+      origin: CANONICAL,
+    });
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("passkeyStepUps").collect();
+      for (const r of rows) await ctx.db.patch(r._id, { expiresAt: Date.now() - 1000 });
+    });
+    await expect(
+      client.mutation(api.passkeyEnroll.finishEnrollPasskey, {
+        response: bogusResponse(),
+        origin: CANONICAL,
+      }),
+    ).rejects.toThrow(/step-up expired/);
   });
 });

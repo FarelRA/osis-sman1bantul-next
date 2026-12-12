@@ -208,7 +208,7 @@ describe("OperatorScanner", () => {
 });
 
 describe("OperatorScanner actions and search", () => {
-  it("searches manually, opens a result, and gives merch without a station list", async () => {
+  it("searches manually, auto-opens a single hit, and gives merch without a station list", async () => {
     mocks.staff.current = leadStaff;
     mocks.locations.current = [];
     mocks.search.current = [participant];
@@ -216,11 +216,6 @@ describe("OperatorScanner actions and search", () => {
     renderScanner();
     await user.type(screen.getByLabelText(/Cari/), "budi");
     await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[1] as HTMLElement);
-    const resultButton = screen
-      .getAllByRole("button")
-      .find((b) => b.textContent?.includes("Budi Santoso") && b.textContent?.includes("REG-AAA0000001"));
-    expect(resultButton).toBeDefined();
-    await user.click(resultButton as HTMLElement);
     await waitFor(() => expect(screen.getByText(/Nomor meja: A7/)).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.merch) }));
     await waitFor(() =>

@@ -64,6 +64,14 @@ export default async function EventDetailPage({ params }: { params: Params }) {
   if (!data) notFound();
 
   const { event } = data;
+  // CTA only when an ACTIVE form is attached (context lookup), so a
+  // deleted/archived target never renders a dead-link button.
+  const linkedForm = event.formSlug
+    ? await serverQuery(api.forms.forms.getPublicFormByContext, {
+        kind: "event",
+        refId: event.slug,
+      }).catch(() => null)
+    : null;
   // Render in place with the resolved locale instead of redirecting:
   // the school-domain proxy 500s on 3xx upstream responses.
   if (event.resolvedLocale !== locale) {
@@ -97,10 +105,10 @@ export default async function EventDetailPage({ params }: { params: Params }) {
           <Markdown>{data.contentMarkdown}</Markdown>
         </div>
       ) : null}
-      {event.formSlug ? (
+      {linkedForm ? (
         <div className="mt-10">
           <Button asChild size="lg">
-            <Link href={{ pathname: "/register/[formSlug]", params: { formSlug: event.formSlug } }}>
+            <Link href={{ pathname: "/register/[formSlug]", params: { formSlug: linkedForm.slug } }}>
               {t("register")}
             </Link>
           </Button>

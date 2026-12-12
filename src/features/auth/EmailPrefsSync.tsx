@@ -18,6 +18,7 @@ export function EmailPrefsSync() {
   const { theme } = useTheme();
   const remember = useMutation(api.email.rememberEmailPreferences);
   const lastKey = useRef("");
+  const generation = useRef(0);
   const email = me?.email ?? null;
 
   useEffect(() => {
@@ -28,6 +29,7 @@ export function EmailPrefsSync() {
     const key = `${email}|${locale}|${normalizedTheme}|${origin}`;
     if (lastKey.current === key) return;
     lastKey.current = key;
+    const gen = ++generation.current;
     const payload = {
       email,
       locale: (locale === "en" ? "en" : "id") as "en" | "id",
@@ -39,6 +41,8 @@ export function EmailPrefsSync() {
       // The effect will not re-run on its own after a transient failure,
       // so retry once after a short backoff.
       setTimeout(() => {
+        // A newer preference superseded this payload during backoff.
+        if (generation.current !== gen) return;
         if (lastKey.current === key) return;
         lastKey.current = key;
         void remember(payload).catch(() => {

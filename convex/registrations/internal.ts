@@ -97,11 +97,14 @@ export const applyAiResult = internalMutation({
       kind === "student_id" ? reg.documentStorageId : reg.paymentProofStorageId;
     const storageMatches =
       expectedStorageId === undefined || expectedStorageId === currentBlob;
-    // Error outcomes (gateway/config failures) are always recorded for
-    // observability; only scored verdicts are stage/storage-bound.
+    // Error outcomes (gateway/config failures) are recorded for
+    // observability, but a verdict for a replaced blob is stale for
+    // every outcome kind; stage binding applies to scored verdicts.
+    const blobStale =
+      expectedStorageId !== undefined && !storageMatches;
     if (
-      outcome.status === "scored" &&
-      (!kindMatchesStage || !storageMatches)
+      blobStale ||
+      (outcome.status === "scored" && !kindMatchesStage)
     ) {
       await ctx.db.insert("aiVerifications", {
         registrationId: reg._id,
@@ -250,6 +253,17 @@ async function advanceAfterDocument(
   const nextIndex = reg.currentStepIndex + 1;
   const nextStage = stageAt(form, nextIndex);
   if (!nextStage) return;
+  if (nextStage.kind === "complete" && form.settings.requireApproval) {
+    await ctx.db.patch(reg._id, {
+      currentStepIndex: nextIndex,
+      status: "pending_review",
+      completedAt: Date.now(),
+      expiresAt: undefined,
+      expiryJobId: undefined,
+      updatedAt: Date.now(),
+    });
+    return;
+  }
   if (nextStage.kind === "complete") {
     await verifyRegistration(ctx, reg, form);
     return;

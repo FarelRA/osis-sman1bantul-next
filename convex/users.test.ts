@@ -182,3 +182,31 @@ describe("claimRole admin guard", () => {
     expect((await asUser.query(api.users.getMe, {}))?.role).toBe("form_admin");
   });
 });
+
+describe("setMyName", () => {
+  test("updates the caller's display name", async () => {
+    const t = setup();
+    const asUser = await signInAs(t, "named@example.com");
+    await asUser.mutation(api.users.setMyName, { name: "  Nama Panggilan  " });
+    expect((await asUser.query(api.users.getMe, {}))?.name).toBe("Nama Panggilan");
+    await expect(
+      asUser.mutation(api.users.setMyName, { name: "   " }),
+    ).rejects.toThrow(/Name is required/);
+  });
+});
+
+describe("listAssignableUsers filter", () => {
+  test("includes pending and operator users, excludes admins", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const adminMe = await asAdmin.query(api.users.getMe, {});
+    const asGuest = await signInAs(t, "assignable@example.com");
+    await asGuest.mutation(api.users.claimRole, {});
+    const guestMe = await asGuest.query(api.users.getMe, {});
+    const list = await asAdmin.query(api.users.listAssignableUsers, {});
+    const ids = list.map((u) => u._id);
+    expect(ids).toContain(guestMe!._id);
+    expect(ids).not.toContain(adminMe!._id);
+  });
+});

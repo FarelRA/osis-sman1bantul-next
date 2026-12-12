@@ -26,6 +26,7 @@ export function StatusCheck({
     formTitle: { id: string; en?: string };
   } | null>(null);
   const [searched, setSearched] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const ranInitial = useRef(false);
 
@@ -33,10 +34,12 @@ export function StatusCheck({
     const normalized = rawCode.trim().toUpperCase();
     if (!normalized) return;
     setBusy(true);
+    setLookupFailed(false);
     try {
       setResult(await checkStatus({ code: normalized }));
     } catch {
       setResult(null);
+      setLookupFailed(true);
     } finally {
       setSearched(true);
       setBusy(false);
@@ -84,15 +87,25 @@ export function StatusCheck({
             <Input
               id="status-code"
               value={codeInput}
-              onChange={(e) => setCodeInput(e.target.value)}
+              onChange={(e) => {
+                setCodeInput(e.target.value);
+                setResult(null);
+                setSearched(false);
+                setLookupFailed(false);
+              }}
               placeholder="REG-XXXXXXXXXX"
               required
             />
           </div>
           <Button type="submit" className="w-full" disabled={busy}>{t("statusCheck")}</Button>
         </form>
-        {searched && result === null ? (
+        {searched && result === null && !lookupFailed ? (
           <p className="text-sm text-muted-foreground">{t("statusNotFound")}</p>
+        ) : null}
+        {lookupFailed ? (
+          <p role="alert" className="text-sm text-destructive">
+            {t("genericError")}
+          </p>
         ) : null}
         {result ? (
           <div className="flex items-center justify-between rounded-lg border px-3 py-2">

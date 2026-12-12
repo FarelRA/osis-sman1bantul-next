@@ -3,7 +3,7 @@
 import { v } from "convex/values";
 import { z } from "zod";
 import { action } from "../_generated/server";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import { generateStructured } from "../ai/verify";
 import type { Id } from "../_generated/dataModel";
 
@@ -114,7 +114,17 @@ export const extractIdText = action({
       }
       return { code, studentNumber, text };
     } finally {
-      await ctx.storage.delete(storageId as Id<"_storage">).catch(() => undefined);
+      // Delete only when nothing else references the blob: the intent
+      // was consumed at gate time, so any remaining reference means the
+      // blob was repurposed/attached elsewhere and must survive.
+      const refs = await ctx
+        .runQuery(internal.operator.operator.blobRefCountExcludingIntents, {
+          storageId,
+        })
+        .catch(() => 1);
+      if (refs === 0) {
+        await ctx.storage.delete(storageId as Id<"_storage">).catch(() => undefined);
+      }
     }
   },
 });

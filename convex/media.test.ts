@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupAuthTest, signInAsRole } from "@/test/convexAuthHarness";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { referencedStorageIds, storageReferenceCount } from "./lib/storage";
 
 afterEach(() => {
@@ -418,12 +418,12 @@ describe("media reaudit hardening", () => {
     expect(typeof pdfUrl).toBe("string");
     expect(pdfUrl!.length).toBeGreaterThan(10);
     const form = await t.run(async (ctx) => ctx.db.get("forms", formId));
-    expect(form?.settings.payment?.eventPdfStorageId).toBe(storageId);
+    expect(form?.settings.eventPdfStorageId).toBe(storageId);
   });
 });
 
 describe("media PDF guards", () => {
-  it("setEventPdf requires payment settings; formPdfUrl is null when unset", async () => {
+  it("setEventPdf attaches without payment settings; formPdfUrl is null when unset", async () => {
     const t = setupAuthTest();
     const admin = await signInAsRole(t, "sa@example.com", "site_admin");
     const me = await admin.query(api.users.getMe, {});
@@ -448,9 +448,9 @@ describe("media PDF guards", () => {
     const storageId = await t.run(async (ctx) =>
       ctx.storage.store(new Blob(["%PDF"], { type: "application/pdf" })),
     );
-    await expect(
-      admin.mutation(api.media.setEventPdf, { formId, storageId }),
-    ).rejects.toThrow(/Enable payment settings/);
+    await admin.mutation(api.media.setEventPdf, { formId, storageId });
+    const after = await t.run(async (ctx) => ctx.db.get("forms", formId));
+    expect(after?.settings.eventPdfStorageId).toBe(storageId);
   });
 });
 
@@ -473,5 +473,43 @@ describe("media delete guard", () => {
       admin.mutation(api.media.deleteAsset, { id: assetId }),
     ).rejects.toThrow(/still used/);
     expect(await blobUrl(t, storageId)).not.toBeNull();
+  });
+});
+
+describe("upload intent pruning", () => {
+  it("prunes only expired intent rows", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    const blobId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })),
+    );
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "prune-form",
+        title: { id: "P" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.insert("uploadIntents", {
+        storageId: blobId, scopeKey: "reg:old", formId, purpose: "registration",
+        createdAt: 1, expiresAt: 2,
+      });
+      await ctx.db.insert("uploadIntents", {
+        storageId: blobId, scopeKey: "reg:new", formId, purpose: "registration",
+        createdAt: 1, expiresAt: Date.now() + 100000,
+      });
+    });
+    const deleted = await t.mutation(internal.media.pruneExpiredUploadIntents, {});
+    expect(deleted).toBe(1);
+    const remaining = await t.run(async (ctx) => ctx.db.query("uploadIntents").collect());
+    expect(remaining).toHaveLength(1);
   });
 });

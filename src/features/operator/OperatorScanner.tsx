@@ -80,9 +80,17 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const [participantOverride, setParticipantOverride] = useState<Participant | null>(null);
   const [codeSearched, setCodeSearched] = useState(false);
   const [searchSearched, setSearchSearched] = useState(false);
-  const [recentScans, setRecentScans] = useState<
-    Array<{ code: string; name: string; action: string; at: number }>
-  >([]);
+  const recentKey = `osis:recent-scans:${formId}`;
+  type RecentScan = { code: string; name: string; action: string; at: number };
+  const [recentScans, setRecentScans] = useState<RecentScan[]>(() => {
+    try {
+      const raw = localStorage.getItem(recentKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? (parsed as RecentScan[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [note, setNote] = useState("");
   const [scanning, setScanning] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -137,6 +145,19 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
 
   const participant: Participant | null =
     participantOverride ?? lookupQuery ?? null;
+
+  const autoOpenedFor = useRef<string | null>(null);
+  if (
+    !participantOverride &&
+    !lookupQuery &&
+    searchSearched &&
+    searchQuery &&
+    searchQuery.length === 1 &&
+    autoOpenedFor.current !== searchQuery[0]?.id
+  ) {
+    autoOpenedFor.current = searchQuery[0]?.id ?? null;
+    setParticipantOverride(searchQuery[0] ?? null);
+  }
   const results: Participant[] =
     participantOverride === null && lookupQuery ? [] : (searchQuery ?? []);
 
@@ -175,7 +196,6 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
-      readerRef.current = reader as unknown as { stop: () => void };
       setScanning(true);
       // Let React mount the <video> element before ZXing reads the ref;
       // passing undefined would decode invisibly with no preview.
@@ -186,6 +206,22 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             navigator.vibrate?.(150);
           } catch {
             // vibration unsupported
+          }
+          try {
+            const AudioCtx =
+              window.AudioContext ??
+              (window as unknown as { webkitAudioContext?: typeof AudioContext })
+                .webkitAudioContext;
+            if (AudioCtx) {
+              const audio = new AudioCtx();
+              const osc = audio.createOscillator();
+              osc.frequency.value = 1000;
+              osc.connect(audio.destination);
+              osc.start();
+              osc.stop(audio.currentTime + 0.1);
+            }
+          } catch {
+            // audio feedback unsupported
           }
           const text = result.getText();
           const match = text.match(/REG-[A-Z0-9]+/i);
@@ -201,28 +237,29 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
           constraints: MediaStreamConstraints,
           video: HTMLVideoElement | undefined,
           cb: typeof onResult,
-        ) => Promise<unknown>;
+        ) => Promise<{ stop: () => void }>;
         decodeFromVideoDevice: (
           deviceId: string | undefined,
           video: HTMLVideoElement | undefined,
           cb: typeof onResult,
-        ) => Promise<unknown>;
+        ) => Promise<{ stop: () => void }>;
       };
-      if (constraintsReader.decodeFromConstraints) {
-        await constraintsReader.decodeFromConstraints(
-          { video: { facingMode: { ideal: "environment" } } },
-          videoRef.current ?? undefined,
-          onResult,
-        );
-      } else {
-        const devices = await BrowserMultiFormatReader.listVideoInputDevices();
-        const deviceId = devices[devices.length - 1]?.deviceId;
-        await constraintsReader.decodeFromVideoDevice(
-          deviceId,
-          videoRef.current ?? undefined,
-          onResult,
-        );
-      }
+      // The decode methods return the scanner controls that own stop();
+      // the reader instance itself has no stop method.
+      const controls = constraintsReader.decodeFromConstraints
+        ? await constraintsReader.decodeFromConstraints(
+            { video: { facingMode: { ideal: "environment" } } },
+            videoRef.current ?? undefined,
+            onResult,
+          )
+        : await constraintsReader.decodeFromVideoDevice(
+            (
+              await BrowserMultiFormatReader.listVideoInputDevices()
+            ).at(-1)?.deviceId,
+            videoRef.current ?? undefined,
+            onResult,
+          );
+      readerRef.current = controls;
     } catch {
       toast.error(t("cameraError"));
       setScanning(false);
@@ -244,6 +281,23 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   async function onPhotoQr(file: File | undefined) {
     if (!file) return;
     try {
+      const decoded = await decodePhotoQr(file);
+      if (decoded) {
+        setParticipantOverride(null);
+        setSearchSearched(false);
+        setCodeInput(decoded);
+        setCodeSearched(true);
+        return;
+      }
+      // No QR in the image: fall back to AI OCR on the same photo.
+      await onOcrPhoto(file);
+    } catch {
+      await onOcrPhoto(file).catch(() => toast.error(t("cameraError")));
+    }
+  }
+
+  async function decodePhotoQr(file: File): Promise<string | null> {
+    try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
       const url = URL.createObjectURL(file);
@@ -251,12 +305,9 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       URL.revokeObjectURL(url);
       const text = result.getText();
       const match = text.match(/REG-[A-Z0-9]+/i);
-      setParticipantOverride(null);
-      setCodeInput((match?.[0] ?? text).trim());
-      setSearchSearched(false);
-      setCodeSearched(true);
+      return (match?.[0] ?? text).trim() || null;
     } catch {
-      toast.error(t("cameraError"));
+      return null;
     }
   }
 
@@ -281,6 +332,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
         setCodeSearched(true);
       } else if (out.studentNumber) {
         setSearchInput(out.studentNumber);
+        setCodeSearched(false);
         setSearchSearched(true);
       } else {
         toast.error(t("ocrFailed"));
@@ -329,8 +381,8 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       }
       setParticipantOverride(updated);
       if (action === "denyPayment") setNote("");
-      setRecentScans((prev) =>
-        [
+      setRecentScans((prev) => {
+        const next = [
           {
             code: participant.code,
             name: participant.name,
@@ -344,9 +396,15 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
                     : t("denyPayment"),
             at: Date.now(),
           },
-          ...prev,
-        ].slice(0, 10),
-      );
+          ...prev.filter((r) => r.code !== participant.code),
+        ].slice(0, 20);
+        try {
+          localStorage.setItem(recentKey, JSON.stringify(next));
+        } catch {
+          // storage unavailable; list still works in-memory
+        }
+        return next;
+      });
       toast.success(adminT("saved"));
       return true;
     } catch (e) {
@@ -752,7 +810,18 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
           <ul className="space-y-1 text-sm text-muted-foreground">
             {recentScans.map((r, i) => (
               <li key={`${r.code}-${r.at}-${i}`}>
-                {formatDateTime(r.at, locale)} · {r.action} · {r.name} ({r.code})
+                <button
+                  type="button"
+                  className="underline-offset-2 hover:underline"
+                  onClick={() => {
+                    setParticipantOverride(null);
+                    setSearchSearched(false);
+                    setCodeInput(r.code);
+                    setCodeSearched(true);
+                  }}
+                >
+                  {formatDateTime(r.at, locale)} · {r.action} · {r.name} ({r.code})
+                </button>
               </li>
             ))}
           </ul>

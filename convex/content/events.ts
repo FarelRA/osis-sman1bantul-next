@@ -276,7 +276,7 @@ export const submitRsvp = mutation({
 
 /** Admin RSVP inbox for one event (site admins only), newest first. */
 export const listRsvpsAdmin = query({
-  args: { eventId: v.id("events") },
+  args: { eventId: v.id("events"), search: v.optional(v.string()) },
   returns: v.array(
     v.object({
       _id: v.id("eventRsvps"),
@@ -293,13 +293,22 @@ export const listRsvpsAdmin = query({
       createdAt: v.number(),
     }),
   ),
-  handler: async (ctx, { eventId }) => {
+  handler: async (ctx, { eventId, search }) => {
     await requireSiteAdmin(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("eventRsvps")
       .withIndex("by_event", (q) => q.eq("eventId", eventId))
       .order("desc")
-      .take(500);
+      .take(2000);
+    const needle = (search ?? "").trim().toLowerCase();
+    if (!needle) return rows.slice(0, 500);
+    return rows
+      .filter((r) =>
+        `${r.name} ${r.phone ?? ""} ${r.generation ?? ""} ${r._id}`
+          .toLowerCase()
+          .includes(needle),
+      )
+      .slice(0, 500);
   },
 });
 
@@ -432,6 +441,43 @@ export const getRsvpCounts = query({
       attendingGuests: rows
         .filter((r) => r.attendance !== "no")
         .reduce((sum, r) => sum + r.guests, 0),
+    };
+  },
+});
+
+/** Door lookup for a scanned RSVP ticket (site admins only). */
+export const getRsvpByTicket = query({
+  args: { ticketId: v.string() },
+  returns: v.union(
+    v.object({
+      _id: v.id("eventRsvps"),
+      eventId: v.id("events"),
+      name: v.string(),
+      attendance: v.union(v.literal("yes"), v.literal("maybe"), v.literal("no")),
+      guests: v.number(),
+      phone: v.optional(v.string()),
+      generation: v.optional(v.string()),
+      checkedInAt: v.optional(v.number()),
+      checkedOutAt: v.optional(v.number()),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { ticketId }) => {
+    await requireSiteAdmin(ctx);
+    const trimmed = ticketId.trim();
+    if (!/^[a-z0-9]{20,}$/i.test(trimmed)) return null;
+    const row = await ctx.db.get("eventRsvps", trimmed as Id<"eventRsvps">).catch(() => null);
+    if (!row) return null;
+    return {
+      _id: row._id,
+      eventId: row.eventId,
+      name: row.name,
+      attendance: row.attendance,
+      guests: row.guests,
+      phone: row.phone,
+      generation: row.generation,
+      checkedInAt: row.checkedInAt,
+      checkedOutAt: row.checkedOutAt,
     };
   },
 });

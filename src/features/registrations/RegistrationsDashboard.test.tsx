@@ -541,3 +541,42 @@ describe("RegistrationsDashboard reaudit manual add errors", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("RegistrationsDashboard bulk download", () => {
+  it("zips document and proof files from the export rows", async () => {
+    mocks.fetchQuery.mockResolvedValue({
+      headers: ["code", "document_url", "payment_proof_url", "status"],
+      rows: [
+        ["REG-1", "https://files.example/doc.pdf", "", "verified"],
+        ["REG-2", "", "https://files.example/proof.jpg", "verified"],
+      ],
+      truncated: false,
+    });
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        fetched.push(url);
+        return {
+          ok: true,
+          blob: async () => new Blob(["data"], { type: "application/pdf" }),
+        };
+      }),
+    );
+    const createObjectURL = vi.fn(() => "blob:zip-1");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const user = userEvent.setup();
+    renderDashboard();
+    await user.click(
+      screen.getByRole("button", { name: new RegExp(idMessages.Admin.downloadAllFiles) }),
+    );
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(fetched).toEqual([
+      "https://files.example/doc.pdf",
+      "https://files.example/proof.jpg",
+    ]);
+    clickSpy.mockRestore();
+  });
+});

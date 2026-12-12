@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getMine: { current: undefined as unknown },
   startRegistration: vi.fn(),
   registerUploadIntent: vi.fn(),
+  goBack: vi.fn(),
   saveStep: vi.fn(),
   attachDocument: vi.fn(),
   savePaymentMethod: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("convex/react", async () => {
   const byName: Record<string, unknown> = {
     "registrations/public:startRegistration": mocks.startRegistration,
     "registrations/public:registerUploadIntent": mocks.registerUploadIntent,
+    "registrations/public:goBack": mocks.goBack,
     "registrations/public:saveStep": mocks.saveStep,
     "registrations/public:attachDocument": mocks.attachDocument,
     "registrations/public:savePaymentMethod": mocks.savePaymentMethod,
@@ -90,6 +92,9 @@ function baseForm(overrides: Partial<PublicForm> = {}): PublicForm {
     documentVerification: null,
     payment: null,
     hasAssignment: false,
+    completionMessage: null,
+    whatsappGroupLink: null,
+    eventPdfUrl: null,
     ...overrides,
   };
 }
@@ -182,6 +187,8 @@ beforeEach(() => {
   mocks.getMine.current = undefined;
   mocks.startRegistration.mockResolvedValue({ code: claim.code, claimToken: claim.claimToken, slug: "form-uji" });
   mocks.registerUploadIntent.mockResolvedValue(null);
+  mocks.goBack.mockReset();
+  mocks.goBack.mockResolvedValue({ status: "in_progress", currentStepIndex: 0, expiresAt: null });
   mocks.saveStep.mockResolvedValue({ status: "in_progress", currentStepIndex: 0, expiresAt: null });
   mocks.attachDocument.mockResolvedValue({ status: "awaiting_payment_online", currentStepIndex: 1, expiresAt: 1 });
   mocks.savePaymentMethod.mockResolvedValue({ status: "awaiting_payment_online", currentStepIndex: 2, expiresAt: 1 });
@@ -863,5 +870,39 @@ describe("Wizard reaudit flows", () => {
     renderWizard(baseForm({ isOpen: false, closedReason: "full" }));
     expect(screen.queryByText(idMessages.Register.closedFull)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Nama/)).toBeInTheDocument();
+  });
+});
+
+describe("Wizard reaudit round3 flows", () => {
+  it("pending_review shows the awaiting-approval card", () => {
+    seedClaim();
+    mocks.getMine.current = baseMine({ status: "pending_review" });
+    renderWizard(baseForm());
+    expect(screen.getByText(idMessages.Register.awaitingReview)).toBeInTheDocument();
+  });
+
+  it("back button goes to the previous step", async () => {
+    seedClaim();
+    mocks.getMine.current = baseMine({
+      currentStepIndex: 1,
+      totalStages: 2,
+      stage: { kind: "form", formStepIndex: 1 },
+    });
+    const form = baseForm({
+      steps: [
+        { id: "s1", title: { id: "Satu" }, fields: [{ id: "f1", key: "full_name", label: { id: "Nama" }, type: "text", required: true }] },
+        { id: "s2", title: { id: "Dua" }, fields: [{ id: "f2", key: "city", label: { id: "Kota" }, type: "text", required: true }] },
+      ],
+    });
+    const user = userEvent.setup();
+    renderWizard(form);
+    await user.click(await screen.findByRole("button", { name: idMessages.Register.back }));
+    await waitFor(() =>
+      expect(mocks.goBack).toHaveBeenCalledWith({
+        code: claim.code,
+        claimToken: claim.claimToken,
+        stepIndex: 0,
+      }),
+    );
   });
 });

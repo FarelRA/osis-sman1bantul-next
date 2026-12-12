@@ -780,3 +780,51 @@ describe("reaudit dashboard misc branches", () => {
     expect(oldest.page.map((r) => r.code)).toEqual(["REG-SORTB001", "REG-SORTB003", "REG-SORTB002"]);
   });
 });
+
+describe("reaudit status correction", () => {
+  it("setRegistrationStatus reopens a mistakenly rejected registration", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-REOPEN01", status: "rejected" });
+    const out = await admin.mutation(api.registrations.dashboard.setRegistrationStatus, {
+      registrationId: regId,
+      status: "verified",
+    });
+    expect(out).toBe("verified");
+    const detail = await admin.query(api.registrations.dashboard.getRegistrationDetail, {
+      registrationId: regId,
+    });
+    expect(detail?.registration.status).toBe("verified");
+  });
+
+  it("approve works from pending_review", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-PEND0001" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, { status: "pending_review" });
+    });
+    const out = await admin.mutation(api.registrations.dashboard.approveRegistration, {
+      registrationId: regId,
+    });
+    expect(out).toBe("verified");
+  });
+});
+
+describe("reaudit status reopen to in-progress", () => {
+  it("setRegistrationStatus can reopen a rejected row back to in_progress", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-REOPEN02", status: "rejected" });
+    const out = await admin.mutation(api.registrations.dashboard.setRegistrationStatus, {
+      registrationId: regId,
+      status: "in_progress",
+    });
+    expect(out).toBe("in_progress");
+    const detail = await admin.query(api.registrations.dashboard.getRegistrationDetail, {
+      registrationId: regId,
+    });
+    expect(detail?.registration.status).toBe("in_progress");
+    expect(detail?.registration.completedAt).toBeNull();
+  });
+});

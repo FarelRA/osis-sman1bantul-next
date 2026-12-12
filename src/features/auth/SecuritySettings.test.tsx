@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
   startChangeEmail: vi.fn(),
   rememberPrefs: vi.fn(),
+  setMyName: vi.fn(),
+  me: { current: { _id: "u1", name: "User Uji", role: "pending", preferredLocale: "id", email: "user@example.com" } as unknown },
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   createCredential: vi.fn(),
@@ -21,7 +23,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: () => mocks.passkeys.current,
+    useQuery: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "users:getMe") return mocks.me.current;
+      return mocks.passkeys.current;
+    },
     useMutation: (ref: unknown) => {
       const name = getFunctionName(ref as never);
       if (name === "passkeyEnroll:startEnrollPasskey") return mocks.startEnroll;
@@ -30,6 +36,7 @@ vi.mock("convex/react", async () => {
       if (name === "auth:changePassword") return mocks.changePassword;
       if (name === "auth:startChangeEmail") return mocks.startChangeEmail;
       if (name === "email:rememberEmailPreferences") return mocks.rememberPrefs;
+      if (name === "users:setMyName") return mocks.setMyName;
       throw new Error(`unexpected mutation ${name}`);
     },
   };

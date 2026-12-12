@@ -446,3 +446,40 @@ describe("forms reaudit hardening", () => {
     expect(byEnSlug?.slug).toBe("join-robotik");
   });
 });
+
+describe("event context locale matching", () => {
+  it("getPublicFormByContext matches events across locale slugs", async () => {
+    const t = setupAuthTest();
+    const admin = await asRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    const eventId = await t.run(async (ctx) =>
+      ctx.db.insert("events", {
+        date: 1,
+        status: "upcoming",
+        published: true,
+        rsvpEnabled: false,
+      }),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.insert("eventTranslations", {
+        eventId, locale: "id", slug: "puncak", title: "Puncak", description: "ID",
+      });
+      await ctx.db.insert("eventTranslations", {
+        eventId, locale: "en", slug: "summit", title: "Summit", description: "EN",
+      });
+      void me;
+    });
+    await admin.mutation(api.forms.forms.upsertForm, {
+      form: {
+        ...validForm,
+        slug: "join-puncak",
+        context: { kind: "event", refId: "puncak" },
+      },
+    });
+    const byEn = await t.query(api.forms.forms.getPublicFormByContext, {
+      kind: "event",
+      refId: "summit",
+    });
+    expect(byEn?.slug).toBe("join-puncak");
+  });
+});

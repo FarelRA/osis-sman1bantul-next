@@ -89,6 +89,7 @@ export async function referencedStorageIds(
     }
   }
   for (const r of await ctx.db.query("forms").collect()) {
+    add(r.settings.eventPdfStorageId);
     add(r.settings.payment?.eventPdfStorageId);
   }
   const now = Date.now();
@@ -102,6 +103,7 @@ export async function referencedStorageIds(
 export async function storageReferenceCount(
   ctx: GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>,
   storageId: string,
+  opts: { excludeUploadIntents?: boolean } = {},
 ): Promise<number> {
   let count = 0;
   const hit = (id: string | undefined) => {
@@ -128,11 +130,14 @@ export async function storageReferenceCount(
     }
   }
   for (const r of await ctx.db.query("forms").collect()) {
+    hit(r.settings.eventPdfStorageId);
     hit(r.settings.payment?.eventPdfStorageId);
   }
-  const now = Date.now();
-  for (const r of await ctx.db.query("uploadIntents").collect()) {
-    if (r.expiresAt > now) hit(r.storageId);
+  if (!opts.excludeUploadIntents) {
+    const now = Date.now();
+    for (const r of await ctx.db.query("uploadIntents").collect()) {
+      if (r.expiresAt > now) hit(r.storageId);
+    }
   }
   return count;
 }

@@ -166,13 +166,13 @@ describe("quota and step-zero expiry", () => {
     expect(mineA!.expiresAt!).toBeGreaterThan(Date.now() + 23 * 60 * 60 * 1000);
     expect(mineA!.expiresAt!).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60 * 1000 + 5000);
 
-    // Once A saves a value it counts, and the next start hits the quota.
+    // Once A actually submits step 0 it counts, and the next start
+    // hits the quota (autosave-only drafts never count).
     await t.mutation(api.registrations.public.saveStep, {
       code: a.code,
       claimToken: a.claimToken,
       stepIndex: 0,
-      values: { full_name: "Budi" },
-      autosave: true,
+      values: { full_name: "Budi", whatsapp: "081234567890" },
     });
     await expect(
       t.mutation(api.registrations.public.startRegistration, { formSlug: "kuota-uji" }),
@@ -738,7 +738,6 @@ describe("reaudit hardening", () => {
         claimToken: b.claimToken,
         stepIndex: 0,
         values: { full_name: "Peserta B", whatsapp: "081200000002" },
-        autosave: true,
       }),
     ).rejects.toThrow(/Quota full/);
   });
@@ -913,5 +912,129 @@ describe("reaudit quota empty-step and file values", () => {
       claimToken: "claim-term",
     });
     expect(restarted.code).not.toBe(first.code);
+  });
+});
+
+describe("reaudit manual approval and navigation", () => {
+  it("requireApproval parks submissions for manual review instead of auto-verifying", async () => {
+    const t = setup();
+    await insertForm(t, {
+      settings: { ...simpleSettings, requireApproval: true },
+    });
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const res = await t.mutation(api.registrations.public.saveStep, {
+      code: started.code,
+      claimToken: started.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Budi", whatsapp: "081234567890" },
+    });
+    expect(res.status).toBe("pending_review");
+  });
+
+  it("goBack returns to an earlier step and resubmission completes", async () => {
+    const t = setup();
+    const twoSteps = [
+      {
+        id: "s1",
+        title: { id: "Satu" },
+        fields: [
+          { id: "f1", key: "full_name", label: { id: "Nama" }, type: "text", required: true },
+          { id: "f2", key: "whatsapp", label: { id: "WA" }, type: "phone", required: true },
+        ],
+      },
+      {
+        id: "s2",
+        title: { id: "Dua" },
+        fields: [
+          { id: "f3", key: "city", label: { id: "Kota" }, type: "text", required: true },
+        ],
+      },
+    ];
+    await insertForm(t, {
+      steps: twoSteps,
+      settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name", phone: "whatsapp" }, stepTimeoutSec: 900 },
+    });
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      values: { full_name: "Budi", whatsapp: "081200000001" },
+    });
+    const back = await t.mutation(api.registrations.public.goBack, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 0,
+    });
+    expect(back.status).toBe("in_progress");
+    expect(back.currentStepIndex).toBe(0);
+    await t.mutation(api.registrations.public.saveStep, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      values: { full_name: "Budi", whatsapp: "081200000099" },
+    });
+    const done = await t.mutation(api.registrations.public.saveStep, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 1,
+      values: { city: "Bantul" },
+    });
+    expect(done.status).toBe("verified");
+  });
+
+  it("paused forms reject submissions but still accept autosave drafts", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await t.run(async (ctx) => {
+      const forms = await ctx.db.query("forms").collect();
+      await ctx.db.patch(forms[0]!._id, { status: "paused" });
+    });
+    const draft = await t.mutation(api.registrations.public.saveStep, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      values: { full_name: "Budi" }, autosave: true,
+    });
+    expect(draft.status).toBe("in_progress");
+    await expect(
+      t.mutation(api.registrations.public.saveStep, {
+        code: started.code, claimToken: started.claimToken, stepIndex: 0,
+        values: { full_name: "Budi", whatsapp: "081234567890" },
+      }),
+    ).rejects.toThrow(/not available/);
+  });
+});
+
+describe("reaudit intent reference guard", () => {
+  it("registerUploadIntent refuses blobs already referenced elsewhere", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["pub"], { type: "image/webp" })),
+    );
+    await t.run(async (ctx) => {
+      const users = await ctx.db.query("users").take(1);
+      await ctx.db.insert("mediaAssets", {
+        storageId,
+        name: "hero.webp",
+        mimeType: "image/webp",
+        size: 3,
+        uploadedBy: users[0]!._id,
+        createdAt: Date.now(),
+      });
+    });
+    await expect(
+      t.mutation(api.registrations.public.registerUploadIntent, {
+        code: started.code,
+        claimToken: started.claimToken,
+        storageId,
+      }),
+    ).rejects.toThrow(/already in use/);
+  });
+});
+
+describe("reaudit goBack guards", () => {
+  it("goBack from the first step is refused", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await expect(
+      t.mutation(api.registrations.public.goBack, {
+        code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      }),
+    ).rejects.toThrow(/Cannot go back/);
   });
 });

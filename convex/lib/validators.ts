@@ -114,6 +114,10 @@ export const formSettingsValidator = v.object({
     }),
   ),
   merchEnabled: v.optional(v.boolean()),
+  requireApproval: v.optional(v.boolean()),
+  completionMessage: v.optional(localizedStringValidator),
+  whatsappGroupLink: v.optional(v.string()),
+  eventPdfStorageId: v.optional(v.id("_storage")),
   uniqueFieldKeys: v.array(v.string()),
   identityFieldKeys: v.object({
     name: v.string(),
@@ -138,6 +142,7 @@ export const registrationStatusValidator = v.union(
   v.literal("awaiting_payment_online"),
   v.literal("awaiting_payment_offline"),
   v.literal("verified"),
+  v.literal("pending_review"),
   v.literal("rejected"),
   v.literal("expired"),
   v.literal("failed"),

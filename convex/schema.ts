@@ -25,6 +25,13 @@ export default defineSchema({
     lastSignInAt: v.optional(v.number()),
   }),
 
+  // Short-lived proof that password step-up happened for passkey
+  // enrolment start; finishEnrollPasskey consumes it (single use).
+  passkeyStepUps: defineTable({
+    userId: v.id("users"),
+    expiresAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   // Proof of ownership for an uploaded blob: bound at upload time to a
   // registration claim (registrant uploads) or a staff operator (OCR).
   // Attach/OCR paths require a matching unexpired intent before they may
@@ -257,6 +264,7 @@ export default defineSchema({
     code: v.string(),
     claimTokenHash: v.string(),
     attemptKey: v.optional(v.string()),
+    step0Submitted: v.optional(v.boolean()),
     status: registrationStatusValidator,
     currentStepIndex: v.number(),
     data: v.record(v.string(), registrationDataValueValidator),

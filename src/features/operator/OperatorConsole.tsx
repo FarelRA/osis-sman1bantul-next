@@ -28,6 +28,12 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { ConfirmDeleteButton } from "@/features/dashboard/fields";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useLocale } from "next-intl";
 
 const EVENT_TYPES = [
@@ -89,6 +95,11 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
   const [broadcastText, setBroadcastText] = useState("");
   const [feedType, setFeedType] = useState<EventType | "all">("all");
   const [feedOperator, setFeedOperator] = useState("");
+  const [rosterLoc, setRosterLoc] = useState<{ id: string; name: string } | null>(null);
+  const occupants = useQuery(
+    api.operator.operator.listOccupants,
+    rosterLoc ? { formId, locationId: rosterLoc.id as Id<"formLocations"> } : "skip",
+  );
   const [feedLocationId, setFeedLocationId] = useState<string | null>(null);
   const convex = useConvex();
   const deskInputRef = useRef<HTMLInputElement>(null);
@@ -261,21 +272,26 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
                 <p className="text-sm font-medium">{t("occupancy")}</p>
                 <ul className="space-y-1 text-sm">
                   {stats.locations.map((l) => (
-                    <li key={l.locationId}>
+                    <li key={l.locationId} className="flex items-center gap-2">
                       <button
                         type="button"
-                        className="flex w-full justify-between rounded px-1 py-0.5 hover:bg-muted"
+                        className="flex flex-1 items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-muted"
+                        onClick={() => setRosterLoc({ id: l.locationId, name: l.name })}
+                      >
+                        <MapPin className="size-3.5" /> {l.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded px-1 py-0.5 font-medium hover:bg-muted"
                         aria-pressed={feedLocationId === l.locationId}
+                        aria-label={`${t("occupancy")}: ${l.name}`}
                         onClick={() =>
                           setFeedLocationId(
                             feedLocationId === l.locationId ? null : l.locationId,
                           )
                         }
                       >
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="size-3.5" /> {l.name}
-                        </span>
-                        <span className="font-medium">{l.count}</span>
+                        {l.count}
                       </button>
                     </li>
                   ))}
@@ -404,6 +420,37 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
           </CardContent>
         </Card>
       ) : null}
+
+      <Dialog open={rosterLoc !== null} onOpenChange={(o) => !o && setRosterLoc(null)}>
+        <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {t("occupants")}
+              {rosterLoc ? ` · ${rosterLoc.name}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          {occupants === undefined ? (
+            <p className="text-sm text-muted-foreground">{adminT("loading")}</p>
+          ) : occupants.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("notFound")}</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {occupants.map((o) => (
+                <li
+                  key={o.id}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+                >
+                  <span className="font-medium">{o.name}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{o.code}</span>
+                  <Badge variant="secondary">{o.status}</Badge>
+                  {o.checkedInAt ? <Badge variant="outline">{t("checkedIn")}</Badge> : null}
+                  {o.merchGivenAt ? <Badge variant="outline">{t("merchGiven")}</Badge> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {isLead ? (
         <Card>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadCsv } from "@/lib/csv";
 import { formatDateTime } from "@/lib/format";
-import { Plus } from "lucide-react";
+import { Plus, ScanLine } from "lucide-react";
 
 type Tr = { slug: string; title: string; description: string; contentMarkdown: string };
 const emptyTr = (): Tr => ({ slug: "", title: "", description: "", contentMarkdown: "" });
@@ -60,6 +60,70 @@ export function EventsDashboard() {
   const [rsvpMessage, setRsvpMessage] = useState("");
   const [editingRsvpId, setEditingRsvpId] = useState<string | null>(null);
   const [rsvpSearch, setRsvpSearch] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
+  const [ticketText, setTicketText] = useState("");
+  const scanVideoRef = useRef<HTMLVideoElement>(null);
+  const scanControlsRef = useRef<{ stop: () => void } | null>(null);
+  const scanPhotoRef = useRef<HTMLInputElement>(null);
+  const scannedRsvp = useQuery(
+    api.content.events.getRsvpByTicket,
+    ticketText.trim() ? { ticketId: ticketText.trim() } : "skip",
+  );
+
+  function stopRsvpScan() {
+    try {
+      scanControlsRef.current?.stop();
+    } catch {
+      // already stopped
+    }
+    scanControlsRef.current = null;
+    setScanOpen(false);
+  }
+
+  useEffect(() => () => stopRsvpScan(), []);
+
+  async function startRsvpScan() {
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const reader = new BrowserMultiFormatReader();
+      setScanOpen(true);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const onResult = (result: { getText: () => string } | null) => {
+        if (!result) return;
+        setTicketText(result.getText().trim());
+        stopRsvpScan();
+      };
+      const loose = reader as unknown as {
+        decodeFromConstraints: (
+          c: MediaStreamConstraints,
+          v: HTMLVideoElement | undefined,
+          cb: typeof onResult,
+        ) => Promise<{ stop: () => void }>;
+      };
+      scanControlsRef.current = await loose.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" } } },
+        scanVideoRef.current ?? undefined,
+        onResult,
+      );
+    } catch {
+      toast.error(rsvpT("genericError"));
+      setScanOpen(false);
+    }
+  }
+
+  async function onRsvpPhoto(file: File | undefined) {
+    if (!file) return;
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const reader = new BrowserMultiFormatReader();
+      const url = URL.createObjectURL(file);
+      const result = await reader.decodeFromImageUrl(url);
+      URL.revokeObjectURL(url);
+      setTicketText(result.getText().trim());
+    } catch {
+      toast.error(rsvpT("genericError"));
+    }
+  }
   const [editStampOriginals, setEditStampOriginals] = useState<{
     checkedInAt: string;
     checkedOutAt: string;
@@ -530,6 +594,85 @@ export function EventsDashboard() {
                           {rsvpT("addRsvp")}
                         </Button>
                       </form>
+                      <div className="space-y-2 border-t pt-3">
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button" variant="outline" size="sm"
+                            onClick={() => (scanOpen ? stopRsvpScan() : void startRsvpScan())}
+                          >
+                            <ScanLine className="mr-1 size-4" /> {t("scanRsvpTicket")}
+                          </Button>
+                          <Button
+                            type="button" variant="outline" size="sm"
+                            onClick={() => scanPhotoRef.current?.click()}
+                          >
+                            {t("scanRsvpTicket")}
+                          </Button>
+                          <input
+                            ref={scanPhotoRef}
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            className="sr-only"
+                            aria-label={t("scanRsvpTicket")}
+                            onChange={(e) => {
+                              void onRsvpPhoto(e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </div>
+                        {scanOpen ? (
+                          <video ref={scanVideoRef} className="w-full rounded-lg bg-black" muted playsInline />
+                        ) : null}
+                        {ticketText ? (
+                          scannedRsvp === undefined ? (
+                            <p className="text-sm text-muted-foreground">{t("loading")}</p>
+                          ) : scannedRsvp === null ? (
+                            <p role="alert" className="text-sm text-destructive">
+                              {rsvpT("notFoundTicket")}
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
+                              <span className="font-medium">{scannedRsvp.name}</span>
+                              <Badge variant="secondary">{rsvpT(scannedRsvp.attendance)}</Badge>
+                              <span className="text-muted-foreground">
+                                {rsvpT("guests")}: {scannedRsvp.guests}
+                              </span>
+                              {scannedRsvp.phone ? (
+                                <span className="text-muted-foreground">{scannedRsvp.phone}</span>
+                              ) : null}
+                              <span className="ml-auto flex gap-1">
+                                <Button
+                                  type="button" variant="outline" size="sm"
+                                  disabled={Boolean(scannedRsvp.checkedInAt)}
+                                  onClick={async () => {
+                                    try {
+                                      await setRsvpAttendance({ id: scannedRsvp._id, checkedIn: true });
+                                    } catch (e) {
+                                      toast.error(e instanceof Error ? e.message : "Failed");
+                                    }
+                                  }}
+                                >
+                                  {rsvpT("checkIn")}
+                                </Button>
+                                <Button
+                                  type="button" variant="outline" size="sm"
+                                  disabled={!scannedRsvp.checkedInAt || Boolean(scannedRsvp.checkedOutAt)}
+                                  onClick={async () => {
+                                    try {
+                                      await setRsvpAttendance({ id: scannedRsvp._id, checkedOut: true });
+                                    } catch (e) {
+                                      toast.error(e instanceof Error ? e.message : "Failed");
+                                    }
+                                  }}
+                                >
+                                  {rsvpT("checkOut")}
+                                </Button>
+                              </span>
+                            </div>
+                          )
+                        ) : null}
+                      </div>
                 </CardContent>
               </Card>
             ) : null}

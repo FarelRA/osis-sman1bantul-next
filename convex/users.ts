@@ -177,6 +177,18 @@ export const claimRole = mutation({
   },
 });
 
+export const setMyName = mutation({
+  args: { name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { name }) => {
+    const profile = await requireSignedIn(ctx);
+    const trimmed = name.trim().slice(0, 100);
+    if (!trimmed) throw new Error("Name is required");
+    await ctx.db.patch(profile._id, { name: trimmed });
+    return null;
+  },
+});
+
 export const setPreferredLocale = mutation({
   args: { locale: localeValidator },
   returns: v.null(),
@@ -451,7 +463,9 @@ export const listAssignableUsers = query({
     const rows = await ctx.db.query("users").take(300);
     const out = [];
     for (const u of rows) {
-      if (u.role === "pending") continue;
+      // Only pending (promoted on assignment) and operator accounts can
+      // take a staff row; admins are implicit leads already.
+      if (u.role !== "pending" && u.role !== "operator") continue;
       out.push({
         _id: u._id,
         name: u.name,

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { DataModel, Id } from "../_generated/dataModel";
 import { requireFormAdminOrSite } from "../lib/authz";
-import { countsTowardQuota } from "../lib/registrationMachine";
+import { countForQuota } from "../lib/assignment";
 import { validateFormDefinition } from "../lib/formValidation";
 import {
   formSettingsValidator,
@@ -43,13 +43,9 @@ export const listForms = query({
     const forms = await ctx.db.query("forms").order("desc").take(200);
     const out = [];
     for (const f of forms) {
-      const regs = await ctx.db
-        .query("registrations")
-        .withIndex("by_form_status", (q) => q.eq("formId", f._id))
-        .take(5000);
       out.push({
         ...f,
-        registrationCount: regs.filter((r) => countsTowardQuota(r)).length,
+        registrationCount: await countForQuota(ctx, f._id),
       });
     }
     return out;
@@ -99,6 +95,9 @@ const publicForm = v.object({
     v.null(),
   ),
   hasAssignment: v.boolean(),
+  completionMessage: v.union(localizedStringValidator, v.null()),
+  whatsappGroupLink: v.union(v.string(), v.null()),
+  eventPdfUrl: v.union(v.string(), v.null()),
 });
 
 /**
@@ -126,11 +125,7 @@ export const getPublicForm = query({
     ) {
       closedReason = "window";
     } else if (form.quota > 0) {
-      const regs = await ctx.db
-        .query("registrations")
-        .withIndex("by_form_status", (q) => q.eq("formId", form._id))
-        .take(5000);
-      const count = regs.filter((r) => countsTowardQuota(r)).length;
+      const count = await countForQuota(ctx, form._id, form.quota);
       if (count >= form.quota) closedReason = "full";
     }
     const s = form.settings;
@@ -160,14 +155,26 @@ export const getPublicForm = query({
             timeoutSec: s.payment.timeoutSec,
             aiVerify: s.payment.aiVerify,
             maxAttempts: s.payment.maxAttempts,
-            whatsappGroupLink: s.payment.whatsappGroupLink ?? null,
-            completionMessage: s.payment.completionMessage,
-            eventPdfUrl: s.payment.eventPdfStorageId
-              ? await ctx.storage.getUrl(s.payment.eventPdfStorageId)
+            whatsappGroupLink:
+              s.whatsappGroupLink ?? s.payment.whatsappGroupLink ?? null,
+            completionMessage: s.completionMessage ?? s.payment.completionMessage,
+            eventPdfUrl: (s.eventPdfStorageId ?? s.payment.eventPdfStorageId)
+              ? await ctx.storage.getUrl(
+                  (s.eventPdfStorageId ?? s.payment.eventPdfStorageId) as Id<"_storage">,
+                )
               : null,
           }
         : null,
       hasAssignment: Boolean(s.assignment),
+      completionMessage:
+        s.completionMessage ?? s.payment?.completionMessage ?? null,
+      whatsappGroupLink:
+        s.whatsappGroupLink ?? s.payment?.whatsappGroupLink ?? null,
+      eventPdfUrl: (s.eventPdfStorageId ?? s.payment?.eventPdfStorageId)
+        ? await ctx.storage.getUrl(
+            (s.eventPdfStorageId ?? s.payment?.eventPdfStorageId) as Id<"_storage">,
+          )
+        : null,
     };
   },
 });

@@ -97,7 +97,9 @@
     "errWrongPassword": "Kata sandi salah.",
     "passwordMinHint": "Minimal 8 karakter.",
     "passkeyRemoved": "Passkey berhasil dihapus",
-    "retry": "Coba lagi"
+    "retry": "Coba lagi",
+    "displayName": "Nama tampilan",
+    "displayNameSaved": "Nama tampilan disimpan"
   },
   "Pending": {
     "title": "Menunggu persetujuan admin",
@@ -196,7 +198,8 @@
     "ticketTitle": "Tiket kamu",
     "ticketHint": "Tunjukkan QR ini di pintu masuk.",
     "registeredCount": "Terdaftar",
-    "attendingCount": "Kursi terisi"
+    "attendingCount": "Kursi terisi",
+    "notFoundTicket": "Tiket tidak ditemukan."
   },
   "Organizations": {
     "clubsTitle": "Ekstrakurikuler",
@@ -336,7 +339,8 @@
     "allStationsHint": "Kosongkan untuk akses semua stasiun.",
     "save": "Simpan",
     "dismiss": "Tutup",
-    "whatsappLabel": "WhatsApp"
+    "whatsappLabel": "WhatsApp",
+    "occupants": "Peserta di lokasi ini"
   },
   "Admin": {
     "dashboard": "Dasbor",
@@ -489,7 +493,10 @@
     "activityTitle": "Judul aktivitas",
     "activityDescription": "Deskripsi aktivitas",
     "range365Days": "365 hari",
-    "searchRsvps": "Cari RSVP (nama/no. HP/generasi)"
+    "searchRsvps": "Cari RSVP (nama/no. HP/generasi)",
+    "downloadAllFiles": "Unduh semua berkas",
+    "scanRsvpTicket": "Pindai tiket RSVP",
+    "noFilesToDownload": "Tidak ada berkas untuk diunduh."
   },
   "Forms": {
     "title": "Formulir",
@@ -570,7 +577,9 @@
     "merchEnabled": "Merchandise aktif",
     "pdfSaveFirst": "Simpan formulir dulu, lalu unggah PDF panduan.",
     "deleteForm": "Hapus formulir",
-    "deleteFormConfirm": "Hapus formulir ini? Hanya berlaku untuk formulir tanpa pendaftaran."
+    "deleteFormConfirm": "Hapus formulir ini? Hanya berlaku untuk formulir tanpa pendaftaran.",
+    "requireApproval": "Persetujuan manual panitia",
+    "completionExtras": "Selesai & tautan"
   },
   "Register": {
     "steps": "Langkah",
@@ -658,6 +667,11 @@
     "rejectDone": "Ditolak",
     "autosaveFailed": "Draft gagal disimpan otomatis. Perubahan terakhir belum tersimpan di server.",
     "restoreFailed": "Tautan pemulihan ini tidak valid, sudah kedaluwarsa, atau sudah pernah dipakai. Minta tautan baru kepada admin, atau mulai pendaftaran baru.",
-    "viewDetails": "Detail pendaftaran"
+    "viewDetails": "Detail pendaftaran",
+    "offlineQrHint": "Tunjukkan QR ini saat membayar di loket.",
+    "genericError": "Terjadi kesalahan. Coba lagi.",
+    "awaitingReview": "Menunggu persetujuan panitia",
+    "requireApproval": "Persetujuan manual panitia",
+    "completionExtras": "Selesai & tautan"
   }
 }
