@@ -9,6 +9,17 @@ updates:
       dependencies:
         patterns: ["*"]
     open-pull-requests-limit: 5
+    # Pinned caps (docs/DECISIONS.md H4 and the Node 22 runtime pin):
+    # eslint-config-next@16.5.1 peers TypeScript <6.1.0 and ESLint ^9, and
+    # @types/node must match the Node 22 runtime. Revisit when Next widens
+    # its peers (PR #2 tried all three majors at once and broke CI).
+    ignore:
+      - dependency-name: "typescript"
+        versions: [">=6.1"]
+      - dependency-name: "eslint"
+        versions: [">=10"]
+      - dependency-name: "@types/node"
+        versions: [">=23"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

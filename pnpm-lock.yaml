@@ -319,7 +319,7 @@ importers:
         specifier: ^14.6.15
         version: 14.6.15(@testing-library/dom@10.4.2)
       '@types/node':
-        specifier: ^22
+        specifier: ^22.20.7
         version: 22.20.7
       '@types/react':
         specifier: ^19
