@@ -4,6 +4,8 @@ import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
 import { Markdown } from "@/features/content/Markdown";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Link } from "@/i18n/navigation";
 
 export default async function AboutPage({
   params,
@@ -20,16 +22,16 @@ export default async function AboutPage({
     <main className="mx-auto w-full max-w-4xl px-4 pt-28 pb-16">
       <h1 className="mb-8 text-4xl font-bold">{t("title")}</h1>
       <div className="grid gap-6 md:grid-cols-2">
-        {settings?.vision ? (
-          <Card>
-            <CardHeader><CardTitle>{t("vision")}</CardTitle></CardHeader>
-            <CardContent><p className="text-muted-foreground">{settings.vision}</p></CardContent>
-          </Card>
-        ) : null}
         {settings?.mission ? (
           <Card>
             <CardHeader><CardTitle>{t("mission")}</CardTitle></CardHeader>
             <CardContent><p className="text-muted-foreground">{settings.mission}</p></CardContent>
+          </Card>
+        ) : null}
+        {settings?.vision ? (
+          <Card>
+            <CardHeader><CardTitle>{t("vision")}</CardTitle></CardHeader>
+            <CardContent><p className="text-muted-foreground">{settings.vision}</p></CardContent>
           </Card>
         ) : null}
       </div>
@@ -38,6 +40,15 @@ export default async function AboutPage({
           <Markdown>{settings.aboutMarkdown}</Markdown>
         </div>
       ) : null}
+      <Card className="mt-10">
+        <CardHeader><CardTitle>{t("getInvolved")}</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-muted-foreground">{t("getInvolvedText")}</p>
+          <Button asChild>
+            <Link href="/sekbid">{t("getInvolved")}</Link>
+          </Button>
+        </CardContent>
+      </Card>
     </main>
   );
 }

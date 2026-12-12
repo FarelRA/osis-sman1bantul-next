@@ -4,7 +4,7 @@ import { Link } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
-import { OrganizationCard } from "@/features/content/cards";
+import { OrgList } from "@/features/content/OrgList";
 import { Markdown } from "@/features/content/Markdown";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,19 +37,7 @@ export async function OrganizationListPage({
       {orgs.length === 0 ? (
         <p className="text-muted-foreground">{t("empty")}</p>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {orgs.map((o) => (
-            <OrganizationCard
-              key={o.id}
-              kind={kind}
-              slug={o.slug}
-              name={o.name}
-              description={o.description}
-              imageUrl={o.logoUrl ?? o.imageUrl}
-              readMoreLabel={t("readMore")}
-            />
-          ))}
-        </div>
+        <OrgList orgs={orgs} kind={kind} readMoreLabel={t("readMore")} emptyLabel={t("empty")} />
       )}
     </main>
   );

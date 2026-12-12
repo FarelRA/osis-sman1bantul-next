@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   me: { current: undefined as unknown },
   myForms: { current: undefined as unknown },
+  stats: { current: undefined as unknown },
   claimRole: vi.fn(),
 }));
 
@@ -17,6 +18,7 @@ vi.mock("convex/react", async () => {
       const name = getFunctionName(ref as never);
       if (name === "users:getMe") return mocks.me.current;
       if (name === "operator/operator:myForms") return mocks.myForms.current;
+      if (name === "analytics:getDashboardStats") return mocks.stats.current;
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: () => mocks.claimRole,
@@ -51,6 +53,7 @@ import idMessages from "../../../messages/id.json";
 beforeEach(() => {
   mocks.me.current = undefined;
   mocks.myForms.current = undefined;
+  mocks.stats.current = undefined;
   mocks.claimRole.mockReset();
   mocks.claimRole.mockResolvedValue("pending");
 });
@@ -120,6 +123,24 @@ describe("DashboardHome", () => {
     const teamLinks = screen.getAllByRole("link", { name: new RegExp(idMessages.Operator.teamPage) });
     expect(teamLinks).toHaveLength(1);
     expect(teamLinks[0]).toHaveAttribute("href", "/dashboard/forms/form1/operator/accounts");
+  });
+
+  it("shows stats cards and quick actions for site admins", () => {
+    mocks.me.current = { _id: "u1", name: "Sinta", role: "site_admin", preferredLocale: "id", email: null };
+    mocks.stats.current = {
+      viewsToday: 42,
+      registrationsToday: 3,
+      pendingVerification: 5,
+      upcomingEvents: 2,
+      dailyViews: [],
+      topPaths: [],
+      totalForms: 9,
+    };
+    renderHome();
+    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Admin.viewsToday)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: idMessages.Admin.events })).toHaveAttribute("href", "/dashboard/events");
+    expect(screen.getByRole("link", { name: idMessages.Admin.forms })).toHaveAttribute("href", "/dashboard/forms");
   });
 
   it("falls back to email for the title when name is missing", () => {

@@ -111,6 +111,7 @@ export function OrganizationCard({
   name,
   description,
   imageUrl,
+  tagline,
   readMoreLabel,
 }: {
   kind: "club" | "community";
@@ -118,6 +119,7 @@ export function OrganizationCard({
   name: string;
   description: string;
   imageUrl: string | null;
+  tagline?: string | null;
   readMoreLabel: string;
 }) {
   const pathname = kind === "club" ? "/clubs/[slug]" : "/communities/[slug]";
@@ -132,6 +134,7 @@ export function OrganizationCard({
         <CardTitle className="line-clamp-1">{name}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {tagline ? <p className="text-xs font-medium text-navy-700 dark:text-navy-300">{tagline}</p> : null}
         <p className="line-clamp-3 text-sm text-muted-foreground">{description}</p>
         <Link
           href={{ pathname, params: { slug } }}

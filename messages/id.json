@@ -120,13 +120,21 @@
     "clubs": "Ekstrakurikuler",
     "communities": "Komunitas",
     "readMore": "Baca selengkapnya",
-    "joinEvent": "Lihat acara"
+    "joinEvent": "Lihat acara",
+    "statsDepartments": "Bidang",
+    "statsMembers": "Anggota",
+    "statsEvents": "Acara",
+    "statsClubsComms": "Ekskul & Komunitas",
+    "ctaJoinTitle": "Siap bergabung dengan ekskul?",
+    "ctaJoinText": "Temukan ekskul yang sesuai minatmu dan kembangkan kemampuanmu bersama komunitas yang suportif."
   },
   "About": {
     "title": "Tentang OSIS",
     "vision": "Visi",
     "mission": "Misi",
-    "activities": "Kegiatan"
+    "activities": "Kegiatan",
+    "getInvolved": "Terlibat",
+    "getInvolvedText": "Kenal lebih dekat pengurus dan bidang-bidang OSIS di halaman struktur."
   },
   "Council": {
     "title": "Pengurus OSIS",
@@ -150,7 +158,8 @@
     "past": "Selesai",
     "noEvents": "Belum ada acara.",
     "backToEvents": "Kembali ke acara",
-    "register": "Daftar acara ini"
+    "register": "Daftar acara ini",
+    "searchPlaceholder": "Cari acara…"
   },
   "Rsvp": {
     "title": "RSVP",
@@ -177,7 +186,8 @@
     "readMore": "Selengkapnya",
     "joinTitle": "Pendaftaran dibuka",
     "joinText": "Formulir pendaftaran untuk organisasi ini sedang dibuka.",
-    "joinButton": "Daftar sekarang"
+    "joinButton": "Daftar sekarang",
+    "searchPlaceholder": "Cari ekskul atau komunitas…"
   },
   "Blog": {
     "title": "Blog",

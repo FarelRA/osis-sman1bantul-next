@@ -120,13 +120,21 @@
     "clubs": "Clubs",
     "communities": "Communities",
     "readMore": "Read more",
-    "joinEvent": "View event"
+    "joinEvent": "View event",
+    "statsDepartments": "Departments",
+    "statsMembers": "Members",
+    "statsEvents": "Events",
+    "statsClubsComms": "Clubs & Communities",
+    "ctaJoinTitle": "Ready to join a club?",
+    "ctaJoinText": "Find a club that matches your interests and grow your skills in a supportive community."
   },
   "About": {
     "title": "About OSIS",
     "vision": "Vision",
     "mission": "Mission",
-    "activities": "Activities"
+    "activities": "Activities",
+    "getInvolved": "Get involved",
+    "getInvolvedText": "Meet the council members and divisions on the structure page."
   },
   "Council": {
     "title": "Student Council",
@@ -150,7 +158,8 @@
     "past": "Past",
     "noEvents": "No events yet.",
     "backToEvents": "Back to events",
-    "register": "Register for this event"
+    "register": "Register for this event",
+    "searchPlaceholder": "Search events…"
   },
   "Rsvp": {
     "title": "RSVP",
@@ -177,7 +186,8 @@
     "readMore": "Read more",
     "joinTitle": "Registration is open",
     "joinText": "The registration form for this organization is currently open.",
-    "joinButton": "Register now"
+    "joinButton": "Register now",
+    "searchPlaceholder": "Search clubs or communities…"
   },
   "Blog": {
     "title": "Blog",

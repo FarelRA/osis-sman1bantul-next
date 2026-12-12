@@ -5,6 +5,7 @@ import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
 import { EventCard, OrganizationCard, PostCard } from "@/features/content/cards";
 import { Countdown } from "@/features/events/Countdown";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
 
@@ -19,12 +20,14 @@ export default async function HomePage({
   const t = await getTranslations("Home2");
   const nav = await getTranslations("Nav");
 
-  const [settings, events, divisions, clubs, posts] = await Promise.all([
+  const [settings, events, divisions, clubs, communities, posts, allEvents] = await Promise.all([
     serverQuery(api.content.site.getPublic, { locale }).catch(() => null),
     serverQuery(api.content.events.listPublic, { locale, upcomingOnly: true }).catch(() => []),
     serverQuery(api.content.divisions.listPublic, { locale }).catch(() => []),
     serverQuery(api.content.organizations.listPublic, { locale, kind: "club" }).catch(() => []),
+    serverQuery(api.content.organizations.listPublic, { locale, kind: "community" }).catch(() => []),
     serverQuery(api.content.posts.listPublic, { locale }).catch(() => []),
+    serverQuery(api.content.events.listPublic, { locale }).catch(() => []),
   ]);
 
   const heroEvent = events[0];
@@ -41,6 +44,14 @@ export default async function HomePage({
           {settings?.tagline ? (
             <p className="mt-3 max-w-2xl text-lg text-white/85">{settings.tagline}</p>
           ) : null}
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button asChild variant="secondary">
+              <Link href="/events">{nav("events")}</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/clubs">{nav("clubs")}</Link>
+            </Button>
+          </div>
           {heroEvent ? (
             <div className="mt-8 space-y-3">
               <p className="text-sm font-semibold tracking-wide text-white/70 uppercase">
@@ -57,6 +68,50 @@ export default async function HomePage({
           ) : null}
         </div>
       </section>
+
+      {/* Council teaser */}
+      {core.length > 0 ? (
+        <section className="bg-muted/40 py-14">
+          <div className="mx-auto w-full max-w-6xl px-4">
+            <div className="mb-6 flex items-end justify-between">
+              <h2 className="text-2xl font-bold">{t("council")}</h2>
+              <Link href="/sekbid" className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300">
+                {t("seeAll")} →
+              </Link>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {core.map((d) => (
+                <div key={d.id} className="overflow-hidden rounded-xl border bg-background">
+                  {(d.imageUrl ?? d.teamPhotoUrl) ? (
+                    <div className="relative aspect-[16/8] w-full">
+                      <Image src={(d.imageUrl ?? d.teamPhotoUrl) as string} alt={d.name} fill className="object-cover" sizes="(max-width: 768px) 100vw, 400px" />
+                    </div>
+                  ) : null}
+                  <div className="p-5">
+                    <p className="font-semibold">{d.name}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {d.members[0] ? `${d.members[0].name}` : ""}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-8 grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
+              {[
+                { label: t("statsDepartments"), value: divisions.length },
+                { label: t("statsMembers"), value: divisions.reduce((n, d) => n + d.members.length, 0) },
+                { label: t("statsEvents"), value: allEvents.length },
+                { label: t("statsClubsComms"), value: clubs.length + communities.length },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border bg-background px-4 py-5">
+                  <p className="text-2xl font-bold tabular-nums">{s.value}+</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{s.label}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       {/* Upcoming events */}
       <section className="mx-auto w-full max-w-6xl px-4 py-14">
@@ -77,30 +132,6 @@ export default async function HomePage({
         )}
       </section>
 
-      {/* Council teaser */}
-      {core.length > 0 ? (
-        <section className="bg-muted/40 py-14">
-          <div className="mx-auto w-full max-w-6xl px-4">
-            <div className="mb-6 flex items-end justify-between">
-              <h2 className="text-2xl font-bold">{t("council")}</h2>
-              <Link href="/sekbid" className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300">
-                {t("seeAll")} →
-              </Link>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {core.map((d) => (
-                <div key={d.id} className="rounded-xl border bg-background p-5">
-                  <p className="font-semibold">{d.name}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {d.members[0] ? `${d.members[0].name}` : ""}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      ) : null}
-
       {/* Clubs */}
       {clubs.length > 0 ? (
         <section className="mx-auto w-full max-w-6xl px-4 py-14">
@@ -112,7 +143,24 @@ export default async function HomePage({
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {clubs.slice(0, 4).map((c) => (
-              <OrganizationCard key={c.id} kind="club" slug={c.slug} name={c.name} description={c.description} imageUrl={c.imageUrl} readMoreLabel={t("readMore")} />
+              <OrganizationCard key={c.id} kind="club" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} readMoreLabel={t("readMore")} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Communities */}
+      {communities.length > 0 ? (
+        <section className="mx-auto w-full max-w-6xl px-4 py-14">
+          <div className="mb-6 flex items-end justify-between">
+            <h2 className="text-2xl font-bold">{t("communities")}</h2>
+            <Link href="/communities" className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300">
+              {t("seeAll")} →
+            </Link>
+          </div>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {communities.slice(0, 4).map((c) => (
+              <OrganizationCard key={c.id} kind="community" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} readMoreLabel={t("readMore")} />
             ))}
           </div>
         </section>
@@ -136,6 +184,16 @@ export default async function HomePage({
           </div>
         </section>
       ) : null}
+      {/* Join CTA */}
+      <section className="bg-gradient-to-br from-navy-800 via-navy-700 to-navy-950 py-14 text-white">
+        <div className="mx-auto w-full max-w-6xl px-4 text-center">
+          <h2 className="text-2xl font-bold">{t("ctaJoinTitle")}</h2>
+          <p className="mx-auto mt-2 max-w-xl text-white/85">{t("ctaJoinText")}</p>
+          <Button asChild variant="secondary" className="mt-6">
+            <Link href="/clubs">{t("clubs")}</Link>
+          </Button>
+        </div>
+      </section>
     </main>
   );
 }
