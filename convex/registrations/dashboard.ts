@@ -1,11 +1,23 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
 import { requireFormAdminOrSite, requireRole } from "../lib/authz";
-import { normalizeValueForIndex } from "../lib/formValidation";
-import { isTerminalStatus } from "../lib/registrationMachine";
+import { hashToken, newRawToken, newRegistrationCode } from "../lib/claims";
+import {
+  normalizeValueForIndex,
+  validateStepValues,
+} from "../lib/formValidation";
+import {
+  isTerminalStatus,
+  totalStages,
+} from "../lib/registrationMachine";
+import {
+  identityFrom,
+  mintRestoreTokenRow,
+  rewriteValues,
+} from "./public";
 import {
   localizedStringValidator,
   registrationStatusValidator,
@@ -52,6 +64,15 @@ export const listRegistrations = query({
     formId: v.id("forms"),
     status: v.optional(registrationStatusValidator),
     search: v.optional(v.string()),
+    sort: v.optional(
+      v.union(
+        v.literal("newest"),
+        v.literal("oldest"),
+        v.literal("name"),
+        v.literal("status"),
+        v.literal("class"),
+      ),
+    ),
     paginationOpts: paginationOptsValidator,
   },
   returns: v.object({
@@ -59,45 +80,83 @@ export const listRegistrations = query({
     isDone: v.boolean(),
     continueCursor: v.string(),
   }),
-  handler: async (ctx, { formId, status, search, paginationOpts }) => {
+  handler: async (ctx, { formId, status, search, sort, paginationOpts }) => {
     await requireFormAdminOrSite(ctx);
     const form = await ctx.db.get("forms", formId);
     if (!form) return { page: [], isDone: true, continueCursor: "" };
 
-    if (search && search.trim()) {
-      const q = search.trim().toLowerCase();
-      const matchedIds = new Set<string>();
-      const identityKeys = [
-        form.settings.identityFieldKeys.name,
-        form.settings.identityFieldKeys.phone,
-        form.settings.identityFieldKeys.studentNumber,
-      ].filter((k): k is string => Boolean(k));
-      for (const key of identityKeys) {
-        const field = form.steps.flatMap((s) => s.fields).find((f) => f.key === key);
-        const normalizedPrefix = field
-          ? normalizeValueForIndex(field, q)
-          : q;
-        // A phone search with no digits normalizes to an empty prefix,
-        // which would match every row. Skip such keys entirely.
-        if (!normalizedPrefix) continue;
-        const rows = await ctx.db
-          .query("registrationValues")
-          .withIndex("by_form_field_value", (qq) =>
-            qq
-              .eq("formId", formId)
-              .eq("fieldKey", key)
-              .gte("normalizedValue", normalizedPrefix)
-              .lt("normalizedValue", normalizedPrefix + "\ufffd"),
+    const sortMode = sort ?? "newest";
+    const scanMode = Boolean(search?.trim()) || sortMode !== "newest";
+    if (scanMode) {
+      let docs: Doc<"registrations">[] = [];
+      const q = (search ?? "").trim().toLowerCase();
+      if (q) {
+        const matchedIds = new Set<string>();
+        const codeHit = await ctx.db
+          .query("registrations")
+          .withIndex("by_form_code", (qq) =>
+            qq.eq("formId", formId).eq("code", q.toUpperCase()),
           )
-          .take(200);
-        for (const r of rows) matchedIds.add(String(r.registrationId));
+          .unique();
+        if (codeHit) matchedIds.add(String(codeHit._id));
+        const identityKeys = [
+          form.settings.identityFieldKeys.name,
+          form.settings.identityFieldKeys.phone,
+          form.settings.identityFieldKeys.studentNumber,
+        ].filter((k): k is string => Boolean(k));
+        for (const key of identityKeys) {
+          const field = form.steps.flatMap((s) => s.fields).find((f) => f.key === key);
+          const normalizedPrefix = field
+            ? normalizeValueForIndex(field, q)
+            : q;
+          // A phone search with no digits normalizes to an empty prefix,
+          // which would match every row. Skip such keys entirely.
+          if (!normalizedPrefix) continue;
+          const rows = await ctx.db
+            .query("registrationValues")
+            .withIndex("by_form_field_value", (qq) =>
+              qq
+                .eq("formId", formId)
+                .eq("fieldKey", key)
+                .gte("normalizedValue", normalizedPrefix)
+                .lt("normalizedValue", normalizedPrefix + "\ufffd"),
+            )
+            .take(200);
+          for (const r of rows) matchedIds.add(String(r.registrationId));
+        }
+        for (const id of matchedIds) {
+          const doc = await ctx.db.get("registrations", id as Id<"registrations">);
+          if (doc && (!status || doc.status === status)) docs.push(doc);
+        }
+      } else {
+        docs = await ctx.db
+          .query("registrations")
+          .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
+          .take(5000);
+        if (status) docs = docs.filter((d) => d.status === status);
       }
-      const docs: Doc<"registrations">[] = [];
-      for (const id of matchedIds) {
-        const doc = await ctx.db.get("registrations", id as Id<"registrations">);
-        if (doc && (!status || doc.status === status)) docs.push(doc);
-      }
-      docs.sort((a, b) => b.createdAt - a.createdAt);
+      const byCreatedDesc = (a: Doc<"registrations">, b: Doc<"registrations">) =>
+        b.createdAt - a.createdAt;
+      docs.sort((a, b) => {
+        if (sortMode === "oldest") return a.createdAt - b.createdAt;
+        if (sortMode === "name") {
+          return (
+            a.identity.name.toLowerCase().localeCompare(b.identity.name.toLowerCase()) ||
+            byCreatedDesc(a, b)
+          );
+        }
+        if (sortMode === "status") {
+          return a.status.localeCompare(b.status) || byCreatedDesc(a, b);
+        }
+        if (sortMode === "class") {
+          return (
+            (a.assignedClass ?? "").localeCompare(b.assignedClass ?? "") ||
+            (a.assignedGate ?? "").localeCompare(b.assignedGate ?? "") ||
+            byCreatedDesc(a, b)
+          );
+        }
+        return byCreatedDesc(a, b);
+      });
       const start = paginationOpts.cursor
         ? Number(paginationOpts.cursor) || 0
         : 0;
@@ -158,6 +217,14 @@ export const getRegistrationDetail = query({
         v.object({
           key: v.string(),
           label: localizedStringValidator,
+          type: v.string(),
+          value: v.union(
+            v.string(),
+            v.number(),
+            v.boolean(),
+            v.array(v.string()),
+            v.null(),
+          ),
           display: v.string(),
           fileUrl: v.union(v.string(), v.null()),
         }),
@@ -208,6 +275,8 @@ export const getRegistrationDetail = query({
       values.push({
         key: field.key,
         label: field.label,
+        type: field.type,
+        value: raw,
         display: Array.isArray(raw) ? raw.join(", ") : String(raw),
         fileUrl,
       });
@@ -450,5 +519,228 @@ export const exportRows = query({
       }),
     ]);
     return { headers, rows };
+  },
+});
+
+/** Admin-minted restore/share link for a stuck registrant. */
+export const mintShareLink = mutation({
+  args: { registrationId: v.id("registrations") },
+  returns: v.object({ token: v.string(), expiresAt: v.number() }),
+  handler: async (ctx, { registrationId }) => {
+    await requireFormAdminOrSite(ctx);
+    const reg = await ctx.db.get("registrations", registrationId);
+    if (!reg) throw new Error("Registration not found");
+    const out = await mintRestoreTokenRow(ctx, registrationId);
+    await appendRegistrationEvent(ctx, reg, {
+      type: "note",
+      actorKind: "admin",
+      detail: "restore link minted by admin",
+    });
+    return out;
+  },
+});
+
+const editableValueValidator = v.union(
+  v.string(),
+  v.number(),
+  v.boolean(),
+  v.array(v.string()),
+);
+
+/**
+ * Admin correction of submitted values. File fields are not editable
+ * here (document/proof uploads go through the public wizard). All steps
+ * are revalidated against the merged record; uniqueness is intentionally
+ * not rechecked because an admin edit is an explicit override.
+ */
+export const editRegistrationValues = mutation({
+  args: {
+    registrationId: v.id("registrations"),
+    values: v.record(v.string(), editableValueValidator),
+  },
+  returns: v.null(),
+  handler: async (ctx, { registrationId, values }) => {
+    const { me, reg, form } = await loadForReview(ctx, registrationId);
+    const fields = form.steps.flatMap((s) => s.fields);
+    for (const key of Object.keys(values)) {
+      const field = fields.find((f) => f.key === key);
+      if (!field) throw new Error(`Unknown field: ${key}`);
+      if (field.type === "file") {
+        throw new Error(`File field cannot be edited here: ${key}`);
+      }
+    }
+    const merged: Record<string, unknown> = { ...reg.data, ...values };
+    const fieldErrors: Record<string, string> = {};
+    const normalized: Record<string, unknown> = { ...reg.data };
+    for (const step of form.steps) {
+      const result = validateStepValues(
+        step.fields,
+        merged as Record<string, never>,
+        { partial: false },
+      );
+      Object.assign(fieldErrors, result.errors);
+      Object.assign(normalized, result.normalized);
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "validation failed",
+        data: { fieldErrors },
+      });
+    }
+    const identity = identityFrom(form, normalized, reg.identity);
+    await ctx.db.patch(reg._id, {
+      data: normalized as never,
+      identity,
+      updatedAt: Date.now(),
+    });
+    await rewriteValues(ctx, reg, form, normalized);
+    const fresh = await ctx.db.get("registrations", reg._id);
+    if (fresh) {
+      await appendRegistrationEvent(ctx, fresh, {
+        type: "note",
+        actorKind: "admin",
+        actorId: me._id,
+        detail: "values edited by admin",
+      });
+    }
+    return null;
+  },
+});
+
+/**
+ * Manual registration entry by an admin (walk-ins, phone registrations).
+ * Values are fully validated; the generated claim token is discarded,
+ * recovery for the registrant happens through an admin-minted share link.
+ */
+export const addRegistration = mutation({
+  args: {
+    formId: v.id("forms"),
+    values: v.record(v.string(), editableValueValidator),
+    verified: v.optional(v.boolean()),
+  },
+  returns: v.object({ registrationId: v.id("registrations"), code: v.string() }),
+  handler: async (ctx, { formId, values, verified }) => {
+    const admin = await requireFormAdminOrSite(ctx);
+    const form = await ctx.db.get("forms", formId);
+    if (!form) throw new Error("Form not found");
+    const fields = form.steps.flatMap((s) => s.fields);
+    for (const key of Object.keys(values)) {
+      const field = fields.find((f) => f.key === key);
+      if (!field) throw new Error(`Unknown field: ${key}`);
+      if (field.type === "file") {
+        throw new Error(`File field cannot be set here: ${key}`);
+      }
+    }
+    const fieldErrors: Record<string, string> = {};
+    const normalized: Record<string, unknown> = {};
+    for (const step of form.steps) {
+      const result = validateStepValues(
+        step.fields,
+        values as Record<string, never>,
+        { partial: false },
+      );
+      Object.assign(fieldErrors, result.errors);
+      Object.assign(normalized, result.normalized);
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "validation failed",
+        data: { fieldErrors },
+      });
+    }
+    let code = newRegistrationCode();
+    for (let i = 0; i < 5; i++) {
+      const clash = await ctx.db
+        .query("registrations")
+        .withIndex("by_code", (q) => q.eq("code", code))
+        .unique();
+      if (!clash) break;
+      code = newRegistrationCode();
+      if (i === 4) throw new Error("Could not allocate registration code");
+    }
+    const now = Date.now();
+    const registrationId = await ctx.db.insert("registrations", {
+      formId,
+      code,
+      claimTokenHash: await hashToken(newRawToken()),
+      status: "in_progress",
+      currentStepIndex: 0,
+      data: normalized as never,
+      identity: identityFrom(form, normalized, { name: "" }),
+      aiAttempts: { document: 0, payment: 0 },
+      createdAt: now,
+      updatedAt: now,
+    });
+    const reg = await ctx.db.get("registrations", registrationId);
+    if (!reg) throw new Error("Registration vanished");
+    await rewriteValues(ctx, reg, form, normalized);
+    await appendRegistrationEvent(ctx, reg, {
+      type: "created",
+      actorKind: "admin",
+      actorId: admin._id,
+      toStatus: "in_progress",
+      detail: "created manually by admin",
+    });
+    if (verified) {
+      const fresh = await ctx.db.get("registrations", registrationId);
+      if (fresh) await verifyRegistration(ctx, fresh, form);
+    }
+    return { registrationId, code };
+  },
+});
+
+/** Status counts plus duplicate detection across identity-ish fields. */
+export const getInboxStats = query({
+  args: { formId: v.id("forms") },
+  returns: v.object({
+    total: v.number(),
+    byStatus: v.record(v.string(), v.number()),
+    duplicates: v.number(),
+  }),
+  handler: async (ctx, { formId }) => {
+    await requireFormAdminOrSite(ctx);
+    const form = await ctx.db.get("forms", formId);
+    if (!form) return { total: 0, byStatus: {}, duplicates: 0 };
+    const regs = await ctx.db
+      .query("registrations")
+      .withIndex("by_form_created", (q) => q.eq("formId", formId))
+      .take(5000);
+    const byStatus: Record<string, number> = {};
+    for (const r of regs) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+
+    const fields = form.steps.flatMap((s) => s.fields);
+    const candidateKeys = new Set<string>([
+      form.settings.identityFieldKeys.name,
+      ...(form.settings.identityFieldKeys.phone ? [form.settings.identityFieldKeys.phone] : []),
+      ...fields.filter((f) => f.key === "email" || f.key === "whatsapp").map((f) => f.key),
+    ]);
+    const duplicateIds = new Set<string>();
+    for (const key of candidateKeys) {
+      const field = fields.find((f) => f.key === key);
+      if (!field) continue;
+      const groups = new Map<string, string[]>();
+      for (const r of regs) {
+        if (
+          r.status === "rejected" ||
+          r.status === "expired" ||
+          r.status === "failed"
+        ) {
+          continue;
+        }
+        const raw = r.data[key];
+        if (raw === undefined || raw === "") continue;
+        const normalized = normalizeValueForIndex(field, raw as never);
+        if (!normalized) continue;
+        const list = groups.get(normalized) ?? [];
+        list.push(String(r._id));
+        groups.set(normalized, list);
+      }
+      for (const list of groups.values()) {
+        if (list.length > 1) for (const id of list) duplicateIds.add(id);
+      }
+    }
+    return { total: regs.length, byStatus, duplicates: duplicateIds.size };
   },
 });

@@ -10,10 +10,16 @@ const mocks = vi.hoisted(() => ({
   paginatedArgs: [] as Array<Record<string, unknown>>,
   exportRows: { current: undefined as unknown },
   detail: { current: undefined as unknown },
+  stats: { current: { total: 2, byStatus: {}, duplicates: 0 } as unknown },
+  me: { current: { _id: "admin1", name: "Admin", role: "site_admin", preferredLocale: "id", email: "admin@example.com" } as unknown },
+  formsList: { current: [] as unknown },
   approve: vi.fn(),
   reject: vi.fn(),
   remove: vi.fn(),
   setAssignment: vi.fn(),
+  mintShare: vi.fn(),
+  editValues: vi.fn(),
+  addRegistration: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -25,6 +31,9 @@ vi.mock("convex/react", async () => {
     "registrations/dashboard:rejectRegistration": mocks.reject,
     "registrations/dashboard:deleteRegistration": mocks.remove,
     "registrations/dashboard:setAssignment": mocks.setAssignment,
+    "registrations/dashboard:mintShareLink": mocks.mintShare,
+    "registrations/dashboard:editRegistrationValues": mocks.editValues,
+    "registrations/dashboard:addRegistration": mocks.addRegistration,
   };
   return {
     usePaginatedQuery: (_ref: unknown, args: Record<string, unknown>) => {
@@ -35,6 +44,9 @@ vi.mock("convex/react", async () => {
       const name = getFunctionName(ref as never);
       if (name === "registrations/dashboard:exportRows") return mocks.exportRows.current;
       if (name === "registrations/dashboard:getRegistrationDetail") return mocks.detail.current;
+      if (name === "registrations/dashboard:getInboxStats") return mocks.stats.current;
+      if (name === "users:getMe") return mocks.me.current;
+      if (name === "forms/forms:listForms") return mocks.formsList.current;
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
@@ -111,9 +123,9 @@ const detail = {
   },
   formTitle: { id: "Sintesa 2026" },
   values: [
-    { key: "full_name", label: { id: "Nama" }, display: "Ani Lestari", fileUrl: null },
-    { key: "hobi", label: { id: "Hobi" }, display: "Baca, Lari", fileUrl: null },
-    { key: "berkas", label: { id: "Berkas" }, display: "storage-berkas-yang-panjang-sekali.pdf", fileUrl: "https://files.example/berkas.pdf" },
+    { key: "full_name", label: { id: "Nama" }, type: "text", value: "Ani Lestari", display: "Ani Lestari", fileUrl: null },
+    { key: "hobi", label: { id: "Hobi" }, type: "checkbox", value: ["Baca", "Lari"], display: "Baca, Lari", fileUrl: null },
+    { key: "berkas", label: { id: "Berkas" }, type: "file", value: "storage-berkas", display: "storage-berkas-yang-panjang-sekali.pdf", fileUrl: "https://files.example/berkas.pdf" },
   ],
   documentUrl: "https://files.example/kartu.jpg",
   paymentProofUrl: null,
@@ -132,9 +144,12 @@ beforeEach(() => {
   mocks.paginatedArgs = [];
   mocks.exportRows.current = undefined;
   mocks.detail.current = undefined;
-  for (const fn of [mocks.approve, mocks.reject, mocks.remove, mocks.setAssignment, mocks.toastSuccess, mocks.toastError]) {
+  for (const fn of [mocks.approve, mocks.reject, mocks.remove, mocks.setAssignment, mocks.mintShare, mocks.editValues, mocks.addRegistration, mocks.toastSuccess, mocks.toastError]) {
     fn.mockReset();
   }
+  mocks.mintShare.mockResolvedValue({ token: "tok123", expiresAt: 1 });
+  mocks.editValues.mockResolvedValue(null);
+  mocks.addRegistration.mockResolvedValue({ registrationId: "r-new", code: "REG-NEW0000001" });
   mocks.approve.mockResolvedValue("verified");
   mocks.reject.mockResolvedValue("rejected");
   mocks.remove.mockResolvedValue(null);
@@ -191,7 +206,7 @@ describe("RegistrationsDashboard list", () => {
     const user = userEvent.setup();
     renderDashboard();
     expect(mocks.paginatedArgs.at(-1)).toMatchObject({ formId, status: undefined, search: undefined });
-    const select = document.querySelector("select") as HTMLSelectElement;
+    const select = document.querySelectorAll("select")[1] as HTMLSelectElement;
     await user.selectOptions(select, "verified");
     expect(mocks.paginatedArgs.at(-1)).toMatchObject({ status: "verified" });
   });
@@ -357,5 +372,87 @@ describe("Registration detail dialog", () => {
     await openDetail(user);
     await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
     expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("hides delete for form admins", async () => {
+    mocks.me.current = { _id: "fa1", name: "FA", role: "form_admin", preferredLocale: "id", email: "fa@example.com" };
+    mocks.detail.current = detail;
+    const user = userEvent.setup();
+    renderDashboard();
+    await openDetail(user);
+    expect(screen.queryByRole("button", { name: idMessages.Admin.delete })).not.toBeInTheDocument();
+  });
+
+  it("share link mints a token and copies the restore URL", async () => {
+    mocks.detail.current = detail;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    renderDashboard();
+    await openDetail(user);
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.shareLink) }));
+    await waitFor(() => expect(mocks.mintShare).toHaveBeenCalledWith({ registrationId: "r1" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/restore/tok123")),
+    );
+  });
+
+  it("editing a value saves converted values for the registration", async () => {
+    mocks.detail.current = detail;
+    const user = userEvent.setup();
+    renderDashboard();
+    await openDetail(user);
+    const nameInput = screen.getByLabelText("Nama");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Ani Diperbaiki");
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.editValues }));
+    await waitFor(() =>
+      expect(mocks.editValues).toHaveBeenCalledWith({
+        registrationId: "r1",
+        values: { full_name: "Ani Diperbaiki", hobi: ["Baca", "Lari"] },
+      }),
+    );
+  });
+});
+
+describe("RegistrationsDashboard manual add", () => {
+  it("submits converted values with the verified flag", async () => {
+    mocks.formsList.current = [
+      {
+        _id: formId,
+        slug: "form-uji",
+        title: { id: "Form Uji" },
+        status: "active",
+        quota: 0,
+        steps: [
+          {
+            id: "s1",
+            title: { id: "Data" },
+            fields: [
+              { id: "f1", key: "full_name", label: { id: "Nama" }, type: "text", required: true },
+              { id: "f2", key: "hobi", label: { id: "Hobi" }, type: "checkbox", required: false, options: [{ value: "Baca", label: { id: "Baca" } }] },
+              { id: "f3", key: "berkas", label: { id: "Berkas" }, type: "file", required: false },
+            ],
+          },
+        ],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+        createdBy: "admin1",
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    const user = userEvent.setup();
+    renderDashboard();
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.addRegistration) }));
+    await user.type(screen.getByLabelText(/Nama/), "Manual Orang");
+    await user.type(screen.getByLabelText(/Hobi/), "Baca");
+    await user.click(screen.getAllByRole("button", { name: idMessages.Admin.addRegistration }).at(-1) as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.addRegistration).toHaveBeenCalledWith({
+        formId: "form-uji",
+        values: { full_name: "Manual Orang", hobi: ["Baca"] },
+        verified: false,
+      }),
+    );
   });
 });

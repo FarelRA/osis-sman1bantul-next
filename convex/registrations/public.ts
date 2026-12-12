@@ -76,7 +76,7 @@ async function validateStoredFile(
   return meta;
 }
 
-async function rewriteValues(
+export async function rewriteValues(
   ctx: MutationCtx,
   reg: Doc<"registrations">,
   form: Doc<"forms">,
@@ -138,7 +138,7 @@ async function checkUnique(
   }
 }
 
-function identityFrom(
+export function identityFrom(
   form: Doc<"forms">,
   data: Record<string, unknown>,
   previous: Doc<"registrations">["identity"],
@@ -699,33 +699,41 @@ export const checkStatus = query({
   },
 });
 
+/** Shared restore-token minting (public self-service + admin share links). */
+export async function mintRestoreTokenRow(
+  ctx: MutationCtx,
+  registrationId: Id<"registrations">,
+): Promise<{ token: string; expiresAt: number }> {
+  const now = Date.now();
+  const existing = await ctx.db
+    .query("restoreTokens")
+    .withIndex("by_registration", (q) => q.eq("registrationId", registrationId))
+    .take(100);
+  const active = existing.filter(
+    (tok) => tok.usedAt === undefined && tok.expiresAt > now,
+  );
+  if (active.length >= 5) {
+    throw new ConvexError({
+      code: "VALIDATION",
+      message: "Too many restore links for this registration",
+    });
+  }
+  const token = newRawToken();
+  const expiresAt = now + 30 * 24 * 60 * 60 * 1000;
+  await ctx.db.insert("restoreTokens", {
+    tokenHash: await hashToken(token),
+    registrationId,
+    expiresAt,
+  });
+  return { token, expiresAt };
+}
+
 export const mintRestoreToken = mutation({
   args: { code: v.string(), claimToken: v.string() },
   returns: v.object({ token: v.string(), expiresAt: v.number() }),
   handler: async (ctx, args) => {
     const reg = await requireClaim(ctx, args.code, args.claimToken);
-    const now = Date.now();
-    const existing = await ctx.db
-      .query("restoreTokens")
-      .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
-      .take(100);
-    const active = existing.filter(
-      (tok) => tok.usedAt === undefined && tok.expiresAt > now,
-    );
-    if (active.length >= 5) {
-      throw new ConvexError({
-        code: "VALIDATION",
-        message: "Too many restore links for this registration",
-      });
-    }
-    const token = newRawToken();
-    const expiresAt = now + 30 * 24 * 60 * 60 * 1000;
-    await ctx.db.insert("restoreTokens", {
-      tokenHash: await hashToken(token),
-      registrationId: reg._id,
-      expiresAt,
-    });
-    return { token, expiresAt };
+    return await mintRestoreTokenRow(ctx, reg._id);
   },
 });
 

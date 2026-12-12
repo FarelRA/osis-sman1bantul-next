@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -33,8 +35,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SwitchField } from "@/features/dashboard/fields";
 import { formatDateTime } from "@/lib/format";
-import { Download, Eye, QrCode } from "lucide-react";
+import { Download, Eye, Link2, Plus, QrCode } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 
 const STATUSES = [
@@ -49,6 +52,48 @@ const STATUSES = [
   "failed",
 ] as const;
 
+const SORTS = ["newest", "oldest", "name", "status", "class"] as const;
+type SortMode = (typeof SORTS)[number];
+
+function useStatusLabel() {
+  const t = useTranslations("Register");
+  return (status: string) => {
+    switch (status) {
+      case "in_progress":
+        return t("inProgress");
+      case "awaiting_document":
+        return t("awaitingDocument");
+      case "awaiting_payment_online":
+        return t("awaitingOnline");
+      case "awaiting_payment_offline":
+        return t("awaitingOffline");
+      case "verified":
+        return t("verified");
+      case "rejected":
+        return t("rejected");
+      case "expired":
+        return t("expired");
+      case "failed":
+        return t("failed");
+      default:
+        return status;
+    }
+  };
+}
+
+type EditableValue = string | number | boolean | string[];
+
+function toEditableValue(type: string, raw: string): EditableValue {
+  if (type === "number") {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : raw;
+  }
+  if (type === "checkbox") {
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  return raw;
+}
+
 export function RegistrationsDashboard({
   formId,
   locale,
@@ -60,9 +105,12 @@ export function RegistrationsDashboard({
   const admin = useTranslations("Admin");
   const common = useTranslations("Common");
   const operatorT = useTranslations("Operator");
+  const statusLabel = useStatusLabel();
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("all");
+  const [sort, setSort] = useState<SortMode>("newest");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Id<"registrations"> | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const { results, status: pageStatus, loadMore } = usePaginatedQuery(
     api.registrations.dashboard.listRegistrations,
@@ -70,6 +118,7 @@ export function RegistrationsDashboard({
       formId,
       status: status === "all" ? undefined : status,
       search: search.trim() || undefined,
+      sort,
     },
     { initialNumItems: 25 },
   );
@@ -78,6 +127,18 @@ export function RegistrationsDashboard({
     formId,
     status: status === "all" ? undefined : status,
   });
+  const stats = useQuery(api.registrations.dashboard.getInboxStats, { formId });
+
+  const sortLabel = (s: SortMode) =>
+    s === "newest"
+      ? admin("sortNewest")
+      : s === "oldest"
+        ? admin("sortOldest")
+        : s === "name"
+          ? admin("sortName")
+          : s === "status"
+            ? admin("sortStatus")
+            : admin("sortClass");
 
   function downloadCsv() {
     if (!exportRows) return;
@@ -105,6 +166,9 @@ export function RegistrationsDashboard({
               <QrCode className="mr-1 size-4" /> {operatorT("console")}
             </Link>
           </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>
+            <Plus className="mr-1 size-4" /> {admin("addRegistration")}
+          </Button>
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -112,11 +176,21 @@ export function RegistrationsDashboard({
             className="w-56"
             aria-label={common("search")}
           />
+          <Select value={sort} onValueChange={(v) => setSort(v as SortMode)}>
+            <SelectTrigger className="w-40" aria-label={admin("sortNewest")}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {SORTS.map((s) => (
+                <SelectItem key={s} value={s}>{sortLabel(s)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={status} onValueChange={(v) => setStatus(v as (typeof STATUSES)[number])}>
             <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
             <SelectContent>
               {STATUSES.map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+                <SelectItem key={s} value={s}>
+                  {s === "all" ? admin("status") : statusLabel(s)}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -125,6 +199,17 @@ export function RegistrationsDashboard({
           </Button>
         </span>
       </div>
+
+      {stats ? (
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="secondary">
+            {admin("inboxTotal")}: {stats.total}
+          </Badge>
+          <Badge variant={stats.duplicates > 0 ? "destructive" : "secondary"}>
+            {admin("inboxDuplicates")}: {stats.duplicates}
+          </Badge>
+        </div>
+      ) : null}
 
       <Table>
         <TableHeader>
@@ -145,13 +230,13 @@ export function RegistrationsDashboard({
                 <div className="font-medium">{r.name}</div>
                 <div className="text-xs text-muted-foreground">{r.phone ?? r.studentNumber ?? ""}</div>
               </TableCell>
-              <TableCell><Badge variant="secondary">{r.status}</Badge></TableCell>
+              <TableCell><Badge variant="secondary">{statusLabel(r.status)}</Badge></TableCell>
               <TableCell className="text-sm">
                 {[r.assignedClass, r.assignedGate].filter(Boolean).join(" / ")}
               </TableCell>
               <TableCell className="text-sm">{r.paymentMethod ?? ""}</TableCell>
               <TableCell>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(r._id)}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(r._id)} aria-label={r.code}>
                   <Eye className="size-4" />
                 </Button>
               </TableCell>
@@ -167,14 +252,23 @@ export function RegistrationsDashboard({
 
       {selected ? (
         <RegistrationDetail
+          key={selected}
           registrationId={selected}
           locale={locale}
           onClose={() => setSelected(null)}
         />
       ) : null}
+
+      {adding ? (
+        <ManualAddDialog formId={formId} locale={locale} onClose={() => setAdding(false)} />
+      ) : null}
     </main>
   );
 }
+
+type DetailData = NonNullable<
+  FunctionReturnType<typeof api.registrations.dashboard.getRegistrationDetail>
+>;
 
 function RegistrationDetail({
   registrationId,
@@ -185,17 +279,7 @@ function RegistrationDetail({
   locale: "id" | "en";
   onClose: () => void;
 }) {
-  const t = useTranslations("Register");
-  const admin = useTranslations("Admin");
   const detail = useQuery(api.registrations.dashboard.getRegistrationDetail, { registrationId });
-  const approve = useMutation(api.registrations.dashboard.approveRegistration);
-  const reject = useMutation(api.registrations.dashboard.rejectRegistration);
-  const remove = useMutation(api.registrations.dashboard.deleteRegistration);
-  const setAssignment = useMutation(api.registrations.dashboard.setAssignment);
-  const [note, setNote] = useState("");
-  const [cls, setCls] = useState("");
-  const [gate, setGate] = useState("");
-
   if (detail === undefined) return null;
   if (detail === null) {
     return (
@@ -204,7 +288,67 @@ function RegistrationDetail({
       </Dialog>
     );
   }
+  return <DetailBody detail={detail} registrationId={registrationId} locale={locale} onClose={onClose} />;
+}
+
+function DetailBody({
+  detail,
+  registrationId,
+  locale,
+  onClose,
+}: {
+  detail: DetailData;
+  registrationId: Id<"registrations">;
+  locale: "id" | "en";
+  onClose: () => void;
+}) {
+  const t = useTranslations("Register");
+  const admin = useTranslations("Admin");
+  const statusLabel = useStatusLabel();
+  const me = useQuery(api.users.getMe);
+  const approve = useMutation(api.registrations.dashboard.approveRegistration);
+  const reject = useMutation(api.registrations.dashboard.rejectRegistration);
+  const remove = useMutation(api.registrations.dashboard.deleteRegistration);
+  const setAssignment = useMutation(api.registrations.dashboard.setAssignment);
+  const mintShare = useMutation(api.registrations.dashboard.mintShareLink);
+  const editValues = useMutation(api.registrations.dashboard.editRegistrationValues);
+  const [note, setNote] = useState("");
+  const [cls, setCls] = useState("");
+  const [gate, setGate] = useState("");
+  const [draft, setDraft] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      detail.values.map((v) => [
+        v.key,
+        Array.isArray(v.value) ? v.value.join(", ") : String(v.value ?? ""),
+      ]),
+    ),
+  );
   const reg = detail.registration;
+  const editable = detail.values.filter((v) => v.type !== "file");
+
+  async function saveValues() {
+    const values: Record<string, EditableValue> = {};
+    for (const v of editable) {
+      values[v.key] = toEditableValue(v.type, draft[v.key] ?? "");
+    }
+    try {
+      await editValues({ registrationId, values });
+      toast.success(admin("saved"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  }
+
+  async function copyShareLink() {
+    try {
+      const { token } = await mintShare({ registrationId });
+      const url = `${window.location.origin}${locale === "en" ? "/en" : ""}/restore/${token}`;
+      await navigator.clipboard.writeText(url).catch(() => {});
+      toast.success(t("copied"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  }
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -217,7 +361,7 @@ function RegistrationDetail({
         </DialogHeader>
         <div className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge>{reg.status}</Badge>
+            <Badge>{statusLabel(reg.status)}</Badge>
             {reg.paymentMethod ? <Badge variant="outline">{reg.paymentMethod}</Badge> : null}
             <span className="text-xs text-muted-foreground">
               {formatDateTime(reg.createdAt, locale)}
@@ -225,20 +369,36 @@ function RegistrationDetail({
           </div>
 
           <Card>
-            <CardHeader><CardTitle className="text-base">Data</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">{t("dataTitle")}</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-sm">
               {detail.values.map((v) => (
-                <div key={v.key} className="flex justify-between gap-4">
+                <div key={v.key} className="flex items-center justify-between gap-4">
                   <span className="text-muted-foreground">{pickLocalized(v.label, locale)}</span>
-                  {v.fileUrl ? (
-                    <a href={v.fileUrl} target="_blank" rel="noreferrer" className="font-medium text-navy-700 hover:underline dark:text-navy-300">
-                      {v.display.slice(0, 24)}…
-                    </a>
+                  {v.type === "file" ? (
+                    v.fileUrl ? (
+                      <a href={v.fileUrl} target="_blank" rel="noreferrer" className="font-medium text-navy-700 hover:underline dark:text-navy-300">
+                        {v.display.slice(0, 24)}…
+                      </a>
+                    ) : (
+                      <span className="font-medium">{v.display}</span>
+                    )
                   ) : (
-                    <span className="font-medium">{v.display}</span>
+                    <Input
+                      aria-label={pickLocalized(v.label, locale)}
+                      className="w-56"
+                      value={draft[v.key] ?? ""}
+                      onChange={(e) => setDraft((d) => ({ ...d, [v.key]: e.target.value }))}
+                    />
                   )}
                 </div>
               ))}
+              {editable.length > 0 ? (
+                <div className="pt-1">
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void saveValues()}>
+                    {admin("editValues")}
+                  </Button>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -313,6 +473,12 @@ function RegistrationDetail({
           <Textarea aria-label={t("reviewerNote")} placeholder={t("reviewerNote")} value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
           <div className="flex flex-wrap gap-2">
             <Button
+              type="button" variant="outline"
+              onClick={() => void copyShareLink()}
+            >
+              <Link2 className="mr-1 size-4" /> {admin("shareLink")}
+            </Button>
+            <Button
               type="button"
               onClick={async () => {
                 try {
@@ -339,26 +505,28 @@ function RegistrationDetail({
             >
               {t("reject")}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="text-destructive"
-              onClick={async () => {
-                if (!window.confirm(admin("confirmDelete"))) return;
-                try {
-                  await remove({ registrationId });
-                  onClose();
-                } catch (e) {
-                  toast.error(e instanceof Error ? e.message : "Failed");
-                }
-              }}
-            >
-              {admin("delete")}
-            </Button>
+            {me?.role === "site_admin" ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="text-destructive"
+                onClick={async () => {
+                  if (!window.confirm(admin("confirmDelete"))) return;
+                  try {
+                    await remove({ registrationId });
+                    onClose();
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Failed");
+                  }
+                }}
+              >
+                {admin("delete")}
+              </Button>
+            ) : null}
           </div>
 
           <Card>
-            <CardHeader><CardTitle className="text-base">Timeline</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">{t("timelineTitle")}</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
               {detail.events.map((e) => (
                 <p key={e._id} className="text-muted-foreground">
@@ -370,6 +538,113 @@ function RegistrationDetail({
             </CardContent>
           </Card>
         </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ManualAddDialog({
+  formId,
+  locale,
+  onClose,
+}: {
+  formId: Id<"forms">;
+  locale: "id" | "en";
+  onClose: () => void;
+}) {
+  const t = useTranslations("Register");
+  const admin = useTranslations("Admin");
+  const forms = useQuery(api.forms.forms.listForms);
+  const form = forms?.find((f) => f._id === formId);
+  const addRegistration = useMutation(api.registrations.dashboard.addRegistration);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [verified, setVerified] = useState(false);
+
+  const fields = (form?.steps ?? []).flatMap((s) => s.fields);
+
+  async function submit() {
+    const converted: Record<string, EditableValue> = {};
+    for (const f of fields) {
+      if (f.type === "file") continue;
+      const raw = values[f.key] ?? "";
+      if (raw === "") continue;
+      converted[f.key] = toEditableValue(f.type, raw);
+    }
+    try {
+      await addRegistration({ formId, values: converted, verified });
+      toast.success(admin("saved"));
+      onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{admin("addRegistration")}</DialogTitle>
+        </DialogHeader>
+        {form === undefined ? (
+          <p className="text-sm text-muted-foreground">{admin("loading")}</p>
+        ) : !form ? (
+          <p className="text-sm text-muted-foreground">{t("invalidLink")}</p>
+        ) : (
+          <div className="space-y-4">
+            {fields.map((f) => {
+              const label = `${pickLocalized(f.label, locale)}${f.required ? " *" : ""}`;
+              if (f.type === "file") {
+                return (
+                  <p key={f.key} className="text-xs text-muted-foreground">
+                    {label}: {admin("fileNotEditable")}
+                  </p>
+                );
+              }
+              return (
+                <div key={f.key} className="space-y-2">
+                  <Label htmlFor={`add-${f.key}`}>{label}</Label>
+                  {f.type === "textarea" ? (
+                    <Textarea
+                      id={`add-${f.key}`}
+                      value={values[f.key] ?? ""}
+                      onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                    />
+                  ) : f.type === "select" || f.type === "radio" ? (
+                    <Select
+                      value={values[f.key] ?? ""}
+                      onValueChange={(v) => setValues((cur) => ({ ...cur, [f.key]: v }))}
+                    >
+                      <SelectTrigger id={`add-${f.key}`} aria-label={label}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(f.options ?? []).map((o) => (
+                          <SelectItem key={o.value} value={o.value}>
+                            {pickLocalized(o.label, locale)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      id={`add-${f.key}`}
+                      type={f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "email" ? "email" : f.type === "phone" ? "tel" : "text"}
+                      value={values[f.key] ?? ""}
+                      onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                    />
+                  )}
+                </div>
+              );
+            })}
+            <SwitchField
+              id="add-verified"
+              label={admin("verifiedNow")}
+              checked={verified}
+              onCheckedChange={setVerified}
+            />
+            <Button type="button" onClick={() => void submit()}>
+              {admin("addRegistration")}
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -469,3 +469,117 @@ describe("registrations dashboard detail and review actions", () => {
     });
   });
 });
+
+describe("inbox parity pack", () => {
+  it("mintShareLink tokens redeem through the public restore flow, capped at five", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-SHARE00001" });
+    const minted = await admin.mutation(api.registrations.dashboard.mintShareLink, {
+      registrationId: regId,
+    });
+    expect(minted.token.length).toBeGreaterThan(10);
+    const redeemed = await t.mutation(api.registrations.public.redeemRestoreToken, {
+      token: minted.token,
+    });
+    expect(redeemed.slug).toBe("uji-dashboard");
+
+    for (let i = 0; i < 5; i++) {
+      await admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId });
+    }
+    await expect(
+      admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId }),
+    ).rejects.toThrow(/Too many restore links/);
+  });
+
+  it("editRegistrationValues updates data and identity, rejects unknown and file fields", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-EDIT000001", name: "Budi" });
+    await admin.mutation(api.registrations.dashboard.editRegistrationValues, {
+      registrationId: regId,
+      values: { full_name: "Budi Diperbaiki" },
+    });
+    const detail = await admin.query(api.registrations.dashboard.getRegistrationDetail, {
+      registrationId: regId,
+    });
+    expect(detail?.registration.identity.name).toBe("Budi Diperbaiki");
+    expect(detail?.values.find((v) => v.key === "full_name")?.value).toBe("Budi Diperbaiki");
+
+    await expect(
+      admin.mutation(api.registrations.dashboard.editRegistrationValues, {
+        registrationId: regId,
+        values: { tidak_ada: "x" },
+      }),
+    ).rejects.toThrow(/Unknown field/);
+    await expect(
+      admin.mutation(api.registrations.dashboard.editRegistrationValues, {
+        registrationId: regId,
+        values: { berkas: "some-id" },
+      }),
+    ).rejects.toThrow(/File field cannot be edited/);
+    await expect(
+      admin.mutation(api.registrations.dashboard.editRegistrationValues, {
+        registrationId: regId,
+        values: { full_name: "" },
+      }),
+    ).rejects.toThrow(/validation failed/);
+  });
+
+  it("addRegistration creates validated rows, verified on request", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await expect(
+      admin.mutation(api.registrations.dashboard.addRegistration, {
+        formId,
+        values: { whatsapp: "081200000000" },
+      }),
+    ).rejects.toThrow(/validation failed/);
+
+    const created = await admin.mutation(api.registrations.dashboard.addRegistration, {
+      formId,
+      values: { full_name: "Manual Input", whatsapp: "081200000001" },
+      verified: true,
+    });
+    expect(created.code).toMatch(/^REG-/);
+    const detail = await admin.query(api.registrations.dashboard.getRegistrationDetail, {
+      registrationId: created.registrationId,
+    });
+    expect(detail?.registration.status).toBe("verified");
+    expect(detail?.registration.identity.name).toBe("Manual Input");
+  });
+
+  it("getInboxStats counts statuses and duplicate identities", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-STAT000001", phone: "628120000000" });
+    await seedReg(t, formId, { code: "REG-STAT000002", phone: "628120000000" });
+    await seedReg(t, formId, { code: "REG-STAT000003", phone: "628129999999", status: "rejected" });
+    const stats = await admin.query(api.registrations.dashboard.getInboxStats, { formId });
+    expect(stats.total).toBe(3);
+    expect(stats.byStatus.in_progress).toBe(2);
+    expect(stats.byStatus.rejected).toBe(1);
+    expect(stats.duplicates).toBe(2);
+  });
+
+  it("listRegistrations sorts by name and finds rows by exact code", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-SORT000001", name: "Zulaikha", phone: "628111111111" });
+    await seedReg(t, formId, { code: "REG-SORT000002", name: "Andi", phone: "628122222222" });
+
+    const byName = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "name",
+      ...pageOpts(10),
+    });
+    expect(byName.page.map((r) => r.name)).toEqual(["Andi", "Zulaikha"]);
+
+    const byCode = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      search: "REG-SORT000001",
+      ...pageOpts(10),
+    });
+    expect(byCode.page.map((r) => r.code)).toEqual(["REG-SORT000001"]);
+  });
+});
