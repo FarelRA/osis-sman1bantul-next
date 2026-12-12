@@ -62,6 +62,7 @@ export function PostCard({
   title,
   excerpt,
   category,
+  tags,
   publishedAt,
   coverUrl,
   locale,
@@ -71,6 +72,7 @@ export function PostCard({
   title: string;
   excerpt: string;
   category: string;
+  tags?: string[];
   publishedAt: number;
   coverUrl: string | null;
   locale: string;
@@ -94,6 +96,13 @@ export function PostCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="line-clamp-3 text-sm text-muted-foreground">{excerpt}</p>
+        {tags && tags.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {tags.map((tag) => (
+              <Badge key={tag} variant="outline" className="text-[11px]">{tag}</Badge>
+            ))}
+          </div>
+        ) : null}
         <Link
           href={{ pathname: "/blog/[slug]", params: { slug } }}
           className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"
@@ -112,6 +121,7 @@ export function OrganizationCard({
   description,
   imageUrl,
   tagline,
+  membersNote,
   readMoreLabel,
 }: {
   kind: "club" | "community";
@@ -120,6 +130,7 @@ export function OrganizationCard({
   description: string;
   imageUrl: string | null;
   tagline?: string | null;
+  membersNote?: string | null;
   readMoreLabel: string;
 }) {
   const pathname = kind === "club" ? "/clubs/[slug]" : "/communities/[slug]";
@@ -136,6 +147,7 @@ export function OrganizationCard({
       <CardContent className="space-y-3">
         {tagline ? <p className="text-xs font-medium text-navy-700 dark:text-navy-300">{tagline}</p> : null}
         <p className="line-clamp-3 text-sm text-muted-foreground">{description}</p>
+        {membersNote ? <p className="text-xs text-muted-foreground">{membersNote}</p> : null}
         <Link
           href={{ pathname, params: { slug } }}
           className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"

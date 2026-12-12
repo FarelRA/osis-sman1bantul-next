@@ -75,6 +75,13 @@ export default async function BlogDetailPage({ params }: { params: Params }) {
         <span>{formatDateLong(post.publishedAt, locale)}</span>
         <span>· {post.authorName}</span>
       </div>
+      {post.tags.length > 0 ? (
+        <div className="mb-6 flex flex-wrap gap-1">
+          {post.tags.map((tag) => (
+            <Badge key={tag} variant="outline">{tag}</Badge>
+          ))}
+        </div>
+      ) : null}
       <h1 className="text-3xl font-bold sm:text-4xl">{post.title}</h1>
       <div className="mt-8">
         <Markdown>{data.contentMarkdown}</Markdown>

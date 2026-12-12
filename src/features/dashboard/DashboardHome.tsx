@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +31,9 @@ export function DashboardHome() {
   useEffect(() => {
     if (me?.role === "pending" && !claimedRef.current) {
       claimedRef.current = true;
-      void claimRole().catch(() => {});
+      void claimRole().catch((e: unknown) => {
+        toast.error(e instanceof Error ? e.message : "Failed");
+      });
     }
   }, [me?.role, claimRole]);
 

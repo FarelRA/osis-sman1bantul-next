@@ -47,6 +47,28 @@ describe("content/site", () => {
     expect(adminList).toHaveLength(2);
   });
 
+  it("resolveSlug maps a slug in either locale to both locale slugs", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const eventId = await admin.mutation(api.content.events.upsert, {
+      base: { date: 1_800_000_000_000, status: "upcoming", published: true, rsvpEnabled: false },
+      translations: [
+        { locale: "id", slug: "acara-puncak", title: "Puncak", description: "d" },
+        { locale: "en", slug: "summit-day", title: "Summit", description: "d" },
+      ],
+    });
+    expect(eventId).toBeTruthy();
+    expect(await t.query(api.content.site.resolveSlug, { slug: "acara-puncak" })).toEqual({
+      id: "acara-puncak",
+      en: "summit-day",
+    });
+    expect(await t.query(api.content.site.resolveSlug, { slug: "summit-day" })).toEqual({
+      id: "acara-puncak",
+      en: "summit-day",
+    });
+    expect(await t.query(api.content.site.resolveSlug, { slug: "tidak-ada" })).toBeNull();
+  });
+
   it("admin surface rejects anonymous, pending, and form_admin", async () => {
     const t = setupAuthTest();
     await expect(t.query(api.content.site.listAdmin, {})).rejects.toThrow(/Sign in required/);

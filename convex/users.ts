@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { components } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { env } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -356,7 +356,7 @@ export const createInvite = mutation({
         throw new Error("Form not found");
       }
     }
-    return await ctx.db.insert("invites", {
+    const inviteId = await ctx.db.insert("invites", {
       email: normalized,
       role,
       operatorFormId: role === "operator" ? operatorFormId : undefined,
@@ -368,6 +368,12 @@ export const createInvite = mutation({
       createdBy: me._id,
       expiresAt: Date.now() + 30 * DAY_MS,
     });
+    await ctx.scheduler.runAfter(0, internal.email.sendInviteEmail, {
+      to: normalized,
+      role,
+      locale: me.preferredLocale,
+    });
+    return inviteId;
   },
 });
 

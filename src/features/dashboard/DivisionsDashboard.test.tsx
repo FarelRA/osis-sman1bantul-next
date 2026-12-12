@@ -182,7 +182,7 @@ describe("DivisionsDashboard", () => {
     expect(screen.getByLabelText(idMessages.Admin.instagramUrl)).toHaveValue("");
   });
 
-  it("member delete icon removes the member directly", async () => {
+  it("member delete asks for confirmation before removing", async () => {
     mocks.divisions.current = [existingDivision];
     const user = userEvent.setup();
     renderDivisions();
@@ -192,6 +192,8 @@ describe("DivisionsDashboard", () => {
       .filter((b) => b.closest("li") !== null);
     expect(memberButtons).toHaveLength(2);
     await user.click(memberButtons[0]!);
+    expect(mocks.removeMember).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.confirmDelete }));
     await waitFor(() => expect(mocks.removeMember).toHaveBeenCalledWith({ id: "m1" }));
   });
 

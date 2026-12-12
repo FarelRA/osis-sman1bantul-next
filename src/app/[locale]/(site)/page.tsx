@@ -143,7 +143,7 @@ export default async function HomePage({
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {clubs.slice(0, 4).map((c) => (
-              <OrganizationCard key={c.id} kind="club" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} readMoreLabel={t("readMore")} />
+              <OrganizationCard key={c.id} kind="club" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} membersNote={c.membersNote} readMoreLabel={t("readMore")} />
             ))}
           </div>
         </section>
@@ -160,7 +160,7 @@ export default async function HomePage({
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {communities.slice(0, 4).map((c) => (
-              <OrganizationCard key={c.id} kind="community" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} readMoreLabel={t("readMore")} />
+              <OrganizationCard key={c.id} kind="community" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} membersNote={c.membersNote} readMoreLabel={t("readMore")} />
             ))}
           </div>
         </section>
@@ -178,7 +178,7 @@ export default async function HomePage({
             </div>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {posts.slice(0, 3).map((p) => (
-                <PostCard key={p.id} slug={p.slug} title={p.title} excerpt={p.excerpt} category={p.category} publishedAt={p.publishedAt} coverUrl={p.coverUrl} locale={locale} readMoreLabel={t("readMore")} />
+                <PostCard key={p.id} slug={p.slug} title={p.title} excerpt={p.excerpt} category={p.category} tags={p.tags} publishedAt={p.publishedAt} coverUrl={p.coverUrl} locale={locale} readMoreLabel={t("readMore")} />
               ))}
             </div>
           </div>

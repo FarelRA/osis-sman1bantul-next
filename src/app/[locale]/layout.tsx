@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { NextIntlClientProvider } from "next-intl";
-import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
 import { isLocale, routing, toLocale } from "@/i18n/routing";
 import { getRequestOrigin } from "@/lib/siteUrl";
@@ -94,12 +93,10 @@ export default async function LocaleLayout({
           <NextIntlClientProvider locale={locale} messages={messages}>
             <Suspense>
               <ConvexAuthNextjsServerProvider>
-                <NuqsAdapter>
-                  <TooltipProvider>
-                    <EmailPrefsSync />
-                    {children}
-                  </TooltipProvider>
-                </NuqsAdapter>
+                <TooltipProvider>
+                  <EmailPrefsSync />
+                  {children}
+                </TooltipProvider>
               </ConvexAuthNextjsServerProvider>
             </Suspense>
           </NextIntlClientProvider>

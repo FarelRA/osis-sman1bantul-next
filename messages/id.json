@@ -8,6 +8,7 @@
     "loading": "Memuat…",
     "signOut": "Keluar",
     "theme": "Tema",
+    "skipToContent": "Lewati ke konten",
     "language": "Bahasa",
     "back": "Kembali",
     "save": "Simpan",
@@ -108,6 +109,7 @@
   },
   "Site": {
     "footerOrg": "OSIS SMAN 1 Bantul, SMA Negeri 1 Bantul, DI Yogyakarta",
+    "quickLinks": "Tautan cepat",
     "menu": "Menu",
     "close": "Tutup"
   },
@@ -370,6 +372,8 @@
     "rsvps": "RSVP",
     "rsvpExport": "Ekspor RSVP (CSV)",
     "noRsvps": "Belum ada RSVP.",
+    "noAccessTitle": "Tidak ada akses",
+    "noAccessBody": "Kamu tidak memiliki izin untuk membuka halaman ini.",
     "range7Days": "7 hari",
     "range30Days": "30 hari",
     "range90Days": "90 hari",

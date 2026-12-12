@@ -8,6 +8,7 @@
     "loading": "Loading…",
     "signOut": "Sign out",
     "theme": "Theme",
+    "skipToContent": "Skip to content",
     "language": "Language",
     "back": "Back",
     "save": "Save",
@@ -108,6 +109,7 @@
   },
   "Site": {
     "footerOrg": "OSIS SMAN 1 Bantul, SMAN 1 Bantul, Yogyakarta",
+    "quickLinks": "Quick links",
     "menu": "Menu",
     "close": "Close"
   },
@@ -370,6 +372,8 @@
     "rsvps": "RSVPs",
     "rsvpExport": "Export RSVPs (CSV)",
     "noRsvps": "No RSVPs yet.",
+    "noAccessTitle": "No access",
+    "noAccessBody": "You do not have permission to open this page.",
     "range7Days": "7 days",
     "range30Days": "30 days",
     "range90Days": "90 days",

@@ -2,7 +2,7 @@
 
 import { useLocale } from "next-intl";
 import { usePathname, useRouter } from "next/navigation";
-import { useMutation, useConvexAuth } from "convex/react";
+import { useMutation, useConvexAuth, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Globe } from "lucide-react";
@@ -21,6 +21,24 @@ export function LanguageSwitcher() {
   const setPreferredLocale = useMutation(api.users.setPreferredLocale);
 
   const nextLocale = locale === "id" ? "en" : "id";
+
+  // Detail pages carry a slug segment whose localized form may differ;
+  // resolve it so switching lands on the correct localized URL.
+  const segmentsNow = pathname.split("/").filter(Boolean);
+  const restNow = segmentsNow[0] === "en" ? segmentsNow.slice(1) : segmentsNow;
+  const detailFirst = restNow[0];
+  const detailSlug =
+    detailFirst &&
+    ["acara", "events", "ekskul", "clubs", "komunitas", "communities", "blog", "twibbon"].includes(
+      detailFirst,
+    ) &&
+    restNow[1]
+      ? restNow[1]
+      : null;
+  const resolvedSlugs = useQuery(
+    api.content.site.resolveSlug,
+    detailSlug ? { slug: detailSlug } : "skip",
+  );
 
   const handleSwitch = () => {
     if (isAuthenticated) {
@@ -47,6 +65,9 @@ export function LanguageSwitcher() {
     const mapped = firstSegment ? translated[firstSegment] : undefined;
     if (firstSegment && mapped) {
       rest[0] = mapped;
+    }
+    if (rest[1] && resolvedSlugs?.[nextLocale]) {
+      rest[1] = resolvedSlugs[nextLocale] as string;
     }
     const clean = "/" + rest.join("/");
     const target =

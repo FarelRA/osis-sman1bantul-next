@@ -1,7 +1,7 @@
 import { v, ConvexError } from "convex/values";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import { mutation, query } from "../_generated/server";
-import { components } from "../_generated/api";
+import { components, internal } from "../_generated/api";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
 import {
@@ -752,7 +752,7 @@ export const inviteOperator = mutation({
       }
       await ctx.db.delete(inv._id);
     }
-    return await ctx.db.insert("invites", {
+    const inviteId = await ctx.db.insert("invites", {
       email,
       role: "operator",
       operatorFormId: args.formId,
@@ -762,6 +762,12 @@ export const inviteOperator = mutation({
       createdBy: access.profile._id,
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
+    await ctx.scheduler.runAfter(0, internal.email.sendInviteEmail, {
+      to: email,
+      role: "operator",
+      locale: access.profile.preferredLocale,
+    });
+    return inviteId;
   },
 });
 

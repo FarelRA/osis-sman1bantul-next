@@ -64,6 +64,18 @@ const ITEMS: Item[] = [
   { href: "/dashboard/security", labelKey: "security", Icon: KeyRound },
 ];
 
+const SITE_ADMIN_PATHS = [
+  "/dashboard/events",
+  "/dashboard/blog",
+  "/dashboard/organizations",
+  "/dashboard/divisions",
+  "/dashboard/twibbons",
+  "/dashboard/about",
+  "/dashboard/media",
+  "/dashboard/users",
+  "/dashboard/analytics",
+];
+
 export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTranslations("Admin");
   const common = useTranslations("Common");
@@ -85,6 +97,23 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       (!i.siteAdminOnly || role === "site_admin") &&
       !(i.hideForOperator && role === "operator"),
   );
+
+  // Role gate for direct URLs: the sidebar hides items by role, and this
+  // stops the page queries from crashing into the error boundary instead.
+  const denied =
+    role === "pending"
+      ? pathname !== "/dashboard" && pathname !== "/dashboard/security"
+      : role === "operator"
+        ? !(
+            pathname === "/dashboard" ||
+            pathname === "/dashboard/security" ||
+            (pathname.startsWith("/dashboard/forms/") && pathname.includes("/operator"))
+          )
+        : role !== "site_admin"
+          ? SITE_ADMIN_PATHS.some(
+              (p) => pathname === p || pathname.startsWith(`${p}/`),
+            )
+          : false;
 
   return (
     <SidebarProvider>
@@ -154,7 +183,17 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           <SidebarTrigger />
           <span className="font-semibold">Admin</span>
         </div>
-        {children}
+        {denied ? (
+          <main className="mx-auto max-w-lg px-4 py-16 text-center">
+            <h1 className="text-xl font-bold">{t("noAccessTitle")}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{t("noAccessBody")}</p>
+            <Button asChild className="mt-6">
+              <Link href="/dashboard">{t("dashboard")}</Link>
+            </Button>
+          </main>
+        ) : (
+          children
+        )}
       </SidebarInset>
     </SidebarProvider>
   );

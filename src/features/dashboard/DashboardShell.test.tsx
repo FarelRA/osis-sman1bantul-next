@@ -159,6 +159,32 @@ describe("DashboardShell", () => {
     expect(blogLink.closest("[data-active]")).toHaveAttribute("data-active", "false");
   });
 
+  it("gates site-admin pages for form admins and pending users instead of rendering children", () => {
+    mocks.me.current = meAs("form_admin");
+    mocks.pathname.current = "/dashboard/users";
+    renderShell();
+    expect(screen.getByText(idMessages.Admin.noAccessTitle)).toBeInTheDocument();
+    expect(screen.queryByText("konten halaman")).not.toBeInTheDocument();
+    cleanup();
+    mocks.me.current = meAs("pending");
+    mocks.pathname.current = "/dashboard/forms";
+    renderShell();
+    expect(screen.getByText(idMessages.Admin.noAccessTitle)).toBeInTheDocument();
+    expect(screen.queryByText("konten halaman")).not.toBeInTheDocument();
+  });
+
+  it("operators can open operator pages but not the forms list", () => {
+    mocks.me.current = meAs("operator");
+    mocks.pathname.current = "/dashboard/forms/form1/operator/scan";
+    renderShell();
+    expect(screen.getByText("konten halaman")).toBeInTheDocument();
+    cleanup();
+    mocks.pathname.current = "/dashboard/forms";
+    renderShell();
+    expect(screen.getByText(idMessages.Admin.noAccessTitle)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: new RegExp(idMessages.Admin.forms) })).not.toBeInTheDocument();
+  });
+
   it("sign out calls the auth action then navigates to login", async () => {
     mocks.me.current = meAs("site_admin");
     const user = userEvent.setup();

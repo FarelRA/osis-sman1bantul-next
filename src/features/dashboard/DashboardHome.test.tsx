@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   me: { current: undefined as unknown },
   myForms: { current: undefined as unknown },
   stats: { current: undefined as unknown },
+  toastError: vi.fn(),
   claimRole: vi.fn(),
 }));
 
@@ -24,6 +25,7 @@ vi.mock("convex/react", async () => {
     useMutation: () => mocks.claimRole,
   };
 });
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children, ...props }: { href: unknown; children: React.ReactNode }) => {
     let resolved = "#";
@@ -91,11 +93,12 @@ describe("DashboardHome", () => {
     expect(mocks.claimRole).toHaveBeenCalledWith();
   });
 
-  it("swallows claim failures", async () => {
+  it("claim failures toast instead of rejecting silently", async () => {
     mocks.me.current = { _id: "u1", name: "Budi", role: "pending", preferredLocale: "id", email: "budi@example.com" };
     mocks.claimRole.mockRejectedValue(new Error("claim down"));
     renderHome();
     await waitFor(() => expect(mocks.claimRole).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("claim down"));
     expect(screen.getByText("Budi")).toBeInTheDocument();
   });
 

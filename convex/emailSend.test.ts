@@ -206,3 +206,21 @@ describe("sendBrandedEmail end to end", () => {
     expect(`${last?.text ?? ""}`).toContain("1 jam");
   });
 });
+
+describe("sendInviteEmail", () => {
+  it("sends the branded invite with the localized role label and login link", async () => {
+    const t = setupAuthTest();
+    await t.mutation(internal.email.sendInviteEmail, {
+      to: "calon@example.com",
+      role: "form_admin",
+      locale: "id",
+    });
+    const emails = await sentEmails(t);
+    const last = emails[emails.length - 1];
+    expect(last?.to).toContain("calon@example.com");
+    expect(last?.subject).toContain("Admin Formulir");
+    expect(`${last?.html ?? ""}`).toContain("/login");
+    expect(`${last?.html ?? ""}`).not.toContain("__OSIS_ROLE__");
+    expect(`${last?.text ?? ""}`).toContain("Admin Formulir");
+  });
+});

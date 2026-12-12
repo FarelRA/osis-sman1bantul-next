@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   pathname: { current: "/" },
   push: vi.fn(),
   setPreferredLocale: vi.fn(),
+  resolveSlug: { current: undefined as unknown },
   isAuthenticated: false,
 }));
 
@@ -19,7 +20,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.setPreferredLocale,
   useConvexAuth: () => ({ isAuthenticated: mocks.isAuthenticated }),
-  useQuery: vi.fn(),
+  useQuery: () => mocks.resolveSlug.current,
 }));
 
 import { LanguageSwitcher } from "./language-switcher";
@@ -32,6 +33,7 @@ afterEach(() => {
   mocks.setPreferredLocale.mockReset();
   mocks.setPreferredLocale.mockResolvedValue(null);
   mocks.isAuthenticated = false;
+  mocks.resolveSlug.current = undefined;
   mocks.pathname.current = "/";
   window.history.pushState({}, "", "/");
 });
@@ -105,5 +107,13 @@ describe("LanguageSwitcher", () => {
   it("preserves query string and hash across the switch", async () => {
     const target = await switchFrom("id", "/acara", "?tab=semua#daftar");
     expect(target).toBe("/en/events?tab=semua#daftar");
+  });
+
+  it("translates the detail slug to the target locale slug when resolved", async () => {
+    mocks.resolveSlug.current = { id: "acara-puncak", en: "summit-day" };
+    expect(await switchFrom("id", "/acara/acara-puncak")).toBe("/en/events/summit-day");
+    cleanup();
+    mocks.resolveSlug.current = { id: "acara-puncak", en: "summit-day" };
+    expect(await switchFrom("en", "/en/events/summit-day")).toBe("/acara/acara-puncak");
   });
 });

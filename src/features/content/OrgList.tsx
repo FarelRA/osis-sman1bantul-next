@@ -12,6 +12,7 @@ type Org = {
   name: string;
   description: string;
   tagline: string | null;
+  membersNote: string | null;
   imageUrl: string | null;
   logoUrl: string | null;
 };
@@ -63,6 +64,7 @@ export function OrgList({
               description={o.description}
               imageUrl={o.logoUrl ?? o.imageUrl}
               tagline={o.tagline}
+              membersNote={o.membersNote}
               readMoreLabel={readMoreLabel}
             />
           ))}

@@ -39,6 +39,60 @@ export const getPublic = query({
   },
 });
 
+/**
+ * Resolve a detail slug in either locale to its per-locale slugs, so the
+ * language switcher can land on the correctly localized URL. Searches
+ * the translation tables with a by_locale_slug index; the first table
+ * with a hit in either locale wins, siblings fill the other locale.
+ */
+const SLUG_TABLES = [
+  { table: "eventTranslations", entityKey: "eventId" },
+  { table: "organizationTranslations", entityKey: "organizationId" },
+  { table: "postTranslations", entityKey: "postId" },
+  { table: "twibbonTranslations", entityKey: "twibbonId" },
+] as const;
+
+export const resolveSlug = query({
+  args: { slug: v.string() },
+  returns: v.union(
+    v.object({
+      id: v.optional(v.string()),
+      en: v.optional(v.string()),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { slug }) => {
+    for (const { table, entityKey } of SLUG_TABLES) {
+      let hit: { locale: "id" | "en"; slug: string; entityId: string } | null = null;
+      for (const locale of ["id", "en"] as const) {
+        const row = await ctx.db
+          .query(table)
+          .withIndex("by_locale_slug", (q) => q.eq("locale", locale).eq("slug", slug))
+          .unique();
+        if (row) {
+          hit = {
+            locale,
+            slug: row.slug,
+            entityId: String((row as Record<string, unknown>)[entityKey]),
+          };
+          break;
+        }
+      }
+      if (!hit) continue;
+      const found: { id?: string; en?: string } = { [hit.locale]: hit.slug };
+      const siblings = await ctx.db
+        .query(table)
+        .withIndex("by_entity_locale", (q) => q.eq(entityKey, hit!.entityId as never))
+        .collect();
+      for (const s of siblings) {
+        if (!found[s.locale]) found[s.locale] = s.slug;
+      }
+      return found;
+    }
+    return null;
+  },
+});
+
 export const listAdmin = query({
   args: {},
   returns: v.array(

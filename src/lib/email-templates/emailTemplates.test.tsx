@@ -4,6 +4,7 @@ import { themed, EMAIL_SITE_URL } from "./OsisEmailLayout";
 import { VerifyEmail, VERIFY_SUBJECTS } from "./VerifyEmail";
 import { PasswordRecovery, RECOVERY_SUBJECTS } from "./PasswordRecovery";
 import { PasswordChangedNotice, PASSWORD_CHANGED_SUBJECTS } from "./PasswordChangedNotice";
+import { InviteEmail, INVITE_SUBJECTS } from "./InviteEmail";
 
 describe("themed", () => {
   it("dark returns the dark classes untouched", () => {
@@ -36,9 +37,10 @@ describe("subject records", () => {
       ...Object.values(VERIFY_SUBJECTS),
       ...Object.values(RECOVERY_SUBJECTS),
       ...Object.values(PASSWORD_CHANGED_SUBJECTS),
+      ...Object.values(INVITE_SUBJECTS),
     ];
-    expect(all).toHaveLength(6);
-    expect(new Set(all).size).toBe(6);
+    expect(all).toHaveLength(8);
+    expect(new Set(all).size).toBe(8);
     for (const s of all) expect(s.trim().length).toBeGreaterThan(0);
   });
 
@@ -47,6 +49,8 @@ describe("subject records", () => {
     expect(VERIFY_SUBJECTS.en).toContain("Verify");
     expect(RECOVERY_SUBJECTS.en).toContain("Reset your password");
     expect(PASSWORD_CHANGED_SUBJECTS.id).toContain("diubah");
+    expect(INVITE_SUBJECTS.id).toContain("Undangan");
+    expect(INVITE_SUBJECTS.en).toContain("Invitation");
   });
 });
 
@@ -114,5 +118,21 @@ describe("PasswordChangedNotice rendering", () => {
     const htmlEn = await render(<PasswordChangedNotice locale="en" theme="dark" />);
     expect(htmlEn).toContain("Your password was changed");
     expect(htmlEn).toContain("sign in and change your password again");
+  });
+});
+
+describe("InviteEmail rendering", () => {
+  it("renders role label and link in both locales without leftover tokens", async () => {
+    const html = await render(
+      <InviteEmail link="https://osis.farel.is-a.dev/login" roleLabel="Admin Formulir" locale="id" theme="light" />,
+    );
+    expect(html).toContain("Admin Formulir");
+    expect(html).toContain("https://osis.farel.is-a.dev/login");
+    expect(html).not.toContain("{role}");
+    const htmlEn = await render(
+      <InviteEmail link="https://osis.farel.is-a.dev/login" roleLabel="Form Admin" locale="en" theme="dark" />,
+    );
+    expect(htmlEn).toContain("Form Admin");
+    expect(htmlEn).not.toContain("{role}");
   });
 });

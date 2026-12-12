@@ -9,10 +9,7 @@ import {
   normalizeValueForIndex,
   validateStepValues,
 } from "../lib/formValidation";
-import {
-  isTerminalStatus,
-  totalStages,
-} from "../lib/registrationMachine";
+import { isTerminalStatus } from "../lib/registrationMachine";
 import {
   identityFrom,
   mintRestoreTokenRow,

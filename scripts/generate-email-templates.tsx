@@ -20,6 +20,10 @@ import {
   PasswordChangedNotice,
   PASSWORD_CHANGED_SUBJECTS,
 } from "../src/lib/email-templates/PasswordChangedNotice";
+import {
+  InviteEmail,
+  INVITE_SUBJECTS,
+} from "../src/lib/email-templates/InviteEmail";
 import type {
   EmailLocale,
   EmailTheme,
@@ -27,6 +31,7 @@ import type {
 
 const LINK_TOKEN = "__OSIS_LINK__";
 const TTL_TOKEN = "__OSIS_TTL__";
+const ROLE_TOKEN = "__OSIS_ROLE__";
 
 const LOCALES: EmailLocale[] = ["id", "en"];
 // Only explicit light/dark variants are generated: React Email's Tailwind
@@ -55,6 +60,13 @@ const KINDS = [
     subjects: PASSWORD_CHANGED_SUBJECTS,
     element: (locale: EmailLocale, theme: EmailTheme) => (
       <PasswordChangedNotice locale={locale} theme={theme} />
+    ),
+  },
+  {
+    key: "invite",
+    subjects: INVITE_SUBJECTS,
+    element: (locale: EmailLocale, theme: EmailTheme) => (
+      <InviteEmail link={LINK_TOKEN} roleLabel={ROLE_TOKEN} locale={locale} theme={theme} />
     ),
   },
 ] as const;

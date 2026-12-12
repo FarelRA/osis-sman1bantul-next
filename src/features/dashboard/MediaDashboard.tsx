@@ -87,7 +87,7 @@ export function MediaDashboard() {
             <Card key={a._id} className="overflow-hidden">
               {a.mimeType.startsWith("image/") && a.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={a.url} alt={a.name} className="aspect-[4/3] w-full object-cover" />
+                <img src={a.url} alt={a.alt ?? a.name} title={a.alt ?? undefined} className="aspect-[4/3] w-full object-cover" />
               ) : a.url ? (
                 <a
                   href={a.url}
@@ -104,7 +104,8 @@ export function MediaDashboard() {
                 </div>
               )}
               <CardContent className="space-y-2 pt-3">
-                <p className="line-clamp-1 text-xs" title={a.name}>{a.name}</p>
+                <p className="line-clamp-1 text-xs" title={a.alt ?? a.name}>{a.name}</p>
+                {a.alt ? <p className="line-clamp-1 text-[11px] text-muted-foreground">{a.alt}</p> : null}
                 <p className="text-[11px] text-muted-foreground">
                   {a.mimeType} · {(a.size / 1024).toFixed(0)} KB
                 </p>

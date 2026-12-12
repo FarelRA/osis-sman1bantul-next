@@ -1,6 +1,6 @@
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation, internalMutation } from "./_generated/server";
+import { mutation, internalMutation, env } from "./_generated/server";
 import { components } from "./_generated/api";
 import { RP_ID_BY_ORIGIN } from "./passkeyMultiOrigin";
 import {
@@ -281,5 +281,67 @@ export const sendBrandedEmail = internalMutation({
       html: branded.html,
       text: branded.text,
     });
+  },
+});
+
+const INVITE_ROLE_LABELS: Record<EmailLocale, Record<string, string>> = {
+  id: {
+    site_admin: "Admin Situs",
+    form_admin: "Admin Formulir",
+    operator: "Operator",
+  },
+  en: {
+    site_admin: "Site Admin",
+    form_admin: "Form Admin",
+    operator: "Operator",
+  },
+};
+
+/**
+ * Invite email for dashboard-issued invites (users and operators).
+ * Scheduled after the invite row commits so mail failure never rolls
+ * back invite creation. Renders the generated invite template with the
+ * localized role label substituted for the role token.
+ */
+export const sendInviteEmail = internalMutation({
+  args: {
+    to: v.string(),
+    role: v.union(
+      v.literal("site_admin"),
+      v.literal("form_admin"),
+      v.literal("operator"),
+    ),
+    locale: v.union(v.literal("id"), v.literal("en")),
+  },
+  returns: v.null(),
+  handler: async (ctx, { to, role, locale }) => {
+    const roleLabel = INVITE_ROLE_LABELS[locale][role] ?? role;
+    const key = `invite:${locale}:light`;
+    const htmlTpl = EMAIL_HTML[key];
+    const textTpl = EMAIL_TEXT[key];
+    const subjectTpl = EMAIL_SUBJECTS[`invite:${locale}`];
+    if (!htmlTpl || !textTpl || !subjectTpl) return null;
+    const link = `${env.SITE_URL}/login`;
+    const subject = subjectTpl.replaceAll("{role}", roleLabel);
+    const html = htmlTpl
+      .replaceAll("__OSIS_LINK__", esc(link))
+      .replaceAll("__OSIS_ROLE__", esc(roleLabel));
+    const text = textTpl
+      .replaceAll("__OSIS_LINK__", link)
+      .replaceAll("__OSIS_ROLE__", roleLabel);
+    await ctx.runMutation(components.resend.lib.sendEmail, {
+      options: {
+        initialBackoffMs: 1000,
+        retryAttempts: 3,
+        apiKey: env.RESEND_API_KEY,
+        testMode: false,
+      },
+      from: `${env.SENDER_NAME} <${env.SENDER_EMAIL}>`,
+      to: [to],
+      subject,
+      html,
+      text,
+    });
+    return null;
   },
 });

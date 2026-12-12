@@ -28,15 +28,23 @@ export default async function ContactPage({
   const settings = await serverQuery(api.content.site.getPublic, { locale }).catch(() => null);
   const c = settings?.contact;
 
+  const handleFromUrl = (url: string, fallback: string) => {
+    try {
+      const seg = new URL(url).pathname.split("/").filter(Boolean).at(-1);
+      return seg ? `@${seg}` : fallback;
+    } catch {
+      return fallback;
+    }
+  };
   const cards = [
     c?.instagram
-      ? { title: "Instagram", desc: t("dmUs"), href: c.instagram, cta: "@sabaevent", Icon: InstagramIcon }
+      ? { title: "Instagram", desc: t("dmUs"), href: c.instagram, cta: handleFromUrl(c.instagram, "@sabaevent"), Icon: InstagramIcon }
       : null,
     c?.tiktok
-      ? { title: "TikTok", desc: t("dmUs"), href: c.tiktok, cta: "@sabaevent", Icon: Music2 }
+      ? { title: "TikTok", desc: t("dmUs"), href: c.tiktok, cta: handleFromUrl(c.tiktok, "@sabaevent"), Icon: Music2 }
       : null,
     c?.facebook
-      ? { title: "Facebook", desc: t("dmUs"), href: c.facebook, cta: "humas.sabayouth", Icon: FacebookIcon }
+      ? { title: "Facebook", desc: t("dmUs"), href: c.facebook, cta: handleFromUrl(c.facebook, "humas.sabayouth").replace(/^@/, ""), Icon: FacebookIcon }
       : null,
     c?.whatsapp
       ? { title: "WhatsApp", desc: t("messageUs"), href: c.whatsapp, cta: "WhatsApp", Icon: MessageCircle }

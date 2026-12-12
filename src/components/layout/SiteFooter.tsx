@@ -4,13 +4,25 @@ import { api } from "@/convex/_generated/api";
 import { getTranslations } from "next-intl/server";
 import { Mail, MessageCircle, Music2 } from "lucide-react";
 import { FacebookIcon, InstagramIcon } from "@/components/icons";
+import { Link } from "@/i18n/navigation";
 
 export async function SiteFooter({ locale }: { locale: Locale }) {
-  const [settings, t, site] = await Promise.all([
+  const [settings, t, site, nav] = await Promise.all([
     serverQuery(api.content.site.getPublic, { locale }).catch(() => null),
     getTranslations("Site"),
     getTranslations("Common"),
+    getTranslations("Nav"),
   ]);
+  const quickLinks = [
+    { href: "/" as const, label: nav("home") },
+    { href: "/sekbid" as const, label: nav("council") },
+    { href: "/events" as const, label: nav("events") },
+    { href: "/clubs" as const, label: nav("clubs") },
+    { href: "/communities" as const, label: nav("communities") },
+    { href: "/blog" as const, label: nav("blog") },
+    { href: "/about" as const, label: nav("about") },
+    { href: "/contact" as const, label: nav("contact") },
+  ];
   const contact = settings?.contact;
   const socials = [
     contact?.instagram
@@ -32,7 +44,7 @@ export async function SiteFooter({ locale }: { locale: Locale }) {
 
   return (
     <footer className="border-t bg-muted/40">
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-12 md:grid-cols-3">
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-12 md:grid-cols-4">
         <div>
           <p className="font-bold">{site("appName")}</p>
           <p className="mt-2 text-sm text-muted-foreground">{t("footerOrg")}</p>
@@ -42,6 +54,18 @@ export async function SiteFooter({ locale }: { locale: Locale }) {
             </p>
           ) : null}
         </div>
+        <nav aria-label={t("quickLinks")}>
+          <p className="mb-3 text-sm font-semibold">{t("quickLinks")}</p>
+          <ul className="space-y-2">
+            {quickLinks.map((l) => (
+              <li key={l.href}>
+                <Link href={l.href} className="text-sm text-muted-foreground hover:text-foreground">
+                  {l.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
         {socials.length > 0 ? (
           <div>
             <p className="mb-3 text-sm font-semibold">Social</p>

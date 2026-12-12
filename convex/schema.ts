@@ -143,11 +143,7 @@ export default defineSchema({
     activities: v.array(v.string()),
   })
     .index("by_entity_locale", ["organizationId", "locale"])
-    .index("by_locale_slug", ["locale", "slug"])
-    .searchIndex("search_content", {
-      searchField: "name",
-      filterFields: ["locale"],
-    }),
+    .index("by_locale_slug", ["locale", "slug"]),
 
   events: defineTable({
     date: v.number(),
@@ -168,11 +164,7 @@ export default defineSchema({
     contentMarkdown: v.optional(v.string()),
   })
     .index("by_entity_locale", ["eventId", "locale"])
-    .index("by_locale_slug", ["locale", "slug"])
-    .searchIndex("search_content", {
-      searchField: "title",
-      filterFields: ["locale"],
-    }),
+    .index("by_locale_slug", ["locale", "slug"]),
 
   posts: defineTable({
     category: v.string(),
@@ -191,11 +183,7 @@ export default defineSchema({
     contentMarkdown: v.string(),
   })
     .index("by_entity_locale", ["postId", "locale"])
-    .index("by_locale_slug", ["locale", "slug"])
-    .searchIndex("search_content", {
-      searchField: "title",
-      filterFields: ["locale"],
-    }),
+    .index("by_locale_slug", ["locale", "slug"]),
 
   twibbons: defineTable({
     frameStorageId: v.id("_storage"),

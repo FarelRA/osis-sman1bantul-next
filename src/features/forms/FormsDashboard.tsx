@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -205,6 +205,7 @@ export function applyDragEnd(steps: StepDef[], event: DragEndLike): StepDef[] {
 
 export function FormsDashboard() {
   const t = useTranslations("Forms");
+  const uiLocale = useLocale();
   const common = useTranslations("Common");
   const operatorT = useTranslations("Operator");
   const forms = useQuery(api.forms.forms.listForms);
@@ -334,7 +335,9 @@ export function FormsDashboard() {
                 aria-label={t("copyLink")}
                 onClick={async () => {
                   await navigator.clipboard
-                    .writeText(`${window.location.origin}/register/${f.slug}`)
+                    .writeText(
+                      `${window.location.origin}${uiLocale === "en" ? "/en" : ""}/register/${f.slug}`,
+                    )
                     .catch(() => {});
                   toast.success(t("linkCopied"));
                 }}

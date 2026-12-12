@@ -12,6 +12,7 @@ type Post = {
   title: string;
   excerpt: string;
   category: string;
+  tags: string[];
   publishedAt: number;
   coverUrl: string | null;
 };
@@ -51,6 +52,7 @@ export function BlogList({ posts, locale }: { posts: Post[]; locale: string }) {
               title={p.title}
               excerpt={p.excerpt}
               category={p.category}
+              tags={p.tags}
               publishedAt={p.publishedAt}
               coverUrl={p.coverUrl}
               locale={locale}

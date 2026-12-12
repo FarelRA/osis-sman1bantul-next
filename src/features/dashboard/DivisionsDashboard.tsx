@@ -22,7 +22,7 @@ import {
   TextareaField,
 } from "@/features/dashboard/fields";
 import { ImageUploadField } from "@/features/dashboard/useMediaUpload";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 
 type RoleKey = "chair" | "vice_chair" | "secretary" | "treasurer" | "coordinator" | "member";
 const ROLE_KEYS: RoleKey[] = ["chair", "vice_chair", "secretary", "treasurer", "coordinator", "member"];
@@ -248,13 +248,18 @@ export function DivisionsDashboard() {
                         >
                           {m.name} <span className="text-muted-foreground">· {m.customRole ?? council(`roles.${m.roleKey}` as "roles.chair")}</span>
                         </button>
-                        <Button
-                          type="button" variant="ghost" size="icon"
-                          onClick={async () => { await removeMember({ id: m._id }); }}
-                          aria-label={t("delete")}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
+                        <ConfirmDeleteButton
+                          label={t("delete")}
+                          confirmLabel={t("confirmDelete")}
+                          onConfirm={async () => {
+                            try {
+                              await removeMember({ id: m._id });
+                              toast.success(t("saved"));
+                            } catch (e) {
+                              toast.error(e instanceof Error ? e.message : "Save failed");
+                            }
+                          }}
+                        />
                       </li>
                     ))}
                   </ul>
