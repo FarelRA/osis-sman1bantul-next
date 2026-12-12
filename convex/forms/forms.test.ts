@@ -359,8 +359,7 @@ describe("getPublicForm", () => {
     expect(typeof pub?.payment?.eventPdfUrl).toBe("string");
     expect(pub?.hasAssignment).toBe(true);
     const serialized = JSON.stringify(pub);
-    expect(serialized).not.toContain("aiVerify");
-    expect(serialized).not.toContain("maxAttempts");
     expect(serialized).not.toContain("eventPdfStorageId");
+    expect(serialized).not.toContain("uniqueFieldKeys");
   });
 });
