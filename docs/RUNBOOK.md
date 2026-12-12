@@ -90,3 +90,11 @@ Personalization is captured client-side at register/login/recovery submit (`reme
 - Registration expiry: per-registration scheduled timer + hourly sweep.
 - Terminal registrations (rejected/expired/failed): files + field values purged after 90 days (cron).
 - Pageviews: pruned after 180 days (cron). No IP/UA is ever stored.
+
+## Operator console (/dashboard, no /operator route)
+
+- Entry points: form row "Operator console" button, registrations inbox header, or operator home cards. Pages: `/dashboard/forms/[formId]/operator` (stats, occupancy, activity feed, broadcasts, exports, desk CSV), `/operator/scan` (duty station, camera QR, photo QR, AI OCR photo, code/manual lookup, check-in/merch/payment/location actions), `/operator/accounts` (stations, staff assignments, operator invites).
+- Roles: `operator` users act only through active `formStaff` rows (permission `operator` = allowed actions/stations only; `lead` = any action on that form plus console management). Site/form admins are implicitly lead. Account management (staff rows, operator invites) requires site/form admin or the form lead.
+- Operator invites carry their assignment in the invite row; `claimRole` creates the staff row on acceptance. Invite emails are sent by the scheduled branded invite mailer (invites from the Users page for operator role require a form; use the Team page per-form flow).
+- Deleting a user also deletes their `formStaff` rows; `operatorEvents` audit history is kept.
+- Prod core team photos for sekretaris/bendahara divisions: upload `sekretaris_team.webp` / `bendahara_team.webp` (old repo `public/assets/images/sekbid/inti/...`) via `/dashboard/media`, then set them as team photos in the Divisions editor. Dev already has them assigned.

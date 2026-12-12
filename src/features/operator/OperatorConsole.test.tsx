@@ -167,3 +167,16 @@ describe("OperatorConsole", () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Operator.deskImported);
   });
 });
+
+describe("OperatorConsole feed and broadcast delete", () => {
+  it("deletes a broadcast after confirmation dialog action", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.broadcasts.current = [{ _id: "b1", message: "Gate dibuka", createdAt: 1 }];
+    mocks.stats.current = { total: 0, byStatus: {}, checkedIn: 0, merchGiven: 0, locations: [], recentEvents: [] };
+    mocks.deskCount.current = 0;
+    const user = userEvent.setup();
+    renderConsole();
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.deleteBroadcast }));
+    await waitFor(() => expect(mocks.deleteBroadcast).toHaveBeenCalledWith({ id: "b1" }));
+  });
+});

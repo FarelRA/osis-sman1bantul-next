@@ -195,3 +195,74 @@ describe("OperatorScanner", () => {
     );
   });
 });
+
+describe("OperatorScanner actions and search", () => {
+  it("searches manually, opens a result, and gives merch without a station list", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    mocks.search.current = [participant];
+    const user = userEvent.setup();
+    renderScanner();
+    await user.type(screen.getByLabelText(/Cari/), "budi");
+    await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[1] as HTMLElement);
+    const resultButton = screen
+      .getAllByRole("button")
+      .find((b) => b.textContent?.includes("Budi Santoso") && b.textContent?.includes("REG-AAA0000001"));
+    expect(resultButton).toBeDefined();
+    await user.click(resultButton as HTMLElement);
+    await waitFor(() => expect(screen.getByText(/Nomor meja: A7/)).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.merch) }));
+    await waitFor(() =>
+      expect(mocks.giveMerch).toHaveBeenCalledWith({ registrationId: "reg1", stationId: undefined }),
+    );
+  });
+
+  it("verify and deny payment send the typed note", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    mocks.lookup.current = participant;
+    const user = userEvent.setup();
+    renderScanner();
+    await user.type(screen.getByLabelText(idMessages.Operator.codeLabel), "REG-AAA0000001");
+    await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[0] as HTMLElement);
+    await waitFor(() => expect(screen.getByText("Budi Santoso")).toBeInTheDocument());
+    await user.type(screen.getByLabelText(idMessages.Operator.paymentNote), "nominal kurang");
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.denyPayment) }));
+    await waitFor(() =>
+      expect(mocks.denyPayment).toHaveBeenCalledWith({
+        registrationId: "reg1",
+        note: "nominal kurang",
+        stationId: undefined,
+      }),
+    );
+  });
+
+  it("OCR student-number fallback fills the manual search box", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    mocks.extractIdText.mockResolvedValue({ code: null, studentNumber: "12345", text: "NISN 12345" });
+    const user = userEvent.setup();
+    renderScanner();
+    const file = new File(["card"], "card.jpg", { type: "image/jpeg" });
+    await user.upload(screen.getByLabelText(idMessages.Operator.ocrPhoto), file);
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Cari/)).toHaveValue("12345"),
+    );
+  });
+
+  it("setting a location calls the mutation", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [{ _id: "loc1", _creationTime: 1, formId: "form1", name: "Gerbang 1", sortOrder: 1 }];
+    mocks.lookup.current = participant;
+    const user = userEvent.setup();
+    renderScanner();
+    await user.type(screen.getByLabelText(idMessages.Operator.codeLabel), "REG-AAA0000001");
+    await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[0] as HTMLElement);
+    await waitFor(() => expect(screen.getByText("Budi Santoso")).toBeInTheDocument());
+    const selects = document.querySelectorAll("select");
+    await user.selectOptions(selects[selects.length - 1] as HTMLElement, "loc1");
+    await waitFor(() =>
+      expect(mocks.setLocation).toHaveBeenCalledWith({ registrationId: "reg1", locationId: "loc1" }),
+    );
+  });
+});

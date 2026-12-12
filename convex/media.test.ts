@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupAuthTest, signInAsRole } from "@/test/convexAuthHarness";
 import { api } from "./_generated/api";
+import { referencedStorageIds, storageReferenceCount } from "./lib/storage";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -258,5 +259,83 @@ describe("media library", () => {
     await expect(
       formAdmin.mutation(api.media.registerAsset, { storageId, name: "x.png" }),
     ).rejects.toThrow(/Requires role/);
+  });
+});
+
+describe("storage reference scanning", () => {
+  it("referencedStorageIds and storageReferenceCount cover every referencing table", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    if (!me) throw new Error("no admin");
+    const result = await t.run(async (ctx) => {
+      const sid = await ctx.storage.store(new Blob(["x"], { type: "image/png" }));
+      const other = await ctx.storage.store(new Blob(["y"], { type: "image/png" }));
+      await ctx.db.insert("mediaAssets", {
+        storageId: sid, name: "a.png", mimeType: "image/png", size: 1, uploadedBy: me._id, createdAt: 1,
+      });
+      const divId = await ctx.db.insert("divisions", {
+        kind: "division", imageStorageId: sid, teamPhotoStorageId: sid, sortOrder: 1,
+      });
+      await ctx.db.insert("members", {
+        divisionId: divId, name: "M", roleKey: "member", photoStorageId: sid, sortOrder: 1,
+      });
+      await ctx.db.insert("organizations", {
+        kind: "club", imageStorageId: sid, logoStorageId: sid, socials: [], published: true, sortOrder: 1,
+      });
+      await ctx.db.insert("events", {
+        date: 1, imageStorageId: sid, status: "upcoming", published: true,
+        rsvpEnabled: false,
+      });
+      await ctx.db.insert("posts", {
+        category: "c", authorName: "a", coverStorageId: sid, tags: [],
+      });
+      await ctx.db.insert("twibbons", { frameStorageId: sid, published: true, sortOrder: 1 });
+      const formId = await ctx.db.insert("forms", {
+        slug: "ref-form",
+        title: { id: "Ref" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+          payment: {
+            feeIDR: 1, onlineEnabled: true, offlineEnabled: false, accounts: [],
+            timeoutSec: 1, aiVerify: false, maxAttempts: 1,
+            completionMessage: { id: "ok" }, eventPdfStorageId: sid,
+          },
+        } as never,
+        createdBy: me._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.insert("registrations", {
+        formId,
+        code: "REG-REF0000001",
+        claimTokenHash: "x",
+        status: "in_progress",
+        currentStepIndex: 0,
+        data: { berkas: sid },
+        identity: { name: "T" },
+        documentStorageId: sid,
+        paymentProofStorageId: sid,
+        aiAttempts: { document: 0, payment: 0 },
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const referenced = await referencedStorageIds(ctx);
+      const count = await storageReferenceCount(ctx, sid);
+      const missingRefs = await storageReferenceCount(ctx, other);
+      return { referencedHas: referenced.has(sid), otherInRefs: referenced.has(other), count, missingRefs };
+    });
+    expect(result.referencedHas).toBe(true);
+    expect(result.otherInRefs).toBe(false);
+    expect(result.missingRefs).toBe(0);
+    // media(1) + division image/team(2) + member(1) + org image/logo(2)
+    // + event(1) + post(1) + twibbon(1) + registration doc/proof/data(3)
+    // + form eventPdf(1) = 13
+    expect(result.count).toBe(13);
   });
 });

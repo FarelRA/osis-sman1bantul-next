@@ -1,7 +1,7 @@
 # Testing
 
 Comprehensive test suite for the OSIS SMAN 1 Bantul platform, built
-category by category. Current state: **82 Vitest files / 789 tests** plus
+category by category. Current state: **89 Vitest files / 879 tests** plus
 **22 Playwright E2E tests**, all passing in CI together with typecheck,
 lint, and the production build.
 
@@ -127,6 +127,14 @@ convex-test runs the real Convex functions with the real auth, email,
   attempts, cap fails the registration, provider errors degrade to the
   human queue and consume nothing), scheduled expiry and the cron sweep
   (including the no-deadline null-index case).
+- Operator console (`convex/operator.test.ts`, `convex/operator/ocr.test.ts`):
+  invite-with-assignment claiming into formStaff, allowed-action and
+  station gating, check-in/merch idempotency, payment verify/deny
+  (proof blob deleted, status stays awaiting, note recorded), location
+  enter/exit logging, lead-only broadcasts/locations/desk imports,
+  staff promotion/demotion, inactive staff refusal, stats and exports,
+  and the AI OCR lookup action (SDK mocked at the module boundary,
+  photo blob deleted on success and failure, non-staff refused).
 - AI verification actions (`convex/ai/verify.test.ts`): the SDK is mocked
   at the `ai` module boundary. Structured-parse edge cases (fences, prose,
   nested braces, malformed JSON), env-config failures, scored pass/fail
@@ -237,14 +245,15 @@ convex-test and component tests with mocked transports.
 
 Measured 2026-12-12 with `pnpm test:coverage` (v8):
 
-- All included files: **87.8% statements / 89.0% lines / 81.9% functions /
-  80.6% branches**.
+- All included files: **85.2% statements / 86.8% lines / 80.0% functions /
+  77.1% branches** (the operator restoration round added a large new
+  surface; thresholds were kept and met by expanding branch coverage).
 - Excluding async React Server Component pages under `src/app` (covered
   by Playwright E2E instead, per the Next.js testing guide: Vitest does
   not support async Server Components) and the deploy-time Convex config
   files (`convex.config.ts`, `crons.ts`, validated by `convex deploy`
-  and typecheck): **95.4% lines**.
-- Convex backend alone: **97.0% lines**; `convex/lib` 99.2%; auth
+  and typecheck): **92.8% lines**.
+- Convex backend alone: **96.8% lines**; `convex/lib` 99.2%; auth
   features 99.6%; proxy 100%; src/lib 100%.
 
 Thresholds in `vitest.config.ts` sit a few points below the measured

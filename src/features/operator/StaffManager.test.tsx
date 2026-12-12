@@ -150,3 +150,25 @@ describe("StaffManager", () => {
     expect(screen.getByText(/op@example\.com/)).toBeInTheDocument();
   });
 });
+
+describe("StaffManager removal and invite failure", () => {
+  it("removing staff goes through confirmation", async () => {
+    const user = userEvent.setup();
+    renderTeam();
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.removeStaff) }));
+    expect(mocks.removeStaff).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.confirmDelete }));
+    await waitFor(() => expect(mocks.removeStaff).toHaveBeenCalledWith({ id: "staff1" }));
+  });
+
+  it("invite failure toasts the server message", async () => {
+    mocks.inviteOperator.mockRejectedValue(new Error("An active invite already exists for this email"));
+    const user = userEvent.setup();
+    renderTeam();
+    await user.type(screen.getByLabelText(idMessages.Operator.operatorEmail), "baru@example.com");
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.inviteOperator }));
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("An active invite already exists for this email"),
+    );
+  });
+});

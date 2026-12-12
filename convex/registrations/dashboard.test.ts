@@ -583,3 +583,64 @@ describe("inbox parity pack", () => {
     expect(byCode.page.map((r) => r.code)).toEqual(["REG-SORT000001"]);
   });
 });
+
+describe("inbox sort modes and add validation", () => {
+  it("oldest, status, and class sorts order the scan path", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-SORT000001", name: "Zulaikha", createdAt: 3000, assignedClass: "XII-B", assignedGate: "Utara" });
+    await seedReg(t, formId, { code: "REG-SORT000002", name: "Andi", createdAt: 1000, assignedClass: "XII-A", assignedGate: "Selatan" });
+    await seedReg(t, formId, { code: "REG-SORT000003", name: "Budi", createdAt: 2000, status: "verified", assignedClass: "XII-A", assignedGate: "Utara" });
+
+    const oldest = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "oldest",
+      ...pageOpts(10),
+    });
+    expect(oldest.page.map((r) => r.code)).toEqual(["REG-SORT000002", "REG-SORT000003", "REG-SORT000001"]);
+
+    const byStatus = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "status",
+      ...pageOpts(10),
+    });
+    expect(byStatus.page[0]?.status).toBe("in_progress");
+    expect(byStatus.page.at(-1)?.status).toBe("verified");
+
+    const byClass = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "class",
+      ...pageOpts(10),
+    });
+    expect(byClass.page.map((r) => r.code)).toEqual(["REG-SORT000002", "REG-SORT000003", "REG-SORT000001"]);
+  });
+
+  it("addRegistration rejects file fields and unknown fields", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await expect(
+      admin.mutation(api.registrations.dashboard.addRegistration, {
+        formId,
+        values: { full_name: "X", berkas: "some-id" },
+      }),
+    ).rejects.toThrow(/File field cannot be set/);
+    await expect(
+      admin.mutation(api.registrations.dashboard.addRegistration, {
+        formId,
+        values: { full_name: "X", aneh: "y" },
+      }),
+    ).rejects.toThrow(/Unknown field/);
+  });
+
+  it("mintShareLink on a missing registration throws", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-SHARE00002" });
+    await t.run(async (ctx) => {
+      await ctx.db.delete(regId);
+    });
+    await expect(
+      admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId }),
+    ).rejects.toThrow(/not found/);
+  });
+});

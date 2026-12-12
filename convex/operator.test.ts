@@ -376,3 +376,374 @@ describe("operator console", () => {
     expect(await op.query(api.operator.operator.myStaff, { formId })).toBeNull();
   });
 });
+
+describe("operator backend branches", () => {
+  it("lookup returns null for unknown codes; search needs 2+ chars and finds by name", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    await insertRegistration(t, formId, { code: "REG-SEARCH01", name: "Budi Santoso" });
+    const op = await signInAsRole(t, "searchop@example.com", "operator");
+    const opMe = await op.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: opMe!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    expect(
+      await op.query(api.operator.operator.lookup, { formId, code: "REG-NOPE000001" }),
+    ).toBeNull();
+    expect(
+      await op.query(api.operator.operator.searchParticipants, { formId, query: "B" }),
+    ).toEqual([]);
+    const found = await op.query(api.operator.operator.searchParticipants, {
+      formId,
+      query: "budi",
+    });
+    expect(found.map((f) => f.code)).toEqual(["REG-SEARCH01"]);
+    const byCode = await op.query(api.operator.operator.searchParticipants, {
+      formId,
+      query: "REG-SEARCH01",
+    });
+    expect(byCode.map((f) => f.code)).toEqual(["REG-SEARCH01"]);
+  });
+
+  it("station restrictions, invalid locations, and terminal verify are enforced", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Gerbang 1",
+      sortOrder: 1,
+    });
+    const otherLocId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Aula",
+      sortOrder: 2,
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-STAT0001" });
+    const restricted = await signInAsRole(t, "restr@example.com", "operator");
+    const rMe = await restricted.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: rMe!._id,
+      role: "operator",
+      allowedActions: ["check_in", "location"],
+      allowedLocationIds: [locId],
+    });
+    // Station outside the allowed list is refused for check-in and location moves.
+    await expect(
+      restricted.mutation(api.operator.operator.checkIn, { registrationId: regId, stationId: otherLocId }),
+    ).rejects.toThrow(/Station not allowed/);
+    await expect(
+      restricted.mutation(api.operator.operator.setLocation, { registrationId: regId, locationId: otherLocId }),
+    ).rejects.toThrow(/Location not allowed/);
+    const ok = await restricted.mutation(api.operator.operator.checkIn, {
+      registrationId: regId,
+      stationId: locId,
+    });
+    expect(ok.checkedInAt).not.toBeNull();
+
+    // Merch is not in allowed actions.
+    await expect(
+      restricted.mutation(api.operator.operator.giveMerch, { registrationId: regId }),
+    ).rejects.toThrow(/not allowed to: merch/);
+
+    // Lead verifies; a second verify on the terminal row is refused.
+    const lead = await signInAsRole(t, "leadstat@example.com", "operator");
+    const lMe = await lead.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: lMe!._id,
+      role: "lead",
+      allowedActions: ["payment"],
+      allowedLocationIds: [],
+    });
+    await lead.mutation(api.operator.operator.verifyPaymentManually, { registrationId: regId });
+    await expect(
+      lead.mutation(api.operator.operator.verifyPaymentManually, { registrationId: regId }),
+    ).rejects.toThrow(/already finalized/);
+    await expect(
+      lead.mutation(api.operator.operator.denyPayment, { registrationId: regId }),
+    ).rejects.toThrow(/Only pending payments/);
+  });
+
+  it("locations are lead-managed; removeLocation cleans staff allowances", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Ruang A",
+      sortOrder: 1,
+    });
+    const plain = await signInAsRole(t, "plainloc@example.com", "operator");
+    const pMe = await plain.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: pMe!._id,
+      role: "operator",
+      allowedActions: ["location"],
+      allowedLocationIds: [locId],
+    });
+    await expect(
+      plain.mutation(api.operator.operator.upsertLocation, { formId, name: "Ruang B", sortOrder: 2 }),
+    ).rejects.toThrow(/Lead only/);
+    await expect(
+      plain.mutation(api.operator.operator.removeLocation, { id: locId }),
+    ).rejects.toThrow(/manage staff/);
+
+    await admin.mutation(api.operator.operator.removeLocation, { id: locId });
+    const staff = await admin.query(api.operator.operator.listStaff, { formId });
+    expect(staff[0]?.allowedLocationIds).toEqual([]);
+    await expect(admin.mutation(api.operator.operator.removeLocation, { id: locId })).resolves.toBeNull();
+  });
+
+  it("getStats aggregates statuses, occupancy, and type-filtered feed; exports work", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Gerbang 1",
+      sortOrder: 1,
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-STAT0002" });
+    await admin.mutation(api.operator.operator.checkIn, { registrationId: regId });
+    await admin.mutation(api.operator.operator.setLocation, { registrationId: regId, locationId: locId });
+
+    const stats = await admin.query(api.operator.operator.getStats, { formId });
+    expect(stats.total).toBe(1);
+    expect(stats.byStatus.awaiting_payment_online).toBe(1);
+    expect(stats.checkedIn).toBe(1);
+    expect(stats.locations[0]).toMatchObject({ name: "Gerbang 1", count: 1 });
+    expect(stats.recentEvents.map((e) => e.type)).toContain("location_enter");
+
+    const filtered = await admin.query(api.operator.operator.getStats, {
+      formId,
+      recentType: "check_in",
+    });
+    expect(filtered.recentEvents.every((e) => e.type === "check_in")).toBe(true);
+    expect(filtered.recentEvents).toHaveLength(1);
+
+    const attendees = await admin.query(api.operator.operator.exportAttendees, { formId });
+    expect(attendees[0]).toMatchObject({ code: "REG-STAT0002", checkedInAt: expect.any(Number) });
+    const events = await admin.query(api.operator.operator.exportOperatorEvents, { formId });
+    expect(events.map((e) => e.type)).toContain("check_in");
+  });
+
+  it("inviteOperator validates email, duplicates, and location ownership; claim assigns staff", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const otherFormId = await t.run(async (ctx) => {
+      const adminId = (await admin.query(api.users.getMe, {}))!._id;
+      return await ctx.db.insert("forms", {
+        slug: "other-form",
+        title: { id: "Other" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminId,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const foreignLoc = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId: otherFormId,
+      name: "Asing",
+      sortOrder: 1,
+    });
+    await expect(
+      admin.mutation(api.operator.operator.inviteOperator, {
+        formId,
+        email: "bukan-email",
+        staffRole: "operator",
+        allowedActions: [],
+        allowedLocationIds: [],
+      }),
+    ).rejects.toThrow(/Invalid email/);
+    await expect(
+      admin.mutation(api.operator.operator.inviteOperator, {
+        formId,
+        email: "baru@example.com",
+        staffRole: "operator",
+        allowedActions: [],
+        allowedLocationIds: [foreignLoc],
+      }),
+    ).rejects.toThrow(/does not belong/);
+
+    await admin.mutation(api.operator.operator.inviteOperator, {
+      formId,
+      email: "baru@example.com",
+      staffRole: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    await expect(
+      admin.mutation(api.operator.operator.inviteOperator, {
+        formId,
+        email: "baru@example.com",
+        staffRole: "operator",
+        allowedActions: [],
+        allowedLocationIds: [],
+      }),
+    ).rejects.toThrow(/active invite/);
+
+    const asOp = await signInAs(t, "baru@example.com");
+    expect(await asOp.mutation(api.users.claimRole, {})).toBe("operator");
+    const staff = await asOp.query(api.operator.operator.myStaff, { formId });
+    expect(staff?.allowedActions).toEqual(["check_in"]);
+    expect(staff?.isLead).toBe(false);
+  });
+
+  it("upsertStaff rejects foreign locations; OCR upload URL requires staff", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const op = await signInAsRole(t, "loccheck@example.com", "operator");
+    const opMe = await op.query(api.users.getMe, {});
+    const otherLoc = await t.run(async (ctx) => {
+      const otherForm = await ctx.db.insert("forms", {
+        slug: "loc-form",
+        title: { id: "Loc" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: opMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("formLocations", { formId: otherForm, name: "Asing", sortOrder: 1 });
+    });
+    await expect(
+      admin.mutation(api.operator.operator.upsertStaff, {
+        formId,
+        userId: opMe!._id,
+        role: "operator",
+        allowedActions: [],
+        allowedLocationIds: [otherLoc],
+      }),
+    ).rejects.toThrow(/does not belong/);
+
+    const stranger = await signInAsRole(t, "nostaff@example.com", "operator");
+    await expect(
+      stranger.mutation(api.operator.operator.generateOcrUploadUrl, { formId }),
+    ).rejects.toThrow(/Not staff/);
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: opMe!._id,
+      role: "operator",
+      allowedActions: [],
+      allowedLocationIds: [],
+    });
+    expect(typeof (await op.mutation(api.operator.operator.generateOcrUploadUrl, { formId }))).toBe("string");
+  });
+});
+
+describe("operator backend remaining branches", () => {
+  it("search falls back to substring scan when prefix misses; invalid station rejected", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId } = await insertRegistration(t, formId, {
+      code: "REG-FALLBACK1",
+      name: "Budi Santoso",
+    });
+    const op = await signInAsRole(t, "fallbackop@example.com", "operator");
+    const opMe = await op.query(api.users.getMe, {});
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Gerbang 1",
+      sortOrder: 1,
+    });
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: opMe!._id,
+      role: "lead",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    const found = await op.query(api.operator.operator.searchParticipants, {
+      formId,
+      query: "santoso",
+    });
+    expect(found.map((f) => f.code)).toEqual(["REG-FALLBACK1"]);
+
+    const otherFormLoc = await t.run(async (ctx) => {
+      const other = await ctx.db.insert("forms", {
+        slug: "other-loc-form",
+        title: { id: "Other" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: opMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("formLocations", { formId: other, name: "Asing", sortOrder: 1 });
+    });
+    await expect(
+      op.mutation(api.operator.operator.setLocation, { registrationId: regId, locationId: otherFormLoc }),
+    ).rejects.toThrow(/Invalid location/);
+    await expect(
+      op.mutation(api.operator.operator.checkIn, { registrationId: regId, stationId: otherFormLoc }),
+    ).rejects.toThrow(/Invalid station/);
+    void locId;
+  });
+
+  it("desk import is lead-only and invite prunes expired invites", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const plain = await signInAsRole(t, "plaindesk@example.com", "operator");
+    const pMe = await plain.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: pMe!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    await expect(
+      plain.mutation(api.operator.operator.importDeskNumbers, {
+        formId,
+        rows: [{ name: "Budi", participantNumber: "P1", deskNumber: "A1" }],
+      }),
+    ).rejects.toThrow(/Lead only/);
+
+    const adminMe = await admin.query(api.users.getMe, {});
+    await t.run(async (ctx) => {
+      await ctx.db.insert("invites", {
+        email: "expired-invite@example.com",
+        role: "operator",
+        operatorFormId: formId,
+        createdBy: adminMe!._id,
+        expiresAt: Date.now() - 1000,
+      });
+    });
+    const inviteId = await admin.mutation(api.operator.operator.inviteOperator, {
+      formId,
+      email: "expired-invite@example.com",
+      staffRole: "operator",
+      allowedActions: [],
+      allowedLocationIds: [],
+    });
+    expect(typeof inviteId).toBe("string");
+    const invites = await t.run(async (ctx) =>
+      ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "expired-invite@example.com")).collect(),
+    );
+    expect(invites).toHaveLength(1);
+    expect(invites[0]?._id).toBe(inviteId);
+  });
+});
