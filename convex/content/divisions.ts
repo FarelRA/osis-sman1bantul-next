@@ -44,7 +44,13 @@ const publicDivision = v.object({
       instagram: v.union(v.string(), v.null()),
     }),
   ),
-  programs: v.array(v.object({ title: v.string(), description: v.string() })),
+  programs: v.array(
+    v.object({
+      title: v.string(),
+      description: v.string(),
+      role: v.union(v.string(), v.null()),
+    }),
+  ),
 });
 
 /** Council page payload: core groups first, then divisions 1..10. */
@@ -81,7 +87,13 @@ export const listPublic = query({
           .withIndex("by_entity_locale", (q) => q.eq("programId", pb._id))
           .collect();
         const r = resolveLocalized(trs, locale);
-        if (r) programs.push({ title: r.row.title, description: r.row.description });
+        if (r) {
+          programs.push({
+            title: r.row.title,
+            description: r.row.description,
+            role: pb.role ?? null,
+          });
+        }
       }
       out.push({
         id: d._id,
@@ -153,6 +165,7 @@ const adminDivision = v.object({
     v.object({
       _id: v.id("programs"),
       sortOrder: v.number(),
+      role: v.optional(v.string()),
       translations: v.array(
         v.object({
           locale: localeValidator,
@@ -189,6 +202,7 @@ export const listAdmin = query({
         programs.push({
           _id: pb._id,
           sortOrder: pb.sortOrder,
+          role: pb.role,
           translations: trs.map((r) => ({
             locale: r.locale,
             title: r.title,
@@ -366,6 +380,7 @@ export const upsertProgram = mutation({
     id: v.optional(v.id("programs")),
     divisionId: v.optional(v.id("divisions")),
     sortOrder: v.number(),
+    role: v.optional(v.string()),
     translations: v.array(
       v.object({
         locale: localeValidator,
@@ -375,11 +390,11 @@ export const upsertProgram = mutation({
     ),
   },
   returns: v.id("programs"),
-  handler: async (ctx, { id, divisionId, sortOrder, translations }) => {
+  handler: async (ctx, { id, divisionId, sortOrder, role, translations }) => {
     await requireSiteAdmin(ctx);
     const programId =
-      id ?? (await ctx.db.insert("programs", { divisionId, sortOrder }));
-    if (id) await ctx.db.patch(id, { divisionId, sortOrder });
+      id ?? (await ctx.db.insert("programs", { divisionId, sortOrder, role }));
+    if (id) await ctx.db.patch(id, { divisionId, sortOrder, role });
     const existing = await ctx.db
       .query("programTranslations")
       .withIndex("by_entity_locale", (q) => q.eq("programId", programId))

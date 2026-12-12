@@ -137,6 +137,18 @@ export const applyAiResult = internalMutation({
         actorKind: "ai",
         detail: `AI verification error (${kind}): ${outcome.message}`,
       });
+      // Parked for human review: stop the stage timer so the
+      // registration cannot expire while waiting for a human.
+      if (reg.expiryJobId) {
+        await ctx.scheduler
+          .cancel(reg.expiryJobId as unknown as Id<"_scheduled_functions">)
+          .catch(() => undefined);
+      }
+      await ctx.db.patch(reg._id, {
+        expiresAt: undefined,
+        expiryJobId: undefined,
+        updatedAt: Date.now(),
+      });
       return null;
     }
 
@@ -179,7 +191,17 @@ export const applyAiResult = internalMutation({
       if (stage?.kind === "document") {
         await advanceAfterDocument(ctx, reg, form);
       } else if (stage?.kind === "payment") {
-        await verifyRegistration(ctx, reg, form);
+        if (form.settings.requireApproval) {
+          await ctx.db.patch(reg._id, {
+            status: "pending_review",
+            completedAt: Date.now(),
+            expiresAt: undefined,
+            expiryJobId: undefined,
+            updatedAt: Date.now(),
+          });
+        } else {
+          await verifyRegistration(ctx, reg, form);
+        }
       }
       return null;
     }

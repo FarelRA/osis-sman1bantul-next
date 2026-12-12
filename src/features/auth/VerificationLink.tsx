@@ -42,11 +42,15 @@ function Inner() {
   if (emailCode === null) {
     return <ErrorCard title={t("linkIncomplete")} body={null} />;
   }
-  // Email-change links carry purpose=change-email. Only then (or with a
-  // fresh tagged secret and no purpose marker) does a code complete an
-  // email change; a stale secret must never hijack sign-up verification.
+  // Email-change links carry purpose=change-email; sign-up links carry
+  // purpose=signup and always complete sign-up, even if a fresh
+  // email-change secret exists in this browser. With no purpose marker,
+  // a fresh stored secret routes to email-change completion.
   const purpose = params.get("purpose");
   const stored = readChangeEmailSecret();
+  if (purpose === "signup") {
+    return <CompleteWithCode emailCode={emailCode} />;
+  }
   if (purpose === "change-email" || stored) {
     return (
       <CompleteEmailChange

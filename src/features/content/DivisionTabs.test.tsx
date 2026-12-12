@@ -41,7 +41,7 @@ const divisions = [
     imageUrl: null,
     teamPhotoUrl: null,
     members: [member({})],
-    programs: [{ title: "Program Inti", description: "Detail program" }],
+    programs: [{ title: "Program Inti", description: "Detail program", role: null }],
   },
   {
     id: "d2",

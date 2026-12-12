@@ -232,6 +232,7 @@ describe("OperatorScanner actions and search", () => {
     await user.type(screen.getByLabelText(idMessages.Operator.codeLabel), "REG-AAA0000001");
     await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[0] as HTMLElement);
     await waitFor(() => expect(screen.getByText("Budi Santoso")).toBeInTheDocument());
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     await user.type(screen.getByLabelText(idMessages.Operator.paymentNote), "nominal kurang");
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.denyPayment) }));
     await waitFor(() =>

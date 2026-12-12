@@ -28,7 +28,7 @@ type Division = {
   imageUrl: string | null;
   teamPhotoUrl: string | null;
   members: Member[];
-  programs: Array<{ title: string; description: string }>;
+  programs: Array<{ title: string; description: string; role: string | null }>;
 };
 
 export function DivisionTabs({ divisions }: { divisions: Division[] }) {
@@ -126,16 +126,37 @@ function DivisionDetail({ division }: { division: Division }) {
         </div>
       ) : null}
       {division.programs.length > 0 ? (
-        <div>
-          <h3 className="mb-4 text-lg font-semibold">{t("programs")}</h3>
-          <div className="grid gap-4 md:grid-cols-2">
-            {division.programs.map((p, i) => (
-              <Card key={i}>
-                <CardHeader><CardTitle className="text-base">{p.title}</CardTitle></CardHeader>
-                <CardContent className="text-sm text-muted-foreground">{p.description}</CardContent>
-              </Card>
-            ))}
-          </div>
+        <div className="space-y-6">
+          <h3 className="text-lg font-semibold">{t("programs")}</h3>
+          {(() => {
+            const groups = new Map<string, typeof division.programs>();
+            for (const prog of division.programs) {
+              const key = prog.role ?? "";
+              const list = groups.get(key) ?? [];
+              list.push(prog);
+              groups.set(key, list);
+            }
+            return [...groups.entries()].map(([role, items]) => (
+              <div key={role || "__none__"} className="space-y-3">
+                {role ? (
+                  <h4 className="text-sm font-semibold text-muted-foreground">
+                    {role
+                      .split("_")
+                      .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+                      .join(" ")}
+                  </h4>
+                ) : null}
+                <div className="grid gap-4 md:grid-cols-2">
+                  {items.map((p, i) => (
+                    <Card key={i}>
+                      <CardHeader><CardTitle className="text-base">{p.title}</CardTitle></CardHeader>
+                      <CardContent className="text-sm text-muted-foreground">{p.description}</CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            ));
+          })()}
         </div>
       ) : null}
     </div>

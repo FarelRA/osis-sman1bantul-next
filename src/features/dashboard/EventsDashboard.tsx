@@ -64,6 +64,7 @@ export function EventsDashboard() {
   const [ticketText, setTicketText] = useState("");
   const scanVideoRef = useRef<HTMLVideoElement>(null);
   const scanControlsRef = useRef<{ stop: () => void } | null>(null);
+  const scanSessionRef2 = useRef(0);
   const scanPhotoRef = useRef<HTMLInputElement>(null);
   const scannedRsvp = useQuery(
     api.content.events.getRsvpByTicket,
@@ -71,6 +72,7 @@ export function EventsDashboard() {
   );
 
   function stopRsvpScan() {
+    scanSessionRef2.current += 1;
     try {
       scanControlsRef.current?.stop();
     } catch {
@@ -86,6 +88,7 @@ export function EventsDashboard() {
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
+      const session = ++scanSessionRef2.current;
       setScanOpen(true);
       await new Promise((resolve) => setTimeout(resolve, 80));
       const onResult = (result: { getText: () => string } | null) => {
@@ -100,11 +103,16 @@ export function EventsDashboard() {
           cb: typeof onResult,
         ) => Promise<{ stop: () => void }>;
       };
-      scanControlsRef.current = await loose.decodeFromConstraints(
+      const controls = await loose.decodeFromConstraints(
         { video: { facingMode: { ideal: "environment" } } },
         scanVideoRef.current ?? undefined,
         onResult,
       );
+      if (scanSessionRef2.current !== session) {
+        controls.stop();
+        return;
+      }
+      scanControlsRef.current = controls;
     } catch {
       toast.error(rsvpT("genericError"));
       setScanOpen(false);
@@ -147,7 +155,9 @@ export function EventsDashboard() {
   const [trEn, setTrEn] = useState<Tr>(emptyTr());
   const rsvps = useQuery(
     api.content.events.listRsvpsAdmin,
-    selectedId && selectedId !== "new" ? { eventId: selectedId } : "skip",
+    selectedId && selectedId !== "new"
+      ? { eventId: selectedId, search: rsvpSearch.trim() || undefined }
+      : "skip",
   );
 
   const selected = events?.find((e) => e._id === selectedId);
@@ -309,6 +319,9 @@ export function EventsDashboard() {
                       disabled={!rsvps || rsvps.length === 0}
                       onClick={() => {
                         if (!rsvps) return;
+                        if (rsvps.length >= 500) {
+                          toast.warning(t("rsvpExportTruncated"));
+                        }
                         downloadCsv("rsvps.csv", [
                           ["name", "attendance", "guests", "phone", "generation", "message", "checkedInAt", "checkedOutAt", "createdAt"],
                           ...rsvps.map((r) => [
@@ -351,15 +364,7 @@ export function EventsDashboard() {
                         className="max-w-sm"
                       />
                       <ul className="space-y-2 text-sm">
-                        {rsvps
-                          .filter((r) => {
-                            const needle = rsvpSearch.trim().toLowerCase();
-                            if (!needle) return true;
-                            return `${r.name} ${r.phone ?? ""} ${r.generation ?? ""} ${r._id}`
-                              .toLowerCase()
-                              .includes(needle);
-                          })
-                          .map((r) => (
+                        {rsvps.map((r) => (
                           <li key={r._id} className="space-y-2 rounded-lg border px-3 py-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-medium">{r.name}</span>

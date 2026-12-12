@@ -137,6 +137,7 @@ export default defineSchema({
   programs: defineTable({
     divisionId: v.optional(v.id("divisions")),
     sortOrder: v.number(),
+    role: v.optional(v.string()),
   }).index("by_division", ["divisionId", "sortOrder"]),
 
   programTranslations: defineTable({

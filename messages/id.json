@@ -340,7 +340,8 @@
     "save": "Simpan",
     "dismiss": "Tutup",
     "whatsappLabel": "WhatsApp",
-    "occupants": "Peserta di lokasi ini"
+    "occupants": "Peserta di lokasi ini",
+    "denyConfirm": "Tolak bukti pembayaran ini? Peserta harus mengunggah ulang."
   },
   "Admin": {
     "dashboard": "Dasbor",
@@ -496,7 +497,9 @@
     "searchRsvps": "Cari RSVP (nama/no. HP/generasi)",
     "downloadAllFiles": "Unduh semua berkas",
     "scanRsvpTicket": "Pindai tiket RSVP",
-    "noFilesToDownload": "Tidak ada berkas untuk diunduh."
+    "noFilesToDownload": "Tidak ada berkas untuk diunduh.",
+    "rsvpExportTruncated": "Ekspor mencapai batas 500 baris dan mungkin terpotong. Gunakan pencarian untuk mempersempit.",
+    "programRole": "Peran / Sie"
   },
   "Forms": {
     "title": "Formulir",
@@ -672,6 +675,8 @@
     "genericError": "Terjadi kesalahan. Coba lagi.",
     "awaitingReview": "Menunggu persetujuan panitia",
     "requireApproval": "Persetujuan manual panitia",
-    "completionExtras": "Selesai & tautan"
+    "completionExtras": "Selesai & tautan",
+    "clearDevice": "Hapus dari perangkat ini",
+    "switchMethodConfirm": "Ganti metode pembayaran? Bukti yang sudah diunggah akan dihapus."
   }
 }

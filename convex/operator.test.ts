@@ -966,7 +966,7 @@ describe("reaudit operator action branches", () => {
     expect(cleared.currentLocationId).toBeNull();
   });
 
-  it("broadcast posting by a non-lead operator is refused", async () => {
+  it("broadcast posting is allowed for any form staff (emergency parity)", async () => {
     const t = setup();
     const { admin, formId } = await adminAndForm(t);
     const op = await signInAsRole(t, "bcop@example.com", "operator");
@@ -978,9 +978,11 @@ describe("reaudit operator action branches", () => {
       allowedActions: ["check_in"],
       allowedLocationIds: [],
     });
-    await expect(
-      op.mutation(api.operator.operator.postBroadcast, { formId, message: "Halo" }),
-    ).rejects.toThrow(/Lead only/);
+    const broadcastId = await op.mutation(api.operator.operator.postBroadcast, {
+      formId,
+      message: "Halo",
+    });
+    expect(broadcastId).toBeTruthy();
   });
 
   it("upsertStaff refuses to patch a staff row of another form", async () => {

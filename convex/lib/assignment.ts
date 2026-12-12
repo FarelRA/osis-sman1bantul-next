@@ -86,6 +86,7 @@ export async function countForQuota(
     "awaiting_document",
     "awaiting_payment_online",
     "awaiting_payment_offline",
+    "pending_review",
     "verified",
     "rejected",
     "expired",

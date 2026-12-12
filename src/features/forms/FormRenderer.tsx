@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, Controller, type FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocale, useTranslations } from "next-intl";
@@ -94,6 +94,17 @@ export function FormRenderer({
     mode: "onBlur",
   });
 
+  const [pendingUploads, setPendingUploads] = useState(0);
+  const handleFileSelected = async (key: string, file: File) => {
+    if (!onFileSelected) return;
+    setPendingUploads((n) => n + 1);
+    try {
+      await onFileSelected(key, file);
+    } finally {
+      setPendingUploads((n) => Math.max(0, n - 1));
+    }
+  };
+
   useEffect(() => {
     if (!serverErrors) return;
     for (const [key, message] of Object.entries(serverErrors)) {
@@ -120,12 +131,12 @@ export function FormRenderer({
           locale={locale}
           form={form}
           disabled={disabled}
-          onFileSelected={onFileSelected}
+          onFileSelected={onFileSelected ? handleFileSelected : undefined}
           filePreview={filePreviews?.[field.key]}
         />
       ))}
       {submitLabel ? (
-        <Button type="submit" disabled={disabled || form.formState.isSubmitting} className="w-full sm:w-auto">
+        <Button type="submit" disabled={disabled || form.formState.isSubmitting || pendingUploads > 0} className="w-full sm:w-auto">
           {submitLabel}
         </Button>
       ) : null}

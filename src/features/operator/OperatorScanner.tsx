@@ -98,6 +98,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const ocrInputRef = useRef<HTMLInputElement>(null);
   const readerRef = useRef<{ stop: () => void } | null>(null);
+  const scanSessionRef = useRef(0);
 
   // Normal operators only see their allowed stations when restricted.
   const visibleLocations = (locations ?? []).filter(
@@ -196,6 +197,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
+      const session = ++scanSessionRef.current;
       setScanning(true);
       // Let React mount the <video> element before ZXing reads the ref;
       // passing undefined would decode invisibly with no preview.
@@ -259,6 +261,12 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             videoRef.current ?? undefined,
             onResult,
           );
+      if (scanSessionRef.current !== session) {
+        // Stopped or unmounted while the camera was starting: release
+        // the stream immediately instead of leaking it.
+        controls.stop();
+        return;
+      }
       readerRef.current = controls;
     } catch {
       toast.error(t("cameraError"));
@@ -267,6 +275,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   }
 
   function stopScan() {
+    scanSessionRef.current += 1;
     try {
       readerRef.current?.stop();
     } catch {
@@ -776,6 +785,12 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
                 ) : participant.hasPaymentProof ? (
                   <p className="text-sm text-muted-foreground">{t("verifyPayment")}</p>
                 ) : null}
+                <Input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder={t("paymentNote")}
+                  aria-label={t("paymentNote")}
+                />
                 <div className="flex gap-2">
                   <Button
                     type="button"
@@ -787,17 +802,14 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
                   <Button
                     type="button" variant="destructive"
                     disabled={!canAct || !can("payment")}
-                    onClick={() => void act("denyPayment")}
+                    onClick={async () => {
+                      if (!window.confirm(t("denyConfirm"))) return;
+                      await act("denyPayment");
+                    }}
                   >
                     <XCircle className="mr-1 size-4" /> {t("denyPayment")}
                   </Button>
                 </div>
-                <Input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={t("paymentNote")}
-                  aria-label={t("paymentNote")}
-                />
               </div>
             ) : null}
           </CardContent>

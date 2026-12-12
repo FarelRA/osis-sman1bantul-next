@@ -158,17 +158,17 @@ export function RegistrationsDashboard({
         status: status === "all" ? undefined : status,
       });
       const codeIdx = data.headers.indexOf("code");
-      const urlIdxs = data.headers
-        .map((h, i) => (h.includes("_url") || h === "document_url" || h === "payment_proof_url" ? i : -1))
-        .filter((i) => i >= 0);
       const targets: Array<{ code: string; header: string; url: string }> = [];
       for (const row of data.rows) {
-        for (const idx of urlIdxs) {
-          const url = row[idx];
-          if (url && url.startsWith("http")) {
-            targets.push({ code: row[codeIdx] ?? "file", header: data.headers[idx] ?? "file", url });
+        row.forEach((cell, idx) => {
+          if (cell && /^https?:\/\//.test(cell)) {
+            targets.push({
+              code: row[codeIdx] ?? "file",
+              header: data.headers[idx] ?? "file",
+              url: cell,
+            });
           }
-        }
+        });
         if (targets.length >= 300) break;
       }
       if (targets.length === 0) {

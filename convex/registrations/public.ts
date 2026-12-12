@@ -170,6 +170,15 @@ async function checkUnique(
     for (const row of rows) {
       if (row.registrationId === self._id) continue;
       const other = await ctx.db.get("registrations", row.registrationId);
+      // Unsubmitted autosave drafts do not squat unique values.
+      if (
+        other &&
+        other.status === "in_progress" &&
+        other.currentStepIndex === 0 &&
+        other.step0Submitted === false
+      ) {
+        continue;
+      }
       if (
         other &&
         other.status !== "rejected" &&
@@ -258,9 +267,9 @@ export const startRegistration = mutation({
         return { code: existing.code, claimToken: suppliedToken, slug: form.slug };
       }
       // A terminal registration under this attempt (rejected/expired/
-      // failed restart) falls through to a fresh registration; the new
-      // row is inserted without the attempt key so the index stays
-      // unique for future retries.
+      // failed restart) falls through to a fresh registration; the old
+      // row's attempt key is freed above so the new row can take it and
+      // lost-response retries find the live registration.
       if (existing) {
         // Free the attempt key for the fresh row (inserted below with
         // the same key) so a lost-response retry finds the live row.
@@ -803,7 +812,7 @@ export const attachPaymentProof = mutation({
         message: "Choose online payment before uploading proof",
       });
     }
-    await validateStoredFile(ctx, args.storageId, { pdfAllowed: false, registrationId: reg._id });
+    await validateStoredFile(ctx, args.storageId, { pdfAllowed: true, registrationId: reg._id });
     await ctx.db.patch(reg._id, {
       paymentProofStorageId: args.storageId,
       updatedAt: Date.now(),
@@ -827,6 +836,20 @@ export const attachPaymentProof = mutation({
     if (form.settings.payment.aiVerify) {
       await ctx.scheduler.runAfter(0, internal.ai.verify.runPaymentVerification, {
         registrationId: reg._id,
+      });
+    } else {
+      // No AI: the proof waits for human review, so the payment-stage
+      // timer stops here instead of expiring the registration mid-review.
+      const current = await ctx.db.get("registrations", reg._id);
+      if (current?.expiryJobId) {
+        await ctx.scheduler
+          .cancel(current.expiryJobId as unknown as Id<"_scheduled_functions">)
+          .catch(() => undefined);
+      }
+      await ctx.db.patch(reg._id, {
+        expiresAt: undefined,
+        expiryJobId: undefined,
+        updatedAt: Date.now(),
       });
     }
     const fresh = await ctx.db.get("registrations", reg._id);

@@ -552,10 +552,20 @@ export const denyPayment = mutation({
     // awaiting payment and can upload a correct proof. The rejected blob
     // is deleted so it cannot linger as an orphan.
     if (reg.paymentProofStorageId) {
-      await ctx.storage.delete(reg.paymentProofStorageId);
+      const refs = await storageReferenceCount(ctx, reg.paymentProofStorageId, {
+        excludeUploadIntents: true,
+      });
+      const ownRefs =
+        1 +
+        (reg.documentStorageId === reg.paymentProofStorageId ? 1 : 0) +
+        Object.values(reg.data).filter((v) => v === reg.paymentProofStorageId).length;
+      if (refs <= ownRefs) {
+        await ctx.storage.delete(reg.paymentProofStorageId).catch(() => undefined);
+      }
     }
     await ctx.db.patch(reg._id, {
-      reviewerNote: note,
+      // An omitted note preserves any existing reviewer note.
+      ...(note !== undefined ? { reviewerNote: note } : {}),
       paymentProofStorageId: undefined,
       updatedAt: Date.now(),
     });
@@ -646,7 +656,8 @@ export const getStats = query({
     await requireStaffForm(ctx, formId);
     const statuses = [
       "in_progress", "awaiting_document", "awaiting_payment_online",
-      "awaiting_payment_offline", "verified", "rejected", "expired", "failed",
+      "awaiting_payment_offline", "pending_review", "verified", "rejected",
+      "expired", "failed",
     ] as const;
     const byStatus: Record<string, number> = {};
     let total = 0;
@@ -1105,8 +1116,9 @@ export const postBroadcast = mutation({
   args: { formId: v.id("forms"), message: v.string() },
   returns: v.id("broadcasts"),
   handler: async (ctx, { formId, message }) => {
+    // Emergency broadcasts are available to any form staff (old parity);
+    // deleting broadcasts stays lead-only.
     const access = await requireStaffForm(ctx, formId);
-    if (!access.isLead) throw new ConvexError({ code: "FORBIDDEN", message: "Lead only" });
     const trimmed = message.trim();
     if (!trimmed) throw new Error("Message is required");
     if (trimmed.length > 500) throw new Error("Broadcast message is too long (max 500 characters)");

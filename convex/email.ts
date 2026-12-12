@@ -363,8 +363,12 @@ export const sendInviteEmail = internalMutation({
         ? prefRow.locale
         : inviterLocale;
     const theme = prefRow?.theme === "dark" ? "dark" : "light";
+    const PROD_ORIGINS = new Set([
+      "https://osis.farel.is-a.dev",
+      "https://osis.sman1bantul.sch.id",
+    ]);
     const origin =
-      prefRow && RP_ID_BY_ORIGIN[prefRow.origin] ? prefRow.origin : env.SITE_URL;
+      prefRow && PROD_ORIGINS.has(prefRow.origin) ? prefRow.origin : env.SITE_URL;
     const roleLabel = INVITE_ROLE_LABELS[locale][role] ?? role;
     const key = `invite:${locale}:${theme}`;
     const htmlTpl = EMAIL_HTML[key];

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { QRCodeCanvas } from "qrcode.react";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { api } from "@/convex/_generated/api";
 import type { RegistrationDataValue } from "@/convex/lib/validators";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -149,6 +149,7 @@ export function Wizard({
   form: PublicForm;
   locale: "id" | "en";
 }) {
+  const router = useRouter();
   const t = useTranslations("Register");
   // Stored claim via external store: server snapshot is null, client
   // snapshot reads localStorage, so hydration agrees. Writes bump the
@@ -238,6 +239,11 @@ export function Wizard({
         bumpClaim();
         startedRef.current = false;
       }}
+      onClearDevice={() => {
+        localStorage.removeItem(storageKey(form.slug));
+        localStorage.removeItem(attemptStorageKey(form.slug));
+        router.push("/");
+      }}
     />
   );
 }
@@ -247,11 +253,13 @@ function WizardInner({
   locale,
   claim,
   onReset,
+  onClearDevice,
 }: {
   form: PublicForm;
   locale: "id" | "en";
   claim: Claim;
   onReset: () => void;
+  onClearDevice: () => void;
 }) {
   const t = useTranslations("Register");
   const mine = useQuery(api.registrations.public.getMine, {
@@ -327,6 +335,7 @@ function WizardInner({
         mine={mine}
         remainingSec={tickingRemainingSec}
         onReset={onReset}
+        onClearDevice={onClearDevice}
       />
     </div>
   );
@@ -381,6 +390,7 @@ function StageBody({
   mine,
   remainingSec,
   onReset,
+  onClearDevice,
 }: {
   form: PublicForm;
   locale: "id" | "en";
@@ -389,6 +399,7 @@ function StageBody({
   mine: Mine;
   remainingSec: number;
   onReset: () => void;
+  onClearDevice: () => void;
 }) {
   const t = useTranslations("Register");
 
@@ -447,7 +458,16 @@ function StageBody({
   }
 
   if (mine.stage.kind === "complete" || mine.status === "verified") {
-    return <Completion form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+    return (
+      <Completion
+        form={form}
+        locale={locale}
+        code={code}
+        claimToken={claimToken}
+        mine={mine}
+        onClearDevice={onClearDevice}
+      />
+    );
   }
 
   if (mine.stage.kind === "form") {
@@ -780,7 +800,7 @@ function DocumentStage({
             try {
               const storageId = await uploadFile(file);
               await attach({ code, claimToken, storageId });
-              setReplacedAt(Date.now());
+              setReplacedAt((mine.latestAi.document?.createdAt ?? 0) + 1);
             } catch (e) {
               setUploadError(e instanceof Error ? e.message : t("uploading"));
             } finally {
@@ -813,6 +833,13 @@ function PaymentStage({
   const [methodBusy, setMethodBusy] = useState(false);
   async function chooseMethod(method: "online" | "offline") {
     if (methodBusy) return;
+    if (
+      mine.hasPaymentProof &&
+      method !== mine.paymentMethod &&
+      !window.confirm(t("switchMethodConfirm"))
+    ) {
+      return;
+    }
     setMethodBusy(true);
     setUploadError(null);
     try {
@@ -890,7 +917,7 @@ function PaymentStage({
             ) : null}
           </div>
         ) : null}
-        {false ? null : mine.paymentMethod === "online" ? (
+        {mine.paymentMethod === "online" ? (
           <div className="space-y-4">
             <ul className="space-y-2">
               {payment.accounts.map((a) => (
@@ -936,7 +963,7 @@ function PaymentStage({
                 try {
                   const storageId = await uploadFile(file);
                   await attachProof({ code, claimToken, storageId });
-                  setReplacedAt(Date.now());
+                  setReplacedAt((mine.latestAi.payment?.createdAt ?? 0) + 1);
                 } catch (e) {
                   setUploadError(e instanceof Error ? e.message : t("uploading"));
                 } finally {
@@ -1001,12 +1028,14 @@ function Completion({
   code,
   claimToken,
   mine,
+  onClearDevice,
 }: {
   form: PublicForm;
   locale: "id" | "en";
   code: string;
   claimToken: string;
   mine: Mine;
+  onClearDevice: () => void;
 }) {
   const t = useTranslations("Register");
   const mintRestore = useMutation(api.registrations.public.mintRestoreToken);
@@ -1124,6 +1153,9 @@ function Completion({
           ) : null}
         </div>
         <p className="text-xs text-muted-foreground">{t("saveLink")}</p>
+        <Button type="button" variant="outline" size="sm" onClick={onClearDevice}>
+          {t("clearDevice")}
+        </Button>
       </CardContent>
     </Card>
   );

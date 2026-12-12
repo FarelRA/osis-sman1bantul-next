@@ -41,7 +41,9 @@ describe("content/divisions", () => {
     expect(pubId[0]?.vision).toBe("Visi");
     expect(pubId[0]?.members[0]?.name).toBe("Budi");
     expect(pubId[0]?.members[0]?.roleKey).toBe("chair");
-    expect(pubId[0]?.programs).toEqual([{ title: "Program Kerja", description: "Proker ID" }]);
+    expect(pubId[0]?.programs).toEqual([
+      { title: "Program Kerja", description: "Proker ID", role: null },
+    ]);
 
     const pubEn = await t.query(api.content.divisions.listPublic, { locale: "en" });
     expect(pubEn[0]?.name).toBe("Core");

@@ -348,3 +348,24 @@ describe("RSVP admin field updates", () => {
     });
   });
 });
+
+describe("RSVP admin search", () => {
+  it("filters server-side by name, phone, and generation", async () => {
+    const t = setupRsvpTest();
+    const { admin, id: eventId } = await seedEvent(t);
+    await admin.mutation(api.content.events.createRsvpAdmin, {
+      eventId, name: "Cari Aku", attendance: "yes", guests: 1, phone: "0812000111", generation: "2021",
+    });
+    await admin.mutation(api.content.events.createRsvpAdmin, {
+      eventId, name: "Orang Lain", attendance: "yes", guests: 1, phone: "0812000222",
+    });
+    const byName = await admin.query(api.content.events.listRsvpsAdmin, {
+      eventId, search: "cari",
+    });
+    expect(byName.map((r) => r.name)).toEqual(["Cari Aku"]);
+    const byGen = await admin.query(api.content.events.listRsvpsAdmin, {
+      eventId, search: "2021",
+    });
+    expect(byGen.map((r) => r.name)).toEqual(["Cari Aku"]);
+  });
+});

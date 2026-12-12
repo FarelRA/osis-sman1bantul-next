@@ -340,7 +340,8 @@
     "save": "Save",
     "dismiss": "Dismiss",
     "whatsappLabel": "WhatsApp",
-    "occupants": "Participants at this location"
+    "occupants": "Participants at this location",
+    "denyConfirm": "Reject this payment proof? The registrant will need to re-upload."
   },
   "Admin": {
     "dashboard": "Dashboard",
@@ -496,7 +497,9 @@
     "searchRsvps": "Search RSVPs (name/phone/generation)",
     "downloadAllFiles": "Download all files",
     "scanRsvpTicket": "Scan RSVP ticket",
-    "noFilesToDownload": "No files to download."
+    "noFilesToDownload": "No files to download.",
+    "rsvpExportTruncated": "Export hit the 500-row cap and may be truncated. Narrow with search.",
+    "programRole": "Role / Sie"
   },
   "Forms": {
     "title": "Forms",
@@ -672,6 +675,8 @@
     "genericError": "Something went wrong. Please try again.",
     "awaitingReview": "Awaiting committee approval",
     "requireApproval": "Manual committee approval",
-    "completionExtras": "Completion & links"
+    "completionExtras": "Completion & links",
+    "clearDevice": "Remove from this device",
+    "switchMethodConfirm": "Switch payment method? The uploaded proof will be deleted."
   }
 }

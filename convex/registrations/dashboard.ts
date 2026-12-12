@@ -9,7 +9,12 @@ import {
   normalizeValueForIndex,
   validateStepValues,
 } from "../lib/formValidation";
-import { expiresAtForStage, isTerminalStatus } from "../lib/registrationMachine";
+import {
+  expiresAtForStage,
+  isTerminalStatus,
+  stageAt,
+  totalStages,
+} from "../lib/registrationMachine";
 import { internal } from "../_generated/api";
 import {
   identityFrom,
@@ -531,8 +536,35 @@ export const setRegistrationStatus = mutation({
     }
     const terminal =
       status === "rejected" || status === "expired" || status === "failed";
+    // Keep status and stage index in sync: reopening to in_progress
+    // returns to the first form step; awaiting_* jumps to its stage;
+    // pending_review sits at the complete stage. Without this the
+    // wizard renders the wrong screen for the corrected status.
+    let targetIndex = reg.currentStepIndex;
+    if (status === "in_progress") {
+      targetIndex = 0;
+    } else {
+      for (let i = 0; i < totalStages(form); i += 1) {
+        const s = stageAt(form, i);
+        const matches =
+          (status === "awaiting_document" && s?.kind === "document") ||
+          (status === "awaiting_payment_online" && s?.kind === "payment") ||
+          (status === "awaiting_payment_offline" && s?.kind === "payment") ||
+          (status === "pending_review" && s?.kind === "complete");
+        if (matches) {
+          targetIndex = i;
+          break;
+        }
+      }
+    }
     const patch: Record<string, unknown> = {
       status,
+      currentStepIndex: targetIndex,
+      ...(status === "awaiting_payment_online"
+        ? { paymentMethod: "online" as const }
+        : status === "awaiting_payment_offline"
+          ? { paymentMethod: "offline" as const }
+          : {}),
       completedAt: terminal || status === "pending_review" ? Date.now() : undefined,
       updatedAt: Date.now(),
     };
@@ -542,7 +574,7 @@ export const setRegistrationStatus = mutation({
     }
     await ctx.db.patch(reg._id, patch);
     if (!terminal && status !== "pending_review") {
-      const expiresAt = expiresAtForStage(form, reg.currentStepIndex, Date.now());
+      const expiresAt = expiresAtForStage(form, targetIndex, Date.now());
       if (expiresAt) {
         const jobId = await ctx.scheduler.runAfter(
           Math.max(0, expiresAt - Date.now()),

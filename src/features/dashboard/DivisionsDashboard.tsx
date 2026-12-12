@@ -67,6 +67,7 @@ export function DivisionsDashboard() {
   const [progTitleEn, setProgTitleEn] = useState("");
   const [progDescEn, setProgDescEn] = useState("");
   const [progSort, setProgSort] = useState("1");
+  const [progRole, setProgRole] = useState("");
 
   const selected = divisions?.find((d) => d._id === selectedId);
 
@@ -156,10 +157,11 @@ export function DivisionsDashboard() {
         id: progId ?? undefined,
         divisionId: selectedId,
         sortOrder: Number(progSort) || 1,
+        role: progRole.trim() || undefined,
         translations,
       });
       toast.success(t("saved"));
-      setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn(""); setProgSort("1");
+      setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn(""); setProgSort("1"); setProgRole("");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Save failed");
     }
@@ -299,6 +301,7 @@ export function DivisionsDashboard() {
                               setProgDescId(p.translations.find((r) => r.locale === "id")?.description ?? "");
                               setProgTitleEn(p.translations.find((r) => r.locale === "en")?.title ?? "");
                               setProgDescEn(p.translations.find((r) => r.locale === "en")?.description ?? "");
+                              setProgRole(p.role ?? "");
                             }}
                           >
                             {title}
@@ -312,6 +315,7 @@ export function DivisionsDashboard() {
                   <TextField id="prog-title-en" label={`${t("title")} (EN)`} value={progTitleEn} onChange={setProgTitleEn} />
                   <TextareaField id="prog-desc-en" label={`${t("description")} (EN)`} value={progDescEn} onChange={setProgDescEn} />
                   <TextField id="prog-sort" label={t("sortOrder")} type="number" value={progSort} onChange={setProgSort} />
+                  <TextField id="prog-role" label={t("programRole")} value={progRole} onChange={setProgRole} />
                   <div className="flex gap-2">
                     <Button type="button" size="sm" onClick={saveProgram}>{t("addProgram")}</Button>
                     {progId ? (
@@ -321,7 +325,7 @@ export function DivisionsDashboard() {
                         onConfirm={async () => {
                           try {
                             await removeProgram({ id: progId });
-                            setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn(""); setProgSort("1");
+                            setProgId(null); setProgTitleId(""); setProgDescId(""); setProgTitleEn(""); setProgDescEn(""); setProgSort("1"); setProgRole("");
                             toast.success(t("saved"));
                           } catch (e) {
                             toast.error(e instanceof Error ? e.message : "Save failed");

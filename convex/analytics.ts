@@ -137,6 +137,7 @@ export const getDashboardStats = query({
       "awaiting_document",
       "awaiting_payment_online",
       "awaiting_payment_offline",
+      "pending_review",
     ] as const) {
       const rows = await ctx.db
         .query("registrations")

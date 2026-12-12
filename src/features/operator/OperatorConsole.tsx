@@ -96,6 +96,20 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
   const [feedType, setFeedType] = useState<EventType | "all">("all");
   const [feedOperator, setFeedOperator] = useState("");
   const [rosterLoc, setRosterLoc] = useState<{ id: string; name: string } | null>(null);
+  const [participantSearch, setParticipantSearch] = useState("");
+  const participantHits = useQuery(
+    api.operator.operator.searchParticipants,
+    staff && participantSearch.trim().length >= 2
+      ? { formId, query: participantSearch.trim() }
+      : "skip",
+  );
+  const [infoRegistrationId, setInfoRegistrationId] = useState<string | null>(null);
+  const participantInfo = useQuery(
+    api.operator.operator.getParticipantInfo,
+    infoRegistrationId
+      ? { formId, registrationId: infoRegistrationId as Id<"registrations"> }
+      : "skip",
+  );
   const occupants = useQuery(
     api.operator.operator.listOccupants,
     rosterLoc ? { formId, locationId: rosterLoc.id as Id<"formLocations"> } : "skip",
@@ -227,7 +241,7 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
         </div>
       ) : null}
 
-      {isLead ? (
+      {staff ? (
         <form
           className="flex gap-2"
           onSubmit={async (e) => {
@@ -256,6 +270,81 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
           </Button>
         </form>
       ) : null}
+
+      <div className="space-y-2">
+        <Input
+          value={participantSearch}
+          onChange={(e) => setParticipantSearch(e.target.value)}
+          placeholder={t("searchPlaceholder")}
+          aria-label={t("manual")}
+          className="max-w-sm"
+        />
+        {participantHits && participantHits.length > 0 ? (
+          <ul className="space-y-1 text-sm">
+            {participantHits.map((hit) => (
+              <li key={hit.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left hover:bg-muted"
+                  onClick={() => setInfoRegistrationId(hit.id)}
+                >
+                  <span>
+                    {hit.name}{" "}
+                    <span className="font-mono text-xs text-muted-foreground">{hit.code}</span>
+                  </span>
+                  <Badge variant="secondary">{hit.status}</Badge>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+
+      <Dialog
+        open={infoRegistrationId !== null}
+        onOpenChange={(o) => !o && setInfoRegistrationId(null)}
+      >
+        <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {participantInfo?.participant.name ?? "…"}
+            </DialogTitle>
+          </DialogHeader>
+          {participantInfo ? (
+            <div className="space-y-3 text-sm">
+              <p className="text-muted-foreground">
+                {participantInfo.participant.code} · {participantInfo.participant.status}
+              </p>
+              <dl className="grid gap-1 sm:grid-cols-2">
+                {participantInfo.participant.values.map((v) => (
+                  <div key={v.key} className="flex gap-2">
+                    <dt className="shrink-0 font-medium">{v.label}:</dt>
+                    <dd className="text-muted-foreground">
+                      {v.hasFile ? t("fileUploaded") : v.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {participantInfo.operatorEvents.length > 0 ? (
+                <div className="space-y-1">
+                  <p className="font-medium">{t("timeline")}</p>
+                  <ul className="space-y-1 text-muted-foreground">
+                    {participantInfo.operatorEvents.map((ev, i) => (
+                      <li key={i}>
+                        {formatDateTime(ev.createdAt, locale)} · {ev.type}
+                        {ev.locationName ? ` · ${ev.locationName}` : ""}
+                        {ev.operatorName ? ` · ${ev.operatorName}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">{adminT("loading")}</p>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {stats ? (
         <Card>

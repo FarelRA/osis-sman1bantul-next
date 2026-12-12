@@ -55,7 +55,9 @@ export function StatusCheck({
   }, [initialCode]);
 
   const statusLabel = (s: string) =>
-    s === "verified"
+    s === "pending_review"
+      ? t("awaitingReview")
+      : s === "verified"
       ? t("verified")
       : s === "rejected"
         ? t("rejected")
