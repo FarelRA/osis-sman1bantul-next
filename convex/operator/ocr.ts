@@ -67,22 +67,49 @@ export const extractIdText = action({
       if (!code && !studentNumber) {
         // Name fallback (old scanner behavior): cards often show only a
         // name and a short number, so search participant names from the
-        // transcribed text before giving up.
+        // transcribed text. Hits are scored by name-token overlap with
+        // the transcript instead of blindly taking the first hit, which
+        // could load the wrong participant for a common first name.
         const words = text
           .split(/[^A-Za-z ]+/)
-          .map((w) => w.trim())
+          .map((w) => w.trim().toLowerCase())
           .filter((w) => w.length >= 3);
-        for (const word of words.slice(0, 6)) {
+        const candidates = new Map<
+          string,
+          { code: string; studentNumber: string | null; name: string }
+        >();
+        for (const word of [...new Set(words)].slice(0, 6)) {
           const hits = await ctx.runQuery(api.operator.operator.searchParticipants, {
             formId,
             query: word,
           });
-          const first = hits[0];
-          if (first) {
-            code = first.code;
-            studentNumber = first.studentNumber;
-            break;
+          for (const hit of hits) {
+            if (!candidates.has(hit.code)) {
+              candidates.set(hit.code, {
+                code: hit.code,
+                studentNumber: hit.studentNumber,
+                name: hit.name,
+              });
+            }
           }
+        }
+        let best: { code: string; studentNumber: string | null } | null = null;
+        let bestScore = 0;
+        for (const cand of candidates.values()) {
+          const tokens = cand.name
+            .toLowerCase()
+            .split(/[^a-z ]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const score = tokens.filter((tok) => words.includes(tok)).length;
+          if (score > bestScore) {
+            bestScore = score;
+            best = cand;
+          }
+        }
+        if (best) {
+          code = best.code;
+          studentNumber = best.studentNumber;
         }
       }
       return { code, studentNumber, text };

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { pickLocalized } from "@/convex/lib/validators";
 import { Button } from "@/components/ui/button";
@@ -19,12 +19,37 @@ export function StatusCheck({
   initialCode?: string;
 }) {
   const t = useTranslations("Register");
+  const checkStatus = useMutation(api.registrations.public.checkStatus);
   const [codeInput, setCodeInput] = useState(initialCode ?? "");
-  const [code, setCode] = useState<string | null>(initialCode ?? null);
-  const result = useQuery(
-    api.registrations.public.checkStatus,
-    code ? { code } : "skip",
-  );
+  const [result, setResult] = useState<{
+    status: string;
+    formTitle: { id: string; en?: string };
+  } | null>(null);
+  const [searched, setSearched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ranInitial = useRef(false);
+
+  async function run(rawCode: string) {
+    const normalized = rawCode.trim().toUpperCase();
+    if (!normalized) return;
+    setBusy(true);
+    try {
+      setResult(await checkStatus({ code: normalized }));
+    } catch {
+      setResult(null);
+    } finally {
+      setSearched(true);
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (ranInitial.current || !initialCode) return;
+    ranInitial.current = true;
+    void run(initialCode);
+    // Run once on mount for deep-linked codes; submit handles the rest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCode]);
 
   const statusLabel = (s: string) =>
     s === "verified"
@@ -51,7 +76,7 @@ export function StatusCheck({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            setCode(codeInput.trim().toUpperCase() || null);
+            void run(codeInput);
           }}
         >
           <div className="space-y-2">
@@ -64,9 +89,9 @@ export function StatusCheck({
               required
             />
           </div>
-          <Button type="submit" className="w-full">{t("statusCheck")}</Button>
+          <Button type="submit" className="w-full" disabled={busy}>{t("statusCheck")}</Button>
         </form>
-        {code && result === null ? (
+        {searched && result === null ? (
           <p className="text-sm text-muted-foreground">{t("statusNotFound")}</p>
         ) : null}
         {result ? (

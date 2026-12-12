@@ -9,6 +9,7 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   operatorOcr: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
   pageView: { kind: "fixed window", rate: 600, period: MINUTE },
   emailPrefs: { kind: "fixed window", rate: 120, period: MINUTE },
+  rsvpSubmit: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 5 },
 });
 
 export async function clientKey(ctx: Ctx): Promise<string> {
@@ -28,7 +29,7 @@ export async function clientKey(ctx: Ctx): Promise<string> {
 /** Consume a token or throw the library's typed error (throws:true). Mutations/actions only. */
 export async function consume(
   ctx: Ctx,
-  name: "startRegistration" | "checkStatus" | "aiVerify" | "pageView" | "operatorOcr" | "emailPrefs",
+  name: "startRegistration" | "checkStatus" | "aiVerify" | "pageView" | "operatorOcr" | "emailPrefs" | "rsvpSubmit",
   key: string,
 ) {
   await rateLimiter.limit(ctx as never, name, { key, throws: true });

@@ -118,7 +118,7 @@ describe("registration engine (public flow)", () => {
     expect(mine?.data.full_name).toBe("Budi Santoso");
     expect(mine?.identity.phone).toBe("6281234567890");
 
-    const status = await t.query(api.registrations.public.checkStatus, {
+    const status = await t.mutation(api.registrations.public.checkStatus, {
       code: started.code,
     });
     expect(status?.status).toBe("verified");
@@ -243,10 +243,26 @@ describe("registration engine (public flow)", () => {
       claimToken: redeemed.claimToken,
     });
     expect(mine?.code).toBe(started.code);
-    // Restore token is single-use.
-    await expect(
-      t.mutation(api.registrations.public.redeemRestoreToken, { token: minted.token }),
-    ).rejects.toThrow();
+    // Grace re-redeem: a token redeemed within 5 minutes can be redeemed
+    // again (lost-response recovery); it rotates the claim once more, so
+    // the first redeemed claim stops working and the newest one wins.
+    const redeemedAgain = await t.mutation(api.registrations.public.redeemRestoreToken, {
+      token: minted.token,
+    });
+    expect(redeemedAgain.code).toBe(started.code);
+    expect(redeemedAgain.claimToken).not.toBe(redeemed.claimToken);
+    expect(
+      await t.query(api.registrations.public.getMine, {
+        code: started.code,
+        claimToken: redeemed.claimToken,
+      }),
+    ).toBeNull();
+    expect(
+      await t.query(api.registrations.public.getMine, {
+        code: started.code,
+        claimToken: redeemedAgain.claimToken,
+      }),
+    ).not.toBeNull();
   });
 
   test("advanced form without AI: document -> payment(offline) stages", async () => {

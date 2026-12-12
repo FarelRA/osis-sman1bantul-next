@@ -436,14 +436,17 @@ describe("registrations dashboard detail and review actions", () => {
       data: { full_name: "Satu" },
     });
     const all = await admin.query(api.registrations.dashboard.exportRows, { formId });
-    expect(all.headers.slice(0, 6)).toEqual([
+    expect(all.headers.slice(0, 7)).toEqual([
       "code",
       "status",
       "created_at",
+      "current_step",
       "payment_method",
       "assigned_class",
       "assigned_gate",
     ]);
+    expect(all.headers).toContain("ai_document_status");
+    expect(all.headers).toContain("status_history");
     expect(all.headers).toContain("full_name");
     expect(all.rows.map((r) => r[0])).toEqual(["REG-EXP0000001", "REG-EXP0000002"]);
     const hobiIdx = all.headers.indexOf("hobi");
@@ -725,7 +728,7 @@ describe("reaudit inbox hardening", () => {
       registrationId: regId,
     });
     expect(detail?.registration.identity.phone).toBeUndefined();
-    expect(detail?.values.some((v) => v.key === "whatsapp")).toBe(false);
+    expect(detail?.values.find((v) => v.key === "whatsapp")?.value).toBeNull();
   });
 });
 

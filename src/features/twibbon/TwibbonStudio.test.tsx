@@ -163,11 +163,12 @@ describe("TwibbonStudio caption", () => {
     installClipboard();
     renderStudio();
     fireEvent.change(screen.getByLabelText("Nama kamu"), { target: { value: "Budi" } });
+    fireEvent.change(screen.getByLabelText("Kelas"), { target: { value: "XII-A" } });
     fireEvent.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.copyCaption) }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(mocks.clipboardWrite).toHaveBeenCalledWith("Halo, saya Budi dari {kelas}! {tidakada}");
+    expect(mocks.clipboardWrite).toHaveBeenCalledWith("Halo, saya Budi dari XII-A! {tidakada}");
     expect(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.copied) })).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -180,8 +181,11 @@ describe("TwibbonStudio caption", () => {
     const user = userEvent.setup();
     installClipboard();
     renderStudio();
+    await user.type(screen.getByLabelText("Nama kamu"), "Budi");
+    await user.type(screen.getByLabelText("Kelas"), "XII-A");
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.copyCaption) }));
     expect(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.copyCaption) })).toBeInTheDocument();
+    expect(await screen.findByText(idMessages.Twibbon.copyFailed)).toBeInTheDocument();
   });
 });
 

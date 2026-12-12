@@ -293,7 +293,7 @@ describe("Registration detail dialog", () => {
     expect(screen.getAllByText("REG-0000000002")).toHaveLength(2);
     expect(screen.getByText("Sintesa 2026")).toBeInTheDocument();
     expect(screen.getAllByText(/Ani Lestari/).length).toBeGreaterThan(0);
-    expect(screen.getByAltText("Document")).toHaveAttribute("src", "https://files.example/kartu.jpg");
+    expect(screen.getByAltText(idMessages.Register.document)).toHaveAttribute("src", "https://files.example/kartu.jpg");
     expect(screen.queryByAltText("Payment proof")).not.toBeInTheDocument();
     expect(screen.getByText(/student_id: passed/)).toBeInTheDocument();
     expect(screen.getByText(/93% · test-model/)).toBeInTheDocument();

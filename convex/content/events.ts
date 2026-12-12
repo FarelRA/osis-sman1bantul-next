@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireSiteAdmin } from "../lib/authz";
+import { clientKey, consume } from "../lib/rateLimits";
 import { resolveLocalized, slugify, storageUrl, uniqueSlug, type Ctx } from "../lib/content";
 import { localeValidator, type Locale } from "../lib/validators";
 
@@ -258,15 +259,16 @@ export const submitRsvp = mutation({
     if (args.attendance !== "no" && !args.phone?.trim()) {
       throw new Error("Phone is required for attendees");
     }
+    await consume(ctx, "rsvpSubmit", await clientKey(ctx));
     const guests = Math.min(10, Math.max(1, Math.floor(args.guests) || 1));
     return await ctx.db.insert("eventRsvps", {
       eventId: args.eventId,
-      name: args.name.trim(),
+      name: args.name.trim().slice(0, 100),
       attendance: args.attendance,
       guests,
-      phone: args.phone?.trim() || undefined,
-      message: args.message?.trim() || undefined,
-      generation: args.generation?.trim() || undefined,
+      phone: args.phone?.trim().slice(0, 30) || undefined,
+      message: args.message?.trim().slice(0, 500) || undefined,
+      generation: args.generation?.trim().slice(0, 20) || undefined,
       createdAt: Date.now(),
     });
   },
@@ -349,8 +351,8 @@ export const updateRsvpAdmin = mutation({
   args: {
     id: v.id("eventRsvps"),
     ...rsvpFields,
-    checkedInAt: v.union(v.number(), v.null()),
-    checkedOutAt: v.union(v.number(), v.null()),
+    checkedInAt: v.optional(v.union(v.number(), v.null())),
+    checkedOutAt: v.optional(v.union(v.number(), v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -371,8 +373,10 @@ export const updateRsvpAdmin = mutation({
     if (args.generation !== undefined) {
       patch.generation = args.generation.trim() || undefined;
     }
-    patch.checkedInAt = args.checkedInAt ?? undefined;
-    patch.checkedOutAt = args.checkedOutAt ?? undefined;
+    // Stamps patch only when explicitly sent: an edit form snapshot
+    // must never revert a door check-in made while it was open.
+    if (args.checkedInAt !== undefined) patch.checkedInAt = args.checkedInAt ?? undefined;
+    if (args.checkedOutAt !== undefined) patch.checkedOutAt = args.checkedOutAt ?? undefined;
     await ctx.db.patch(args.id, patch);
     return null;
   },
@@ -411,5 +415,23 @@ export const setRsvpAttendance = mutation({
     }
     await ctx.db.patch(id, patch);
     return null;
+  },
+});
+
+/** Public arrival counters for the RSVP form (counts only, no PII). */
+export const getRsvpCounts = query({
+  args: { eventId: v.id("events") },
+  returns: v.object({ total: v.number(), attendingGuests: v.number() }),
+  handler: async (ctx, { eventId }) => {
+    const rows = await ctx.db
+      .query("eventRsvps")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .take(2000);
+    return {
+      total: rows.length,
+      attendingGuests: rows
+        .filter((r) => r.attendance !== "no")
+        .reduce((sum, r) => sum + r.guests, 0),
+    };
   },
 });

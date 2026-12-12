@@ -23,11 +23,11 @@ import {
   MapPin,
   Megaphone,
   QrCode,
-  Trash2,
   Users,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
+import { ConfirmDeleteButton } from "@/features/dashboard/fields";
 import { useLocale } from "next-intl";
 
 const EVENT_TYPES = [
@@ -199,20 +199,17 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
             >
               <span>{b.message}</span>
               {isLead ? (
-                <button
-                  type="button"
-                  aria-label={t("deleteBroadcast")}
-                  className="ml-2 shrink-0"
-                  onClick={async () => {
+                <ConfirmDeleteButton
+                  label={t("deleteBroadcast")}
+                  confirmLabel={adminT("confirmDelete")}
+                  onConfirm={async () => {
                     try {
                       await deleteBroadcast({ id: b._id });
                     } catch (e) {
                       toast.error(e instanceof Error ? e.message : "Failed");
                     }
                   }}
-                >
-                  <Trash2 className="size-4" />
-                </button>
+                />
               ) : null}
             </div>
           ))}

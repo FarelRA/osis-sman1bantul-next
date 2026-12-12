@@ -95,7 +95,14 @@ const scored = (valid: boolean) => ({
   result: {
     valid,
     confidence: valid ? 97 : 41,
-    checks: { name_match: valid, amount_match: valid, account_match: valid },
+    checks: {
+      name_match: valid,
+      amount_match: valid,
+      account_match: valid,
+      is_physical_card: valid,
+      is_completed_transaction: valid,
+      school_match: valid,
+    },
     detected: { name: "Budi" },
     issues: valid ? [] : ["blurry photo"],
     model: "test-model",

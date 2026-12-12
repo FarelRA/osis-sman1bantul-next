@@ -49,6 +49,11 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const adminT = useTranslations("Admin");
   const locale = useLocale();
   const staff = useQuery(api.operator.operator.myStaff, { formId });
+  const broadcasts = useQuery(
+    api.operator.operator.listBroadcasts,
+    staff ? { formId } : "skip",
+  );
+  const [dismissedBroadcasts, setDismissedBroadcasts] = useState<string[]>([]);
   const locations = useQuery(
     api.operator.operator.listLocations,
     staff ? { formId } : "skip",
@@ -135,6 +140,16 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const results: Participant[] =
     participantOverride === null && lookupQuery ? [] : (searchQuery ?? []);
 
+  // Another operator's change must surface: drop the override once the
+  // reactive lookup carries a newer snapshot than the override.
+  if (
+    participantOverride &&
+    lookupQuery &&
+    lookupQuery.updatedAt > participantOverride.updatedAt
+  ) {
+    setParticipantOverride(null);
+  }
+
   const selectedId = participant?.id;
   const participantInfo = useQuery(
     api.operator.operator.getParticipantInfo,
@@ -162,6 +177,9 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       const reader = new BrowserMultiFormatReader();
       readerRef.current = reader as unknown as { stop: () => void };
       setScanning(true);
+      // Let React mount the <video> element before ZXing reads the ref;
+      // passing undefined would decode invisibly with no preview.
+      await new Promise((resolve) => setTimeout(resolve, 80));
       const onResult = (result: { getText: () => string } | null) => {
         if (result) {
           try {
@@ -173,6 +191,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
           const match = text.match(/REG-[A-Z0-9]+/i);
           setParticipantOverride(null);
           setCodeInput((match?.[0] ?? text).trim());
+          setSearchSearched(false);
           setCodeSearched(true);
           stopScan();
         }
@@ -234,6 +253,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       const match = text.match(/REG-[A-Z0-9]+/i);
       setParticipantOverride(null);
       setCodeInput((match?.[0] ?? text).trim());
+      setSearchSearched(false);
       setCodeSearched(true);
     } catch {
       toast.error(t("cameraError"));
@@ -257,6 +277,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       setParticipantOverride(null);
       if (out.code) {
         setCodeInput(out.code);
+        setSearchSearched(false);
         setCodeSearched(true);
       } else if (out.studentNumber) {
         setSearchInput(out.studentNumber);
@@ -283,11 +304,13 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
     }
   }
 
-  async function act(action: "checkIn" | "merch" | "verifyPayment" | "denyPayment") {
-    if (!participant) return;
+  async function act(
+    action: "checkIn" | "merch" | "verifyPayment" | "denyPayment",
+  ): Promise<boolean> {
+    if (!participant) return false;
     if (!station && visibleLocations.length > 0) {
       toast.error(t("chooseStation"));
-      return;
+      return false;
     }
     try {
       let updated: Participant;
@@ -325,15 +348,20 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
         ].slice(0, 10),
       );
       toast.success(adminT("saved"));
+      return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");
+      return false;
     }
   }
 
   async function actBoth() {
     if (!participant) return;
-    await act("checkIn");
-    await act("merch");
+    // Merch only follows a successful check-in; a failed check-in must
+    // never silently still hand out merchandise.
+    if (await act("checkIn")) {
+      await act("merch");
+    }
   }
 
   if (staff === undefined) {
@@ -360,6 +388,31 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
           </Link>
         </Button>
       </div>
+
+      {broadcasts && broadcasts.length > 0 ? (
+        <div className="space-y-2">
+          {broadcasts
+            .filter((b) => !dismissedBroadcasts.includes(b._id))
+            .map((b) => (
+              <div
+                key={b._id}
+                className="flex items-center justify-between gap-2 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-900 dark:bg-red-950 dark:text-red-200"
+                role="alert"
+              >
+                <span>{b.message}</span>
+                <button
+                  type="button"
+                  className="shrink-0 underline"
+                  onClick={() =>
+                    setDismissedBroadcasts((prev) => [...prev, b._id])
+                  }
+                >
+                  {t("dismiss")}
+                </button>
+              </div>
+            ))}
+        </div>
+      ) : null}
 
       {visibleLocations.length > 0 ? (
         <div className="space-y-2">
@@ -449,6 +502,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             onSubmit={(e) => {
               e.preventDefault();
               setParticipantOverride(null);
+              setSearchSearched(false);
               setCodeSearched(true);
             }}
           >
@@ -471,6 +525,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             onSubmit={(e) => {
               e.preventDefault();
               setParticipantOverride(null);
+              setCodeSearched(false);
               setSearchSearched(true);
             }}
           >
@@ -522,7 +577,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
-              {participant.phone ? <p>WhatsApp: {participant.phone}</p> : null}
+              {participant.phone ? <p>{t("whatsappLabel")}: {participant.phone}</p> : null}
               {participant.studentNumber ? (
                 <p>{t("studentNumberLabel")}: {participant.studentNumber}</p>
               ) : null}

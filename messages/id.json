@@ -192,7 +192,11 @@
     "checkIn": "Check-in",
     "checkOut": "Check-out",
     "notYet": "Belum",
-    "saveRsvp": "Simpan RSVP"
+    "saveRsvp": "Simpan RSVP",
+    "ticketTitle": "Tiket kamu",
+    "ticketHint": "Tunjukkan QR ini di pintu masuk.",
+    "registeredCount": "Terdaftar",
+    "attendingCount": "Kursi terisi"
   },
   "Organizations": {
     "clubsTitle": "Ekstrakurikuler",
@@ -330,7 +334,9 @@
     "moveDown": "Turun",
     "rename": "Nama stasiun",
     "allStationsHint": "Kosongkan untuk akses semua stasiun.",
-    "save": "Simpan"
+    "save": "Simpan",
+    "dismiss": "Tutup",
+    "whatsappLabel": "WhatsApp"
   },
   "Admin": {
     "dashboard": "Dasbor",
@@ -482,7 +488,8 @@
     "addActivity": "Tambah aktivitas",
     "activityTitle": "Judul aktivitas",
     "activityDescription": "Deskripsi aktivitas",
-    "range365Days": "365 hari"
+    "range365Days": "365 hari",
+    "searchRsvps": "Cari RSVP (nama/no. HP/generasi)"
   },
   "Forms": {
     "title": "Formulir",
@@ -650,6 +657,7 @@
     "approveDone": "Disetujui",
     "rejectDone": "Ditolak",
     "autosaveFailed": "Draft gagal disimpan otomatis. Perubahan terakhir belum tersimpan di server.",
-    "restoreFailed": "Tautan pemulihan ini tidak valid, sudah kedaluwarsa, atau sudah pernah dipakai. Minta tautan baru kepada admin, atau mulai pendaftaran baru."
+    "restoreFailed": "Tautan pemulihan ini tidak valid, sudah kedaluwarsa, atau sudah pernah dipakai. Minta tautan baru kepada admin, atau mulai pendaftaran baru.",
+    "viewDetails": "Detail pendaftaran"
   }
 }

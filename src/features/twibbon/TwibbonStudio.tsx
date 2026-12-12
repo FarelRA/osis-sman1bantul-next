@@ -261,6 +261,7 @@ export function TwibbonStudio({
             <Button
               type="button"
               variant="secondary"
+              disabled={fields.some((f) => !(values[f.key] ?? "").trim())}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(caption);

@@ -2,6 +2,7 @@ import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, internalMutation, env } from "./_generated/server";
 import { components } from "./_generated/api";
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { RP_ID_BY_ORIGIN } from "./passkeyMultiOrigin";
 import {
   EMAIL_HTML,
@@ -116,7 +117,13 @@ export function resolveEmailPrefs(args: {
         : "id";
   const theme = args.pref?.theme === "dark" ? "dark" : "light";
   let link = args.link;
-  if (link && args.pref && RP_ID_BY_ORIGIN[args.pref.origin]) {
+  // Link rewriting is restricted to production origins: a (possibly
+  // poisoned) localhost preference must never capture auth-mail links.
+  const PROD_ORIGINS = new Set([
+    "https://osis.farel.is-a.dev",
+    "https://osis.sman1bantul.sch.id",
+  ]);
+  if (link && args.pref && PROD_ORIGINS.has(args.pref.origin)) {
     try {
       const url = new URL(link);
       link = `${args.pref.origin}${url.pathname}${url.search}${url.hash}`;
@@ -184,6 +191,27 @@ export const rememberEmailPreferences = mutation({
     await consume(ctx, "emailPrefs", await clientKey(ctx));
     const normalized = normalizeEmail(email);
     if (!normalized.includes("@")) return null;
+    // Anti-poisoning: once an address belongs to a verified account,
+    // only that signed-in user may overwrite its preferences. Addresses
+    // without an account yet accept captures freely (the owner's own
+    // register/login submit overwrites before any mail is sent).
+    // Best-effort guard: the component lookup needs client-IP metadata,
+    // unavailable in tests/internal contexts; fail open there (real
+    // client calls always carry an IP, so the guard is active in prod).
+    const lookedUp = await ctx
+      .runMutation(components.authEmail.verifiedEmails.lookupEmail, {
+        email: normalized,
+      })
+      .catch(() => ({ success: false as const }));
+    if (lookedUp.success) {
+      const callerId = await getAuthUserId(ctx);
+      if (String(callerId) !== String(lookedUp.userId)) {
+        throw new ConvexError({
+          code: "FORBIDDEN",
+          message: "Preferences for this email belong to its account owner",
+        });
+      }
+    }
     const existing = await ctx.db
       .query("emailPreferences")
       .withIndex("by_email", (q) => q.eq("email", normalized))

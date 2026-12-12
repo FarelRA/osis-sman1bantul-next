@@ -59,6 +59,11 @@ export function EventsDashboard() {
   const [rsvpGeneration, setRsvpGeneration] = useState("");
   const [rsvpMessage, setRsvpMessage] = useState("");
   const [editingRsvpId, setEditingRsvpId] = useState<string | null>(null);
+  const [rsvpSearch, setRsvpSearch] = useState("");
+  const [editStampOriginals, setEditStampOriginals] = useState<{
+    checkedInAt: string;
+    checkedOutAt: string;
+  }>({ checkedInAt: "", checkedOutAt: "" });
   const [editRsvp, setEditRsvp] = useState<{
     name: string; attendance: "yes" | "maybe" | "no"; guests: number;
     phone: string; generation: string; message: string;
@@ -274,8 +279,23 @@ export function EventsDashboard() {
                           {rsvps.filter((r) => r.attendance !== "no").reduce((sum, r) => sum + r.guests, 0)}
                         </Badge>
                       </div>
+                      <Input
+                        value={rsvpSearch}
+                        onChange={(e) => setRsvpSearch(e.target.value)}
+                        placeholder={t("searchRsvps")}
+                        aria-label={t("searchRsvps")}
+                        className="max-w-sm"
+                      />
                       <ul className="space-y-2 text-sm">
-                        {rsvps.map((r) => (
+                        {rsvps
+                          .filter((r) => {
+                            const needle = rsvpSearch.trim().toLowerCase();
+                            if (!needle) return true;
+                            return `${r.name} ${r.phone ?? ""} ${r.generation ?? ""} ${r._id}`
+                              .toLowerCase()
+                              .includes(needle);
+                          })
+                          .map((r) => (
                           <li key={r._id} className="space-y-2 rounded-lg border px-3 py-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-medium">{r.name}</span>
@@ -324,6 +344,10 @@ export function EventsDashboard() {
                                       return;
                                     }
                                     setEditingRsvpId(r._id);
+                                    setEditStampOriginals({
+                                      checkedInAt: r.checkedInAt ? toLocalInput(r.checkedInAt) : "",
+                                      checkedOutAt: r.checkedOutAt ? toLocalInput(r.checkedOutAt) : "",
+                                    });
                                     setEditRsvp({
                                       name: r.name,
                                       attendance: r.attendance,
@@ -367,8 +391,21 @@ export function EventsDashboard() {
                                       phone: editRsvp.phone,
                                       generation: editRsvp.generation,
                                       message: editRsvp.message,
-                                      checkedInAt: editRsvp.checkedInAt ? new Date(editRsvp.checkedInAt).getTime() : null,
-                                      checkedOutAt: editRsvp.checkedOutAt ? new Date(editRsvp.checkedOutAt).getTime() : null,
+                                      // Only send stamps the admin actually
+                                      // changed, so a door check-in made
+                                      // while this form is open survives.
+                                      checkedInAt:
+                                        editRsvp.checkedInAt !== editStampOriginals.checkedInAt
+                                          ? editRsvp.checkedInAt
+                                            ? new Date(editRsvp.checkedInAt).getTime()
+                                            : null
+                                          : undefined,
+                                      checkedOutAt:
+                                        editRsvp.checkedOutAt !== editStampOriginals.checkedOutAt
+                                          ? editRsvp.checkedOutAt
+                                            ? new Date(editRsvp.checkedOutAt).getTime()
+                                            : null
+                                          : undefined,
                                     });
                                     setEditingRsvpId(null);
                                     setEditRsvp(null);

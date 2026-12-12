@@ -102,13 +102,13 @@ describe("DashboardHome", () => {
     expect(screen.getByText("Budi")).toBeInTheDocument();
   });
 
-  it("does not claim for established roles and hides the pending card", () => {
+  it("claims once for established roles (operator-invite consumption) and hides the pending card", async () => {
     mocks.me.current = { _id: "u1", name: "Sinta", role: "site_admin", preferredLocale: "id", email: null };
     renderHome();
     expect(screen.getByText("Sinta")).toBeInTheDocument();
     expect(screen.getByText("site_admin")).toBeInTheDocument();
     expect(screen.queryByText(idMessages.Pending.title)).not.toBeInTheDocument();
-    expect(mocks.claimRole).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.claimRole).toHaveBeenCalledTimes(1));
   });
 
   it("lists assigned forms with console and scanner links for operators", () => {

@@ -181,6 +181,7 @@ export const myForms = query({
         isLead: true,
       }));
     }
+    if (profile.role !== "operator") return [];
     const rows = (await ctx.db
       .query("formStaff")
       .withIndex("by_user", (q) => q.eq("userId", profile._id))
@@ -719,15 +720,30 @@ export const upsertLocation = mutation({
   handler: async (ctx, { id, formId, name, sortOrder }) => {
     const access = await requireStaffForm(ctx, formId);
     if (!access.isLead) throw new ConvexError({ code: "FORBIDDEN", message: "Lead only" });
+    const trimmed = name.trim().slice(0, 100);
+    if (!trimmed) throw new Error("Location name is required");
+    if (!Number.isInteger(sortOrder) || sortOrder < 0) {
+      throw new Error("Sort order must be a non-negative integer");
+    }
+    const siblings = await ctx.db
+      .query("formLocations")
+      .withIndex("by_form", (q) => q.eq("formId", formId))
+      .take(200);
+    const clash = siblings.find(
+      (l) =>
+        l._id !== id &&
+        l.name.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (clash) throw new Error("A location with this name already exists");
     if (id) {
       const loc = await ctx.db.get("formLocations", id);
       if (!loc || loc.formId !== formId) {
         throw new Error("Location does not belong to this form");
       }
-      await ctx.db.patch(id, { name, sortOrder });
+      await ctx.db.patch(id, { name: trimmed, sortOrder });
       return id;
     }
-    return await ctx.db.insert("formLocations", { formId, name, sortOrder });
+    return await ctx.db.insert("formLocations", { formId, name: trimmed, sortOrder });
   },
 });
 
@@ -808,6 +824,10 @@ export const upsertStaff = mutation({
     }
     if (user.role === "pending") {
       await ctx.db.patch(user._id, { role: "operator" });
+    } else if (user.role !== "operator") {
+      // Admins are implicitly lead; a staff row for any other role
+      // would be inert and misleading. Promote via user management.
+      throw new Error("User must be pending or an operator to join staff");
     }
     const fields = {
       role: args.role,

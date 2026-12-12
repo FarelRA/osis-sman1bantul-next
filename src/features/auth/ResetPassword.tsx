@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCompletePasswordRecovery } from "@convex-dev/auth/methods/email-password/react";
@@ -64,8 +64,13 @@ function ResetForm({ emailCode }: { emailCode: string }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (state.status === "complete") {
+      router.replace("/dashboard");
+    }
+  }, [state.status, router]);
+
   if (state.status === "complete") {
-    router.replace("/dashboard");
     return null;
   }
   if (state.status === "loading") {

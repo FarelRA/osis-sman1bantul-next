@@ -25,6 +25,9 @@ export function Restore({ token }: { token: string }) {
           `osis:claim:${res.slug}`,
           JSON.stringify({ code: res.code, claimToken: res.claimToken }),
         );
+        // The pre-restore wizard attempt no longer matches the rotated
+        // claim; drop it so the next start is a fresh attempt.
+        localStorage.removeItem(`osis:attempt:${res.slug}`);
         router.replace({
           pathname: "/register/[formSlug]",
           params: { formSlug: res.slug },

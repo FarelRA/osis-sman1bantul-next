@@ -230,3 +230,20 @@ describe("sendInviteEmail", () => {
     expect(`${last?.text ?? ""}`).toContain("Admin Formulir");
   });
 });
+
+describe("rememberEmailPreferences anti-poisoning", () => {
+  it("refuses pref overwrites for a verified account from a different caller", async () => {
+    const t = setupAuthTest();
+    register(t);
+    await signInAsRole(t, "owner@example.com", "pending");
+    const anon = t.withRequestMetadata({ ip: "203.0.113.9", userAgent: "test" });
+    await expect(
+      anon.mutation(api.email.rememberEmailPreferences, {
+        email: "owner@example.com",
+        locale: "en",
+        theme: "dark",
+        origin: "http://localhost:3000",
+      }),
+    ).rejects.toThrow(/belong to its account owner/);
+  });
+});

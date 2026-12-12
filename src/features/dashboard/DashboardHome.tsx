@@ -29,13 +29,15 @@ export function DashboardHome() {
   const claimedRef = useRef(false);
 
   useEffect(() => {
-    if (me?.role === "pending" && !claimedRef.current) {
+    // claimRole is a no-op for settled roles except operator invites,
+    // which existing operators must be able to claim after sign-in.
+    if (me && !claimedRef.current) {
       claimedRef.current = true;
       void claimRole().catch((e: unknown) => {
         toast.error(e instanceof Error ? e.message : "Failed");
       });
     }
-  }, [me?.role, claimRole]);
+  }, [me, claimRole]);
 
   if (me === undefined) {
     return <p className="p-6 text-sm text-muted-foreground">{common("loading")}</p>;

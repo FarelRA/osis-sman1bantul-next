@@ -262,8 +262,12 @@ describe("EventsDashboard RSVP edit", () => {
     await user.click(screen.getByRole("button", { name: idMessages.Rsvp.saveRsvp }));
     await waitFor(() =>
       expect(mocks.updateRsvp).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "r1", name: "Budi Baru", checkedInAt: null, checkedOutAt: null }),
+        expect.objectContaining({ id: "r1", name: "Budi Baru" }),
       ),
     );
+    const editArg = mocks.updateRsvp.mock.calls.at(-1)?.[0] as {
+      checkedInAt?: number | null;
+    };
+    expect(editArg.checkedInAt).toBeUndefined();
   });
 });

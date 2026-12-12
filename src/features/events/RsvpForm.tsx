@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { QRCodeCanvas } from "qrcode.react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -37,14 +38,25 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [ticketId, setTicketId] = useState<string | null>(null);
+  const counts = useQuery(api.content.events.getRsvpCounts, { eventId });
   const [pending, setPending] = useState(false);
 
   if (sent) {
     return (
       <Card>
-        <CardContent className="flex items-center gap-3 py-6">
+        <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
           <CheckCircle2 className="size-6 text-green-600" />
           <p className="font-medium">{t("sent")}</p>
+          {ticketId && attendance !== "no" ? (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">{t("ticketTitle")}</p>
+              <div className="rounded-xl bg-white p-3">
+                <QRCodeCanvas value={ticketId} size={144} />
+              </div>
+              <p className="text-xs text-muted-foreground">{t("ticketHint")}</p>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     );
@@ -66,7 +78,7 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
               return setError(t("phoneRequired"));
             setPending(true);
             try {
-              await submit({
+              const newId = await submit({
                 eventId,
                 name: name.trim(),
                 attendance,
@@ -75,6 +87,7 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
                 message: message.trim() || undefined,
                 generation: generation.trim() || undefined,
               });
+              setTicketId(newId);
               setSent(true);
             } catch {
               setError(t("genericError"));
@@ -150,6 +163,12 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
           {error ? (
             <p role="alert" className="text-sm text-destructive sm:col-span-2">
               {error}
+            </p>
+          ) : null}
+          {counts && counts.total > 0 ? (
+            <p className="text-sm text-muted-foreground sm:col-span-2" role="status">
+              {t("registeredCount")}: {counts.total} · {t("attendingCount")}:{" "}
+              {counts.attendingGuests}
             </p>
           ) : null}
           <Button type="submit" disabled={pending} className="sm:col-span-2">

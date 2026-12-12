@@ -9,7 +9,8 @@ import {
   normalizeValueForIndex,
   validateStepValues,
 } from "../lib/formValidation";
-import { isTerminalStatus } from "../lib/registrationMachine";
+import { expiresAtForStage, isTerminalStatus } from "../lib/registrationMachine";
+import { internal } from "../_generated/api";
 import {
   identityFrom,
   mintRestoreTokenRow,
@@ -357,8 +358,9 @@ export const getRegistrationDetail = query({
     if (!form) return null;
     const values = [];
     for (const field of form.steps.flatMap((s) => s.fields)) {
+      // Absent fields are included (value null) so admins can fill in
+      // fields the registrant never submitted.
       const raw = reg.data[field.key];
-      if (raw === undefined) continue;
       let fileUrl: string | null = null;
       if (field.type === "file" && typeof raw === "string") {
         fileUrl = await ctx.storage.getUrl(raw as Id<"_storage">);
@@ -367,8 +369,8 @@ export const getRegistrationDetail = query({
         key: field.key,
         label: field.label,
         type: field.type,
-        value: raw,
-        display: Array.isArray(raw) ? raw.join(", ") : String(raw),
+        value: raw ?? null,
+        display: Array.isArray(raw) ? raw.join(", ") : String(raw ?? ""),
         fileUrl,
         options: field.options ?? [],
       });
@@ -604,9 +606,12 @@ export const exportRows = query({
     if (!form) return { headers: [], rows: [], truncated: false };
     const fields = form.steps.flatMap((s) => s.fields);
     const headers = [
-      "code", "status", "created_at", "payment_method",
+      "code", "status", "created_at", "current_step", "payment_method",
       "assigned_class", "assigned_gate",
       ...fields.map((f) => f.key),
+      "ai_document_status", "ai_document_confidence", "ai_document_issues",
+      "ai_payment_status", "ai_payment_confidence", "ai_payment_issues",
+      "status_history",
     ];
     const regs = status
       ? await ctx.db
@@ -621,19 +626,55 @@ export const exportRows = query({
           .withIndex("by_form_created", (q) => q.eq("formId", formId))
           .order("asc")
           .take(5000);
-    const rows = regs.map((r) => [
-      r.code,
-      r.status,
-      new Date(r.createdAt).toISOString(),
-      r.paymentMethod ?? "",
-      r.assignedClass ?? "",
-      r.assignedGate ?? "",
-      ...fields.map((f) => {
+    const rows: string[][] = [];
+    for (const r of regs) {
+      const fieldCells: string[] = [];
+      for (const f of fields) {
         const v = r.data[f.key];
-        if (v === undefined) return "";
-        return Array.isArray(v) ? v.join("; ") : String(v);
-      }),
-    ]);
+        if (v === undefined) {
+          fieldCells.push("");
+        } else if (f.type === "file" && typeof v === "string" && v !== "") {
+          fieldCells.push((await ctx.storage.getUrl(v as Id<"_storage">)) ?? "");
+        } else {
+          fieldCells.push(Array.isArray(v) ? v.join("; ") : String(v));
+        }
+      }
+      const aiRows = await ctx.db
+        .query("aiVerifications")
+        .withIndex("by_registration", (q) => q.eq("registrationId", r._id))
+        .order("desc")
+        .take(20);
+      const latestAi = (kind: "student_id" | "payment") =>
+        aiRows.find(
+          (a) =>
+            a.kind === kind &&
+            !(a.issues.length === 1 && a.issues[0] === "stale verdict ignored"),
+        );
+      const doc = latestAi("student_id");
+      const pay = latestAi("payment");
+      const events = await ctx.db
+        .query("registrationEvents")
+        .withIndex("by_registration", (q) => q.eq("registrationId", r._id))
+        .order("asc")
+        .take(100);
+      rows.push([
+        r.code,
+        r.status,
+        new Date(r.createdAt).toISOString(),
+        String(r.currentStepIndex),
+        r.paymentMethod ?? "",
+        r.assignedClass ?? "",
+        r.assignedGate ?? "",
+        ...fieldCells,
+        doc?.status ?? "",
+        doc ? String(doc.confidence) : "",
+        doc?.issues.join("; ") ?? "",
+        pay?.status ?? "",
+        pay ? String(pay.confidence) : "",
+        pay?.issues.join("; ") ?? "",
+        events.map((e) => `${e.type}@${new Date(e.createdAt).toISOString()}`).join("; "),
+      ]);
+    }
     return { headers, rows, truncated: regs.length >= 5000 };
   },
 });
@@ -699,7 +740,13 @@ export const editRegistrationValues = mutation({
     const fieldErrors: Record<string, string> = {};
     const normalized: Record<string, unknown> = { ...reg.data };
     for (const key of Object.keys(values)) {
-      if (values[key] === "") delete normalized[key];
+      const submitted = values[key];
+      if (
+        submitted === "" ||
+        (Array.isArray(submitted) && submitted.length === 0)
+      ) {
+        delete normalized[key];
+      }
     }
     for (const step of form.steps) {
       const result = validateStepValues(
@@ -821,7 +868,7 @@ export const addRegistration = mutation({
         .withIndex("by_form_field_value", (q) =>
           q.eq("formId", formId).eq("fieldKey", key).eq("normalizedValue", needle),
         )
-        .take(5);
+        .take(50);
       for (const hit of hits) {
         const other = await ctx.db.get("registrations", hit.registrationId);
         if (
@@ -849,6 +896,11 @@ export const addRegistration = mutation({
       if (i === 4) throw new Error("Could not allocate registration code");
     }
     const now = Date.now();
+    // Unverified manual rows carry the normal step-0 expiry so a
+    // never-completed walk-in cannot squat quota forever.
+    const manualExpiresAt = verified
+      ? undefined
+      : expiresAtForStage(form, 0, now) || undefined;
     const registrationId = await ctx.db.insert("registrations", {
       formId,
       code,
@@ -858,9 +910,18 @@ export const addRegistration = mutation({
       data: normalized as never,
       identity: identityFrom(form, normalized, { name: "" }),
       aiAttempts: { document: 0, payment: 0 },
+      expiresAt: manualExpiresAt,
       createdAt: now,
       updatedAt: now,
     });
+    if (manualExpiresAt) {
+      const jobId = await ctx.scheduler.runAfter(
+        Math.max(0, manualExpiresAt - now),
+        internal.registrations.internal.expireRegistration,
+        { registrationId },
+      );
+      await ctx.db.patch(registrationId, { expiryJobId: String(jobId) });
+    }
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg) throw new Error("Registration vanished");
     await rewriteValues(ctx, reg, form, normalized);

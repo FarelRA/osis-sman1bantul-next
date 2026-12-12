@@ -654,12 +654,12 @@ describe("restore tokens and status checks", () => {
     const t = setup();
     await insertForm(t);
     const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
-    const found = await t.query(api.registrations.public.checkStatus, {
+    const found = await t.mutation(api.registrations.public.checkStatus, {
       code: `  ${started.code.toLowerCase()}  `,
     });
     expect(found?.status).toBe("in_progress");
     expect(found?.formTitle).toEqual({ id: "Form Uji" });
-    expect(await t.query(api.registrations.public.checkStatus, { code: "REG-ZZZZZZZZZZ" })).toBeNull();
+    expect(await t.mutation(api.registrations.public.checkStatus, { code: "REG-ZZZZZZZZZZ" })).toBeNull();
   });
 
   it("used restore tokens do not count toward the active cap", async () => {
@@ -835,5 +835,83 @@ describe("reaudit restore token branches", () => {
     await expect(
       t.mutation(api.registrations.public.redeemRestoreToken, { token }),
     ).rejects.toThrow(/invalid or expired/);
+  });
+});
+
+describe("reaudit quota empty-step and file values", () => {
+  it("submitting an empty all-optional step 0 still hits the quota recheck", async () => {
+    const t = setup();
+    const optionalSteps = [
+      {
+        id: "s1",
+        title: { id: "Satu" },
+        fields: [
+          { id: "f1", key: "nickname", label: { id: "Nama panggilan" }, type: "text", required: false },
+        ],
+      },
+      {
+        id: "s2",
+        title: { id: "Dua" },
+        fields: [
+          { id: "f2", key: "city", label: { id: "Kota" }, type: "text", required: true },
+        ],
+      },
+    ];
+    await insertForm(t, {
+      quota: 1,
+      steps: optionalSteps,
+      settings: {
+        uniqueFieldKeys: [],
+        identityFieldKeys: { name: "nickname" },
+        stepTimeoutSec: 900,
+      },
+    });
+    const a = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const b = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: a.code, claimToken: a.claimToken, stepIndex: 0, values: {},
+    });
+    await expect(
+      t.mutation(api.registrations.public.saveStep, {
+        code: b.code, claimToken: b.claimToken, stepIndex: 0, values: {},
+      }),
+    ).rejects.toThrow(/Quota full/);
+  });
+
+  it("a file-field value passed inside values still requires an upload intent", async () => {
+    const t = setup();
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })),
+    );
+    await expect(
+      t.mutation(api.registrations.public.saveStep, {
+        code: started.code,
+        claimToken: started.claimToken,
+        stepIndex: 0,
+        values: { full_name: "Budi", whatsapp: "081234567890", berkas: storageId },
+      }),
+    ).rejects.toThrow(/not registered for this registration/);
+  });
+
+  it("restarting a terminal attempt mints a fresh registration instead of looping", async () => {
+    const t = setup();
+    await insertForm(t);
+    const first = await t.mutation(api.registrations.public.startRegistration, {
+      formSlug: "uji-expanded",
+      attemptKey: "attempt-term",
+      claimToken: "claim-term",
+    });
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("registrations").collect();
+      await ctx.db.patch(rows[0]!._id, { status: "rejected" });
+    });
+    const restarted = await t.mutation(api.registrations.public.startRegistration, {
+      formSlug: "uji-expanded",
+      attemptKey: "attempt-term",
+      claimToken: "claim-term",
+    });
+    expect(restarted.code).not.toBe(first.code);
   });
 });

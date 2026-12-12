@@ -142,8 +142,11 @@ export const applyAiResult = internalMutation({
     // the mandatory per-kind checks before advancing or verifying.
     const mandatoryOk =
       kind === "student_id"
-        ? result.checks.name_match === true
-        : result.checks.amount_match === true && result.checks.account_match === true;
+        ? result.checks.name_match === true &&
+          result.checks.is_physical_card === true
+        : result.checks.amount_match === true &&
+          result.checks.account_match === true &&
+          result.checks.is_completed_transaction === true;
     const pass = result.valid && result.confidence >= 50 && mandatoryOk;
     const issues = pass
       ? result.issues

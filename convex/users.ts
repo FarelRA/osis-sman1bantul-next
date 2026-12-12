@@ -138,6 +138,11 @@ export const claimRole = mutation({
         acceptedUserId: profile._id,
       });
       if (invite.role === "operator" && invite.operatorFormId) {
+        // Site/form admins are implicitly lead; consuming an operator
+        // invite must never demote them or create a redundant staff row.
+        if (profile.role === "site_admin" || profile.role === "form_admin") {
+          return profile.role;
+        }
         if (profile.role !== "operator") {
           await ctx.db.patch(profile._id, { role: "operator" });
         }
@@ -198,7 +203,7 @@ export const listUsers = query({
   ),
   handler: async (ctx) => {
     await requireSiteAdmin(ctx);
-    const rows = await ctx.db.query("users").order("desc").take(200);
+    const rows = await ctx.db.query("users").order("desc").take(1000);
     const out = [];
     for (const u of rows) {
       out.push({

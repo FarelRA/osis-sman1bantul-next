@@ -184,7 +184,7 @@ export const deleteAsset = mutation({
   },
 });
 
-/** Upload URL for a form guide PDF (site or form admins, for their forms). */
+/** Upload URL for a form guide PDF (any form admin; form-admin scope is global by design). */
 export const generateFormPdfUploadUrl = mutation({
   args: { formId: v.id("forms") },
   returns: v.string(),

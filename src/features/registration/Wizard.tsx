@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -60,17 +60,35 @@ function storageKey(slug: string) {
   return `osis:claim:${slug}`;
 }
 
-function readClaim(slug: string): Claim | null {
+let claimCache: { key: string; raw: string | null; claim: Claim | null } = {
+  key: "",
+  raw: null,
+  claim: null,
+};
+
+/**
+ * Cached localStorage snapshot for useSyncExternalStore: identity is
+ * stable while the underlying storage string is unchanged.
+ */
+function claimSnapshot(key: string): Claim | null {
   try {
-    const raw = localStorage.getItem(storageKey(slug));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Claim;
-    if (parsed.code && parsed.claimToken) return parsed;
-    return null;
+    const raw = localStorage.getItem(key);
+    if (claimCache.key === key && claimCache.raw === raw) {
+      return claimCache.claim;
+    }
+    let claim: Claim | null = null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Claim;
+      if (parsed.code && parsed.claimToken) claim = parsed;
+    }
+    claimCache = { key, raw, claim };
+    return claim;
   } catch {
     return null;
   }
 }
+
+const subscribeNoop = () => () => {};
 
 function attemptStorageKey(slug: string) {
   return `osis:attempt:${slug}`;
@@ -129,8 +147,20 @@ export function Wizard({
   locale: "id" | "en";
 }) {
   const t = useTranslations("Register");
-  const [claim, setClaim] = useState<Claim | null>(() =>
-    typeof window === "undefined" ? null : readClaim(form.slug),
+  // Stored claim via external store: server snapshot is null, client
+  // snapshot reads localStorage, so hydration agrees. Writes bump the
+  // version counter to re-read the snapshot.
+  const [, setClaimVersion] = useState(0);
+  const bumpClaim = () => setClaimVersion((v) => v + 1);
+  const claim = useSyncExternalStore(
+    subscribeNoop,
+    () => claimSnapshot(storageKey(form.slug)),
+    () => null,
+  );
+  const claimLoaded = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
   );
   const startedRef = useRef(false);
   const startRegistration = useMutation(api.registrations.public.startRegistration);
@@ -138,7 +168,7 @@ export function Wizard({
   const [startAttempt, setStartAttempt] = useState(0);
   const [startFailed, setStartFailed] = useState(false);
   useEffect(() => {
-    if (claim !== null || startedRef.current || !form.isOpen || startFailed) return;
+    if (!claimLoaded || claim !== null || startedRef.current || !form.isOpen || startFailed) return;
     startedRef.current = true;
     const attempt = ensureAttempt(form.slug);
     startRegistration({
@@ -149,7 +179,7 @@ export function Wizard({
       .then((res) => {
         const next = { code: res.code, claimToken: res.claimToken };
         localStorage.setItem(storageKey(form.slug), JSON.stringify(next));
-        setClaim(next);
+        bumpClaim();
       })
       .catch(() => {
         startedRef.current = false;
@@ -159,7 +189,7 @@ export function Wizard({
           setStartFailed(true);
         }
       });
-  }, [claim, form.isOpen, form.slug, startRegistration, startAttempt, startFailed]);
+  }, [claim, claimLoaded, form.isOpen, form.slug, startRegistration, startAttempt, startFailed]);
 
   // A returning registrant with a saved claim may continue even if the
   // form has since closed or filled; getMine decides their eligibility.
@@ -199,7 +229,10 @@ export function Wizard({
       claim={claim}
       onReset={() => {
         localStorage.removeItem(storageKey(form.slug));
-        setClaim(null);
+        // The attempt key must go too, or the idempotent start returns
+        // the same (terminal) registration forever.
+        localStorage.removeItem(attemptStorageKey(form.slug));
+        bumpClaim();
         startedRef.current = false;
       }}
     />
@@ -396,7 +429,16 @@ function StageBody({
   }
 
   if (mine.stage.kind === "form") {
-    return <FormStage form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+    return (
+      <FormStage
+        key={mine.currentStepIndex}
+        form={form}
+        locale={locale}
+        code={code}
+        claimToken={claimToken}
+        mine={mine}
+      />
+    );
   }
 
   if (mine.stage.kind === "document") {
@@ -717,6 +759,19 @@ function PaymentStage({
 }) {
   const t = useTranslations("Register");
   const saveMethod = useMutation(api.registrations.public.savePaymentMethod);
+  const [methodBusy, setMethodBusy] = useState(false);
+  async function chooseMethod(method: "online" | "offline") {
+    if (methodBusy) return;
+    setMethodBusy(true);
+    setUploadError(null);
+    try {
+      await saveMethod({ code, claimToken, method });
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : t("uploading"));
+    } finally {
+      setMethodBusy(false);
+    }
+  }
   const attachProof = useMutation(api.registrations.public.attachPaymentProof);
   const uploadFile = useClaimUpload(code, claimToken);
   const [busy, setBusy] = useState(false);
@@ -741,20 +796,16 @@ function PaymentStage({
           <div className="grid gap-3 sm:grid-cols-2">
             <Button
               type="button"
-              disabled={!payment.onlineEnabled}
-              onClick={async () => {
-                await saveMethod({ code, claimToken, method: "online" });
-              }}
+              disabled={!payment.onlineEnabled || methodBusy}
+              onClick={() => void chooseMethod("online")}
             >
               {t("online")}
             </Button>
             <Button
               type="button"
               variant="outline"
-              disabled={!payment.offlineEnabled || offlineExpired}
-              onClick={async () => {
-                await saveMethod({ code, claimToken, method: "offline" });
-              }}
+              disabled={!payment.offlineEnabled || offlineExpired || methodBusy}
+              onClick={() => void chooseMethod("offline")}
             >
               {t("offline")}
             </Button>

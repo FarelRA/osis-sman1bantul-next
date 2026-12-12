@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -34,9 +34,10 @@ export function PasskeyLogin() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [unsupported] = useState(
-    () =>
-      typeof window !== "undefined" && !("PublicKeyCredential" in window),
+  const unsupported = useSyncExternalStore(
+    () => () => {},
+    () => !("PublicKeyCredential" in window),
+    () => false,
   );
   const pageLocale = useLocale();
   const { theme } = useTheme();

@@ -68,13 +68,35 @@ export async function applyAssignment(
   return patch;
 }
 
+/**
+ * Count quota-consuming registrations, capped at `limit` (callers only
+ * compare against quota). Counting per status avoids the alphabetical
+ * status-major truncation of a single 5000-row scan, which undercounted
+ * verified-heavy forms past 5000 registrations.
+ */
 export async function countForQuota(
   ctx: MutationCtx,
   formId: Id<"forms">,
+  limit = 5000,
 ): Promise<number> {
-  const rows = await ctx.db
-    .query("registrations")
-    .withIndex("by_form_status", (q) => q.eq("formId", formId))
-    .take(5000);
-  return rows.filter((r) => countsTowardQuota(r)).length;
+  const cap = Math.max(1, Math.min(limit, 5000));
+  let total = 0;
+  for (const status of [
+    "in_progress",
+    "awaiting_document",
+    "awaiting_payment_online",
+    "awaiting_payment_offline",
+    "verified",
+    "rejected",
+    "expired",
+    "failed",
+  ] as const) {
+    const rows = await ctx.db
+      .query("registrations")
+      .withIndex("by_form_status", (q) => q.eq("formId", formId).eq("status", status))
+      .take(cap);
+    total += rows.filter((r) => countsTowardQuota(r)).length;
+    if (total >= cap) return total;
+  }
+  return total;
 }

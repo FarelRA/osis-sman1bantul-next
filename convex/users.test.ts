@@ -142,3 +142,43 @@ describe("email registration auth + roles", () => {
   });
 });
 
+
+describe("claimRole admin guard", () => {
+  test("operator invite never demotes a form_admin who accepts it", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const adminMe = await asAdmin.query(api.users.getMe, {});
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "guard-form",
+        title: { id: "Guard" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const asUser = await signInAs(t, "promoted@example.com");
+    await asUser.mutation(api.users.claimRole, {});
+    const me = await asUser.query(api.users.getMe, {});
+    await asAdmin.mutation(api.users.createInvite, {
+      email: "promoted@example.com",
+      role: "operator",
+      operatorFormId: formId,
+      operatorStaffRole: "operator",
+      operatorAllowedActions: ["check_in"],
+      operatorAllowedLocationIds: [],
+    });
+    await asAdmin.mutation(api.users.setUserRole, { userId: me!._id, role: "form_admin" });
+    expect(await asUser.mutation(api.users.claimRole, {})).toBe("form_admin");
+    expect((await asUser.query(api.users.getMe, {}))?.role).toBe("form_admin");
+  });
+});

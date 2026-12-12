@@ -169,7 +169,12 @@ function FieldControl({
     <div className="space-y-2">
       <Label htmlFor={`field-${field.key}`}>
         {label}
-        {field.required ? <span className="text-destructive"> *</span> : null}
+        {field.required ? (
+          <span className="text-destructive" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        ) : null}
       </Label>
       {renderInput()}
       {help ? (

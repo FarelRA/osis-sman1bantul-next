@@ -88,6 +88,8 @@ type EditableValue = string | number | boolean | string[];
 
 function toEditableValue(type: string, raw: string): EditableValue {
   if (type === "number") {
+    // Clearing a number sends "" (delete), not 0.
+    if (raw.trim() === "") return "";
     const n = Number(raw);
     return Number.isFinite(n) ? n : raw;
   }
@@ -269,9 +271,15 @@ export function RegistrationsDashboard({
               <TableCell className="text-sm">
                 {[r.assignedClass, r.assignedGate].filter(Boolean).join(" / ")}
               </TableCell>
-              <TableCell className="text-sm">{r.paymentMethod ?? ""}</TableCell>
+              <TableCell className="text-sm">
+                {r.paymentMethod === "online"
+                  ? t("online")
+                  : r.paymentMethod === "offline"
+                    ? t("offline")
+                    : ""}
+              </TableCell>
               <TableCell>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(r._id)} aria-label={r.code}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(r._id)} aria-label={`${t("viewDetails")} ${r.code}`}>
                   <Eye className="size-4" />
                 </Button>
               </TableCell>
@@ -362,6 +370,23 @@ function DetailBody({
   );
   const reg = detail.registration;
   const editable = detail.values.filter((v) => v.type !== "file");
+  // If the registrant edits via share link while this dialog is open,
+  // resync drafts to the fresh values instead of silently overwriting
+  // their edits with stale state on save.
+  const [prevUpdatedAt, setPrevUpdatedAt] = useState(reg.updatedAt);
+  if (reg.updatedAt !== prevUpdatedAt) {
+    setPrevUpdatedAt(reg.updatedAt);
+    setDraft(
+      Object.fromEntries(
+        detail.values.map((v) => [
+          v.key,
+          Array.isArray(v.value) ? v.value.join(", ") : String(v.value ?? ""),
+        ]),
+      ),
+    );
+    setCls(reg.assignedClass ?? "");
+    setGate(reg.assignedGate ?? "");
+  }
 
   async function saveValues() {
     const values: Record<string, EditableValue> = {};
@@ -415,7 +440,11 @@ function DetailBody({
         <div className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge>{statusLabel(reg.status)}</Badge>
-            {reg.paymentMethod ? <Badge variant="outline">{reg.paymentMethod}</Badge> : null}
+            {reg.paymentMethod ? (
+              <Badge variant="outline">
+                {reg.paymentMethod === "online" ? t("online") : t("offline")}
+              </Badge>
+            ) : null}
             <span className="text-xs text-muted-foreground">
               {formatDateTime(reg.createdAt, locale)}
             </span>
@@ -547,14 +576,14 @@ function DetailBody({
                 <figure>
                   <figcaption className="mb-1 text-xs font-medium">{t("document")}</figcaption>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={detail.documentUrl} alt="Document" className="max-h-64 w-full rounded-lg object-contain" />
+                  <img src={detail.documentUrl} alt={t("document")} className="max-h-64 w-full rounded-lg object-contain" />
                 </figure>
               ) : null}
               {detail.paymentProofUrl ? (
                 <figure>
                   <figcaption className="mb-1 text-xs font-medium">{t("paymentProof")}</figcaption>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={detail.paymentProofUrl} alt="Payment proof" className="max-h-64 w-full rounded-lg object-contain" />
+                  <img src={detail.paymentProofUrl} alt={t("paymentProof")} className="max-h-64 w-full rounded-lg object-contain" />
                 </figure>
               ) : null}
             </div>

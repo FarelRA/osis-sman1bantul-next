@@ -19,8 +19,8 @@ import {
   statusForStage,
   totalStages,
 } from "../lib/registrationMachine";
-import { checkLimit, clientKey, consume } from "../lib/rateLimits";
-import { getStorageMetadata } from "../lib/storage";
+import { clientKey, consume } from "../lib/rateLimits";
+import { getStorageMetadata, storageReferenceCount } from "../lib/storage";
 import {
   localizedStringValidator,
   registrationDataValueValidator,
@@ -147,7 +147,7 @@ async function checkUnique(
       .withIndex("by_form_field_value", (q) =>
         q.eq("formId", form._id).eq("fieldKey", key).eq("normalizedValue", norm),
       )
-      .take(20);
+      .take(200);
     for (const row of rows) {
       if (row.registrationId === self._id) continue;
       const other = await ctx.db.get("registrations", row.registrationId);
@@ -222,6 +222,7 @@ export const startRegistration = mutation({
     // Idempotent retry: a lost response must not mint a second
     // registration for the same browser attempt. The client supplies
     // both the attempt key and its claim token; the hash must match.
+    let terminalAttemptRetry = false;
     if (attemptKey && suppliedToken) {
       const existing = await ctx.db
         .query("registrations")
@@ -229,7 +230,7 @@ export const startRegistration = mutation({
           q.eq("formId", form._id).eq("attemptKey", attemptKey),
         )
         .unique();
-      if (existing) {
+      if (existing && !isTerminalStatus(existing.status)) {
         if ((await hashToken(suppliedToken)) !== existing.claimTokenHash) {
           throw new ConvexError({
             code: "VALIDATION",
@@ -238,6 +239,11 @@ export const startRegistration = mutation({
         }
         return { code: existing.code, claimToken: suppliedToken, slug: form.slug };
       }
+      // A terminal registration under this attempt (rejected/expired/
+      // failed restart) falls through to a fresh registration; the new
+      // row is inserted without the attempt key so the index stays
+      // unique for future retries.
+      terminalAttemptRetry = existing !== null;
     }
     await consume(ctx, "startRegistration", await clientKey(ctx));
     const now = Date.now();
@@ -248,7 +254,7 @@ export const startRegistration = mutation({
       throw new ConvexError({ code: "FORM_CLOSED", message: "Registration window is closed" });
     }
     if (form.quota > 0) {
-      const count = await countForQuota(ctx, form._id);
+      const count = await countForQuota(ctx, form._id, form.quota);
       if (count >= form.quota) {
         throw new ConvexError({ code: "FORM_CLOSED", message: "Quota full" });
       }
@@ -269,7 +275,7 @@ export const startRegistration = mutation({
       formId: form._id,
       code,
       claimTokenHash,
-      attemptKey,
+      attemptKey: terminalAttemptRetry ? undefined : attemptKey,
       status: "in_progress",
       currentStepIndex: 0,
       data: {},
@@ -326,6 +332,25 @@ export const saveStep = mutation({
     if (!step) throw new Error("Step not found");
 
     const values: Record<string, unknown> = { ...args.values };
+    // A file-field value supplied directly in `values` (instead of via
+    // fileStorageIds) must pass the same ownership/mime/size validation;
+    // otherwise any known storage ID could be pinned as evidence and
+    // later deleted through replace/delete/purge paths. The value the
+    // registration already holds was validated when it was saved.
+    for (const field of step.fields) {
+      if (field.type !== "file") continue;
+      const raw = values[field.key];
+      if (
+        typeof raw === "string" &&
+        raw !== "" &&
+        raw !== reg.data[field.key]
+      ) {
+        await validateStoredFile(ctx, raw as Id<"_storage">, {
+          pdfAllowed: true,
+          registrationId: reg._id,
+        });
+      }
+    }
     if (args.fileStorageIds) {
       for (const field of step.fields) {
         if (field.type !== "file") continue;
@@ -362,12 +387,18 @@ export const saveStep = mutation({
     // Quota race guard: untouched step-0 rows do not count, so recheck at
     // the exact moment this registration starts counting (first saved
     // progress), inside this transaction.
+    // Evaluate counting at the prospective step index: submitting an
+    // all-optional step 0 advances the row into counting territory even
+    // with empty data, and must hit the same recheck.
+    const prospectiveIndex = args.autosave
+      ? reg.currentStepIndex
+      : reg.currentStepIndex + 1;
     if (
       form.quota > 0 &&
       !countsTowardQuota(reg) &&
-      countsTowardQuota({ ...reg, data: merged })
+      countsTowardQuota({ ...reg, data: merged, currentStepIndex: prospectiveIndex })
     ) {
-      const count = await countForQuota(ctx, form._id);
+      const count = await countForQuota(ctx, form._id, form.quota);
       if (count >= form.quota) {
         throw new ConvexError({ code: "FORM_CLOSED", message: "Quota full" });
       }
@@ -391,9 +422,22 @@ export const saveStep = mutation({
         previous !== "" &&
         merged[field.key] !== previous
       ) {
-        await ctx.storage
-          .delete(previous as Id<"_storage">)
-          .catch((e) => console.error("Failed to delete replaced registration file", e));
+        // Defense in depth: only delete the previous blob when this
+        // registration is its sole referencer, so a shared/public blob
+        // can never be deleted through a replace.
+        const refs = await storageReferenceCount(
+          ctx,
+          previous as Id<"_storage">,
+        );
+        const ownRefs =
+          (reg.documentStorageId === previous ? 1 : 0) +
+          (reg.paymentProofStorageId === previous ? 1 : 0) +
+          Object.values(reg.data).filter((v) => v === previous).length;
+        if (refs <= ownRefs) {
+          await ctx.storage
+            .delete(previous as Id<"_storage">)
+            .catch((e) => console.error("Failed to delete replaced registration file", e));
+        }
       }
     }
 
@@ -564,11 +608,19 @@ export const savePaymentMethod = mutation({
       args.method === "online"
         ? "awaiting_payment_online"
         : "awaiting_payment_offline";
+    // Switching away from online discards the uploaded proof so a later
+    // flip back cannot resurrect a stale proof/AI verdict for it.
+    const clearProof =
+      args.method === "offline" && Boolean(reg.paymentProofStorageId);
     await ctx.db.patch(reg._id, {
       paymentMethod: args.method,
       status,
+      paymentProofStorageId: clearProof ? undefined : reg.paymentProofStorageId,
       updatedAt: now,
     });
+    if (clearProof && reg.paymentProofStorageId) {
+      await ctx.storage.delete(reg.paymentProofStorageId).catch(() => undefined);
+    }
     const expiresAt =
       args.method === "offline"
         ? (payment.offline?.deadline ?? null)
@@ -772,7 +824,11 @@ export const getMine = query({
       .order("desc")
       .take(20);
     const latestOf = (kind: "student_id" | "payment") => {
-      const row = aiRows.find((r) => r.kind === kind);
+      const row = aiRows.find(
+        (r) =>
+          r.kind === kind &&
+          !(r.issues.length === 1 && r.issues[0] === "stale verdict ignored"),
+      );
       return row
         ? {
             status: row.status,
@@ -820,7 +876,7 @@ export const getMine = query({
   },
 });
 
-export const checkStatus = query({
+export const checkStatus = mutation({
   args: { code: v.string() },
   returns: v.union(
     v.object({
@@ -830,7 +886,7 @@ export const checkStatus = query({
     v.null(),
   ),
   handler: async (ctx, { code }) => {
-    await checkLimit(ctx, "checkStatus", await clientKey(ctx));
+    await consume(ctx, "checkStatus", await clientKey(ctx));
     const reg = await ctx.db
       .query("registrations")
       .withIndex("by_code", (q) => q.eq("code", code.trim().toUpperCase()))
@@ -895,7 +951,12 @@ export const redeemRestoreToken = mutation({
       .query("restoreTokens")
       .withIndex("by_hash", (q) => q.eq("tokenHash", hash))
       .unique();
-    if (!row || row.usedAt !== undefined || row.expiresAt < Date.now()) {
+    // A token redeemed within the last 5 minutes may be redeemed again:
+    // if the first response was lost in transit, the registrant would
+    // otherwise be locked out with the claim already rotated.
+    const graceReuse =
+      row?.usedAt !== undefined && Date.now() - row.usedAt < 5 * 60 * 1000;
+    if (!row || row.expiresAt < Date.now() || (row.usedAt !== undefined && !graceReuse)) {
       throw new ConvexError({
         code: "UNAUTHORIZED_CLAIM",
         message: "Restore link is invalid or expired",

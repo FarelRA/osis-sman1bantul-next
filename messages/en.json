@@ -192,7 +192,11 @@
     "checkIn": "Check in",
     "checkOut": "Check out",
     "notYet": "Not yet",
-    "saveRsvp": "Save RSVP"
+    "saveRsvp": "Save RSVP",
+    "ticketTitle": "Your ticket",
+    "ticketHint": "Show this QR at the door.",
+    "registeredCount": "Registered",
+    "attendingCount": "Seats filled"
   },
   "Organizations": {
     "clubsTitle": "Clubs",
@@ -330,7 +334,9 @@
     "moveDown": "Down",
     "rename": "Station name",
     "allStationsHint": "Leave empty for access to all stations.",
-    "save": "Save"
+    "save": "Save",
+    "dismiss": "Dismiss",
+    "whatsappLabel": "WhatsApp"
   },
   "Admin": {
     "dashboard": "Dashboard",
@@ -482,7 +488,8 @@
     "addActivity": "Add activity",
     "activityTitle": "Activity title",
     "activityDescription": "Activity description",
-    "range365Days": "365 days"
+    "range365Days": "365 days",
+    "searchRsvps": "Search RSVPs (name/phone/generation)"
   },
   "Forms": {
     "title": "Forms",
@@ -650,6 +657,7 @@
     "approveDone": "Approved",
     "rejectDone": "Rejected",
     "autosaveFailed": "Your draft could not be saved automatically. Your latest changes are not on the server yet.",
-    "restoreFailed": "This restore link is invalid, expired, or already used. Ask an admin for a new link, or start a new registration."
+    "restoreFailed": "This restore link is invalid, expired, or already used. Ask an admin for a new link, or start a new registration.",
+    "viewDetails": "Registration details"
   }
 }

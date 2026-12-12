@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { setupAuthTest, signInAsRole } from "@/test/convexAuthHarness";
+import { register } from "@convex-dev/rate-limiter/test";
+
+function setupRsvpTest() {
+  const t = setupAuthTest();
+  register(t);
+  return t;
+}
 import { api } from "../_generated/api";
 
 const base = { date: 1_800_000_000_000, status: "upcoming" as const, published: true, rsvpEnabled: true };
@@ -17,7 +24,7 @@ async function seedEvent(t: ReturnType<typeof setupAuthTest>, opts: Partial<type
 
 describe("content/events public", () => {
   it("published event lists publicly with slugified title; draft does not", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     await seedEvent(t);
     await seedEvent(t, { published: false });
     const list = await t.query(api.content.events.listPublic, { locale: "id" });
@@ -28,7 +35,7 @@ describe("content/events public", () => {
   });
 
   it("getPublic resolves by slug, other-locale slug, and returns null for draft or missing", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { admin, id } = await seedEvent(t);
     await admin.mutation(api.content.events.upsert, {
       id,
@@ -55,7 +62,7 @@ describe("content/events public", () => {
   });
 
   it("upcomingOnly filters done events; ordering is upcoming asc then past desc", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const admin = await signInAsRole(t, "sa@example.com", "site_admin");
     const mk = (title: string, date: number, status: "upcoming" | "done") =>
       admin.mutation(api.content.events.upsert, {
@@ -73,7 +80,7 @@ describe("content/events public", () => {
   });
 
   it("unique slugs suffix collisions within a locale", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     await seedEvent(t);
     await seedEvent(t);
     const list = await t.query(api.content.events.listPublic, { locale: "id" });
@@ -81,7 +88,7 @@ describe("content/events public", () => {
   });
 
   it("duplicate locale in one upsert is rejected", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const admin = await signInAsRole(t, "sa@example.com", "site_admin");
     await expect(
       admin.mutation(api.content.events.upsert, {
@@ -95,7 +102,7 @@ describe("content/events public", () => {
   });
 
   it("removing en translation deletes it; published id row is never deleted by upsert", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { admin, id } = await seedEvent(t);
     await admin.mutation(api.content.events.upsert, {
       id,
@@ -124,7 +131,7 @@ describe("content/events public", () => {
   });
 
   it("remove cascades translations and RSVPs; admin list requires site_admin", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { admin, id } = await seedEvent(t);
     await t.mutation(api.content.events.submitRsvp, {
       eventId: id,
@@ -147,7 +154,7 @@ describe("content/events public", () => {
 
 describe("content/events submitRsvp", () => {
   it("accepts valid RSVPs and trims fields; attendance no may omit phone", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { id } = await seedEvent(t);
     const rsvpId = await t.mutation(api.content.events.submitRsvp, {
       eventId: id,
@@ -163,7 +170,7 @@ describe("content/events submitRsvp", () => {
   });
 
   it("clamps guests into 1..10", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { id } = await seedEvent(t);
     for (const [input, expected] of [[0, 1], [99, 10], [3.9, 3], [-4, 1]] as const) {
       const rsvpId = await t.mutation(api.content.events.submitRsvp, {
@@ -179,7 +186,7 @@ describe("content/events submitRsvp", () => {
   });
 
   it("rejects short names, missing phone for attendees, and closed RSVP events", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { id } = await seedEvent(t);
     await expect(
       t.mutation(api.content.events.submitRsvp, { eventId: id, name: "B", attendance: "yes", guests: 1, phone: "0812" }),
@@ -202,7 +209,7 @@ describe("content/events submitRsvp", () => {
   });
 
   it("listRsvpsAdmin is site-admin only and returns newest first", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { id } = await seedEvent(t);
     await t.mutation(api.content.events.submitRsvp, {
       eventId: id, name: "Pertama", attendance: "yes", guests: 2, phone: "0812",
@@ -226,7 +233,7 @@ describe("content/events submitRsvp", () => {
 
 describe("content/events RSVP admin", () => {
   it("admin can create, edit, check in/out, and delete RSVPs", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { admin, id: eventId } = await seedEvent(t);
     const rsvpId = await admin.mutation(api.content.events.createRsvpAdmin, {
       eventId,
@@ -262,7 +269,7 @@ describe("content/events RSVP admin", () => {
   });
 
   it("public submit persists the optional generation field", async () => {
-    const t = setupAuthTest();
+    const t = setupRsvpTest();
     const { id: eventId } = await seedEvent(t);
     const rsvpId = await t.mutation(api.content.events.submitRsvp, {
       eventId,
@@ -274,5 +281,20 @@ describe("content/events RSVP admin", () => {
     });
     const row = await t.run(async (ctx) => ctx.db.get("eventRsvps", rsvpId));
     expect(row?.generation).toBe("2023");
+  });
+});
+
+describe("RSVP public counts", () => {
+  it("counts registrations and attending guests only", async () => {
+    const t = setupRsvpTest();
+    const { id: eventId } = await seedEvent(t);
+    await t.mutation(api.content.events.submitRsvp, {
+      eventId, name: "Satu", attendance: "yes", guests: 3, phone: "0812",
+    });
+    await t.mutation(api.content.events.submitRsvp, {
+      eventId, name: "Dua", attendance: "no", guests: 5,
+    });
+    const counts = await t.query(api.content.events.getRsvpCounts, { eventId });
+    expect(counts).toEqual({ total: 2, attendingGuests: 3 });
   });
 });

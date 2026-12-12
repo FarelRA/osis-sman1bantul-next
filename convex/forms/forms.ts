@@ -264,7 +264,7 @@ async function deleteFormCascade(
   await ctx.db.delete(formId);
 }
 
-/** Hard-delete a form that never collected a registration (site admins). */
+/** Hard-delete a form that never collected a registration (form admins or site admins). */
 export const deleteForm = mutation({
   args: { id: v.id("forms") },
   returns: v.null(),

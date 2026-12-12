@@ -49,7 +49,7 @@ export const {
   passwordComponent: components.authPassword,
   emailSender: brandedEmailSender,
   urls: {
-    signUp: `${SITE_URL}/verify-email`,
+    signUp: `${SITE_URL}/verify-email?purpose=signup`,
     changeEmail: `${SITE_URL}/verify-email?purpose=change-email`,
     recovery: `${SITE_URL}/reset-password`,
   },

@@ -175,7 +175,7 @@ export function ImageUploadField({
                   >
                     {a.url && a.mimeType.startsWith("image/") ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={a.url} alt="" className="aspect-[4/3] w-full rounded object-cover" />
+                      <img src={a.url} alt={a.alt ?? a.name} className="aspect-[4/3] w-full rounded object-cover" />
                     ) : (
                       <span className="flex aspect-[4/3] items-center justify-center rounded bg-muted">
                         <ImageIcon className="size-6 text-muted-foreground" />

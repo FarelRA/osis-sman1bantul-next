@@ -181,6 +181,9 @@ describe("OperatorConsole feed and broadcast delete", () => {
     const user = userEvent.setup();
     renderConsole();
     await user.click(screen.getByRole("button", { name: idMessages.Operator.deleteBroadcast }));
+    await user.click(
+      await screen.findByRole("button", { name: idMessages.Admin.confirmDelete }),
+    );
     await waitFor(() => expect(mocks.deleteBroadcast).toHaveBeenCalledWith({ id: "b1" }));
   });
 });

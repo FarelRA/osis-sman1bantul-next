@@ -40,6 +40,7 @@ vi.mock("convex/react", async () => {
       if (name === "operator/operator:listLocations") return mocks.locations.current;
       if (name === "operator/operator:lookup") return mocks.lookup.current;
       if (name === "operator/operator:searchParticipants") return mocks.search.current;
+      if (name === "operator/operator:listBroadcasts") return [];
       if (name === "operator/operator:getParticipantInfo") {
         return { operatorEvents: [], registrationEvents: [] };
       }

@@ -832,6 +832,10 @@ describe("Wizard completion and terminal statuses", () => {
 describe("Wizard reaudit flows", () => {
   it("terminal cards offer a restart that clears the stored claim", async () => {
     seedClaim();
+    localStorage.setItem(
+      "osis:attempt:form-uji",
+      JSON.stringify({ key: "attempt-old", claimToken: "claim-token-old" }),
+    );
     mocks.getMine.current = baseMine({
       status: "rejected",
       reviewerNote: "Bukti kurang jelas",
@@ -847,6 +851,10 @@ describe("Wizard reaudit flows", () => {
         expect.objectContaining({ formSlug: "form-uji" }),
       ),
     );
+    const attemptArg = mocks.startRegistration.mock.calls.at(-1)?.[0] as {
+      attemptKey?: string;
+    };
+    expect(attemptArg.attemptKey).not.toBe("attempt-old");
   });
 
   it("a returning claim bypasses the closed-form gate", () => {

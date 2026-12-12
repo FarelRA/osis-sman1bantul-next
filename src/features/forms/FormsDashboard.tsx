@@ -621,13 +621,32 @@ function StepsEditor({
               onDelete={() =>
                 setForm((f) => ({ ...f, steps: f.steps.filter((_, i) => i !== stepIndex) }))
               }
-              onFieldPatch={(fieldId, patch) =>
+              onFieldPatch={(fieldId, patch) => {
                 updateStep(stepIndex, {
                   fields: step.fields.map((fld) =>
                     fld.id === fieldId ? { ...fld, ...patch } : fld,
                   ),
-                })
-              }
+                });
+                // Legacy parity: email fields and the whatsapp tel field
+                // are uniqueness-checked by default (admin can untick in
+                // settings), matching the old simple-form engine.
+                const fld = step.fields.find((f) => f.id === fieldId);
+                const nextKey = patch.key ?? fld?.key;
+                const nextType = patch.type ?? fld?.type;
+                if (nextKey && (nextType === "email" || nextKey === "whatsapp")) {
+                  setForm((f) =>
+                    f.settings.uniqueFieldKeys.includes(nextKey)
+                      ? f
+                      : {
+                          ...f,
+                          settings: {
+                            ...f.settings,
+                            uniqueFieldKeys: [...f.settings.uniqueFieldKeys, nextKey],
+                          },
+                        },
+                  );
+                }
+              }}
               onAddField={() =>
                 updateStep(stepIndex, {
                   fields: [
