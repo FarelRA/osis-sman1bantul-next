@@ -318,6 +318,41 @@ export const upsertForm = mutation({
 
     const now = Date.now();
     if (id) {
+      // Structural edits (step/field shape, doc/payment presence) while
+      // registrations are in flight reinterpret their currentStepIndex
+      // against the new definition and corrupt them. Block those edits
+      // until the queue drains; cosmetic edits stay allowed.
+      const existing = await ctx.db.get("forms", id);
+      if (existing) {
+        const signature = (f: typeof form) =>
+          JSON.stringify({
+            steps: f.steps.map((s) => ({
+              title: s.title.id,
+              fields: s.fields.map((fld) => [fld.key, fld.type, fld.required]),
+            })),
+            doc: Boolean(f.settings.documentVerification),
+            pay: Boolean(f.settings.payment),
+          });
+        if (signature(existing) !== signature(form)) {
+          const inFlight = (
+            await ctx.db
+              .query("registrations")
+              .withIndex("by_form_created", (q) => q.eq("formId", id))
+              .take(500)
+          ).filter(
+            (r) =>
+              r.status === "in_progress" ||
+              r.status === "awaiting_document" ||
+              r.status === "awaiting_payment_online" ||
+              r.status === "awaiting_payment_offline",
+          );
+          if (inFlight.length > 0) {
+            throw new Error(
+              "This form has registrations in progress. Archive new submissions first or wait for them to finish before restructuring steps.",
+            );
+          }
+        }
+      }
       await ctx.db.patch(id, { ...form, updatedAt: now });
       return id;
     }

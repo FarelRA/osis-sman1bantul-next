@@ -828,3 +828,79 @@ describe("reaudit status reopen to in-progress", () => {
     expect(detail?.registration.completedAt).toBeNull();
   });
 });
+
+describe("reaudit status correction branches", () => {
+  it("reopening to awaiting_payment_offline syncs stage index and method", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-REOPEN03", status: "rejected" });
+    await t.run(async (ctx) => {
+      const form = await ctx.db.get("forms", formId);
+      await ctx.db.patch(formId, {
+        settings: {
+          ...form!.settings,
+          payment: {
+            feeIDR: 1000,
+            onlineEnabled: true,
+            offlineEnabled: true,
+            accounts: [],
+            offline: { location: "Lobi", hours: "08-12", deadline: Date.now() + 86400000 },
+            timeoutSec: 7200,
+            aiVerify: false,
+            maxAttempts: 2,
+            completionMessage: { id: "Selesai" },
+          },
+        },
+      });
+    });
+    const out = await admin.mutation(api.registrations.dashboard.setRegistrationStatus, {
+      registrationId: regId,
+      status: "awaiting_payment_offline",
+    });
+    expect(out).toBe("awaiting_payment_offline");
+    const row = await t.run(async (ctx) => ctx.db.get("registrations", regId));
+    expect(row?.paymentMethod).toBe("offline");
+    expect(row?.currentStepIndex).toBeGreaterThan(0);
+  });
+
+  it("exportRows includes proof URLs and AI detected values", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-EXP00003", status: "verified" });
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["proof"], { type: "image/jpeg" })),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, { paymentProofStorageId: storageId });
+      await ctx.db.insert("aiVerifications", {
+        registrationId: regId,
+        kind: "payment",
+        status: "passed",
+        confidence: 91,
+        checks: { amount_match: true },
+        detected: { detected_amount: "75000" },
+        issues: [],
+        model: "test",
+        createdAt: Date.now(),
+      });
+    });
+    const data = await admin.query(api.registrations.dashboard.exportRows, { formId });
+    const proofIdx = data.headers.indexOf("payment_proof_url");
+    expect(data.rows[0]?.[proofIdx]).toContain("convex.cloud");
+    const detIdx = data.headers.indexOf("ai_payment_detected");
+    expect(data.rows[0]?.[detIdx]).toContain("detected_amount=75000");
+  });
+});
+
+describe("reaudit status correction idempotence", () => {
+  it("setting the same status is a no-op", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-SAME0001", status: "in_progress" });
+    const out = await admin.mutation(api.registrations.dashboard.setRegistrationStatus, {
+      registrationId: regId,
+      status: "in_progress",
+    });
+    expect(out).toBe("in_progress");
+  });
+});

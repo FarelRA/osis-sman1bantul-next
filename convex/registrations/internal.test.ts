@@ -375,3 +375,22 @@ describe("requireApproval after document AI pass", () => {
     expect(reg?.status).toBe("pending_review");
   });
 });
+
+describe("requireApproval on payment AI pass", () => {
+  it("parks payment passes in pending_review when approval is required", async () => {
+    const t = setup();
+    const settings = { ...advancedSettings, requireApproval: true };
+    const { registrationId } = await seed(t, {
+      settings,
+      status: "awaiting_payment_online",
+      currentStepIndex: 2,
+    });
+    await t.mutation(internal.registrations.internal.applyAiResult, {
+      registrationId,
+      kind: "payment",
+      outcome: scored(true),
+    });
+    const reg = await regRow(t, registrationId);
+    expect(reg?.status).toBe("pending_review");
+  });
+});

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   staff: { current: undefined as unknown },
   assignable: { current: undefined as unknown },
   upsertLocation: vi.fn(),
+  swapLocations: vi.fn(),
   removeLocation: vi.fn(),
   upsertStaff: vi.fn(),
   removeStaff: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   const byName: Record<string, unknown> = {
     "operator/operator:upsertLocation": mocks.upsertLocation,
+    "operator/operator:swapLocations": mocks.swapLocations,
     "operator/operator:removeLocation": mocks.removeLocation,
     "operator/operator:upsertStaff": mocks.upsertStaff,
     "operator/operator:removeStaff": mocks.removeStaff,
@@ -241,7 +243,7 @@ describe("StaffManager reaudit editing", () => {
 });
 
 describe("StaffManager reaudit ordering", () => {
-  it("move-down swaps station order through upsertLocation", async () => {
+  it("move-down swaps station order through swapLocations", async () => {
     mocks.locations.current = [
       { _id: "loc1", _creationTime: 1, formId: "form1", name: "Gerbang 1", sortOrder: 1 },
       { _id: "loc2", _creationTime: 2, formId: "form1", name: "Aula", sortOrder: 2 },
@@ -250,18 +252,11 @@ describe("StaffManager reaudit ordering", () => {
     renderTeam();
     await user.click(screen.getAllByRole("button", { name: idMessages.Operator.moveDown })[0] as HTMLElement);
     await waitFor(() =>
-      expect(mocks.upsertLocation).toHaveBeenCalledWith({
-        id: "loc1",
+      expect(mocks.swapLocations).toHaveBeenCalledWith({
         formId: "form1",
-        name: "Gerbang 1",
-        sortOrder: 2,
+        idA: "loc1",
+        idB: "loc2",
       }),
     );
-    expect(mocks.upsertLocation).toHaveBeenCalledWith({
-      id: "loc2",
-      formId: "form1",
-      name: "Aula",
-      sortOrder: 1,
-    });
   });
 });

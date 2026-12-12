@@ -475,11 +475,14 @@ export const saveStep = mutation({
         const refs = await storageReferenceCount(
           ctx,
           previous as Id<"_storage">,
+          { excludeUploadIntents: true },
         );
+        // merged already reflects the replacement, so its occurrences
+        // are exactly the remaining references from this registration.
         const ownRefs =
           (reg.documentStorageId === previous ? 1 : 0) +
           (reg.paymentProofStorageId === previous ? 1 : 0) +
-          Object.values(reg.data).filter((v) => v === previous).length;
+          Object.values(merged).filter((v) => v === previous).length;
         if (refs <= ownRefs) {
           await ctx.storage
             .delete(previous as Id<"_storage">)
@@ -594,7 +597,13 @@ export const goBack = mutation({
       throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
     }
     const current = stageAt(form, reg.currentStepIndex);
-    if (!current || current.kind !== "form" || current.formStepIndex <= args.stepIndex) {
+    const currentFormStep =
+      current?.kind === "form"
+        ? current.formStepIndex
+        : current
+          ? totalStages(form)
+          : -1;
+    if (!current || currentFormStep <= args.stepIndex) {
       throw new ConvexError({
         code: "VALIDATION",
         message: "Cannot go back from here",
@@ -690,8 +699,9 @@ export const attachDocument = mutation({
       const refs = await storageReferenceCount(ctx, reg.documentStorageId, {
         excludeUploadIntents: true,
       });
+      // The document pointer was already repatched above, so remaining
+      // references are the proof pointer and any file-field values.
       const ownRefs =
-        1 +
         (reg.paymentProofStorageId === reg.documentStorageId ? 1 : 0) +
         Object.values(reg.data).filter((v) => v === reg.documentStorageId).length;
       if (refs <= ownRefs) {
@@ -768,7 +778,16 @@ export const savePaymentMethod = mutation({
       updatedAt: now,
     });
     if (clearProof && reg.paymentProofStorageId) {
-      await ctx.storage.delete(reg.paymentProofStorageId).catch(() => undefined);
+      const refs = await storageReferenceCount(ctx, reg.paymentProofStorageId, {
+        excludeUploadIntents: true,
+      });
+      // Proof pointer already repatched; count only remaining refs.
+      const ownRefs =
+        (reg.documentStorageId === reg.paymentProofStorageId ? 1 : 0) +
+        Object.values(reg.data).filter((v) => v === reg.paymentProofStorageId).length;
+      if (refs <= ownRefs) {
+        await ctx.storage.delete(reg.paymentProofStorageId).catch(() => undefined);
+      }
     }
     const expiresAt =
       args.method === "offline"
@@ -1010,10 +1029,14 @@ export const getMine = query({
       .order("desc")
       .take(20);
     const latestOf = (kind: "student_id" | "payment") => {
+      const currentBlob =
+        kind === "student_id" ? reg.documentStorageId : reg.paymentProofStorageId;
       const row = aiRows.find(
         (r) =>
           r.kind === kind &&
-          !(r.issues.length === 1 && r.issues[0] === "stale verdict ignored"),
+          !(r.issues.length === 1 && r.issues[0] === "stale verdict ignored") &&
+          // A verdict for a replaced file is not the current file's verdict.
+          (r.storageId === undefined || r.storageId === currentBlob),
       );
       return row
         ? {

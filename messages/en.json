@@ -199,7 +199,8 @@
     "ticketHint": "Show this QR at the door.",
     "registeredCount": "Registered",
     "attendingCount": "Seats filled",
-    "notFoundTicket": "Ticket not found."
+    "notFoundTicket": "Ticket not found.",
+    "wrongEventTicket": "This ticket is for a different event."
   },
   "Organizations": {
     "clubsTitle": "Clubs",
@@ -677,6 +678,7 @@
     "requireApproval": "Manual committee approval",
     "completionExtras": "Completion & links",
     "clearDevice": "Remove from this device",
-    "switchMethodConfirm": "Switch payment method? The uploaded proof will be deleted."
+    "switchMethodConfirm": "Switch payment method? The uploaded proof will be deleted.",
+    "submittedData": "Registration details"
   }
 }

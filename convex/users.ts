@@ -350,6 +350,21 @@ export const deleteUser = mutation({
       .collect();
     for (const row of staffRows) await ctx.db.delete(row._id);
 
+    const stepUps = await ctx.db
+      .query("passkeyStepUps")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const row of stepUps) await ctx.db.delete(row._id);
+
+    const broadcasts = await ctx.db.query("broadcasts").collect();
+    for (const row of broadcasts) {
+      if (row.createdBy === userId) await ctx.db.delete(row._id);
+    }
+    const opEvents = await ctx.db.query("operatorEvents").collect();
+    for (const row of opEvents) {
+      if (row.operatorUserId === userId) await ctx.db.delete(row._id);
+    }
+
     await ctx.db.delete(userId);
     return null;
   },

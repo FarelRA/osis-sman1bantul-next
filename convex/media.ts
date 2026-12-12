@@ -208,6 +208,14 @@ export const setEventPdf = mutation({
     // payment-scoped); no payment stage required.
     const meta = await getStorageMetadata(ctx, storageId);
     if (!meta) throw new Error("Uploaded file not found");
+    // Only a fresh, unreferenced upload may become the guide PDF;
+    // pointing it at an arbitrary existing PDF blob by ID is refused.
+    const existingRefs = await storageReferenceCount(ctx, storageId, {
+      excludeUploadIntents: true,
+    });
+    if (existingRefs > 0 && form.settings.eventPdfStorageId !== storageId) {
+      throw new Error("File is already in use");
+    }
     const mime = meta.contentType ?? "";
     if ((!meta.isFallback && mime !== "application/pdf") || meta.size > MAX_BYTES) {
       const refs = await storageReferenceCount(ctx, storageId);

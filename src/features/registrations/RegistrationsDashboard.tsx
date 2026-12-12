@@ -441,6 +441,10 @@ function DetailBody({
   );
   const reg = detail.registration;
   const editable = detail.values.filter((v) => v.type !== "file");
+  const [prevAssignment, setPrevAssignment] = useState({
+    cls: reg.assignedClass ?? "",
+    gate: reg.assignedGate ?? "",
+  });
   // If the registrant edits via share link while this dialog is open,
   // resync drafts to the fresh values instead of silently overwriting
   // their edits with stale state on save.
@@ -471,6 +475,12 @@ function DetailBody({
       return next;
     });
     setPrevServerValues(serverValueMap());
+    if (cls === prevAssignment.cls) setCls(reg.assignedClass ?? "");
+    if (gate === prevAssignment.gate) setGate(reg.assignedGate ?? "");
+    setPrevAssignment({
+      cls: reg.assignedClass ?? "",
+      gate: reg.assignedGate ?? "",
+    });
   }
 
   async function saveValues() {

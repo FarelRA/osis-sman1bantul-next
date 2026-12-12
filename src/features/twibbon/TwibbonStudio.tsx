@@ -142,7 +142,7 @@ export function TwibbonStudio({
           />
           {isAndroidWebview ? (
             <a
-              href={`intent:${typeof window !== "undefined" ? window.location.href : ""}#Intent;scheme=https;package=com.android.browser;end`}
+              href={`intent:${typeof window !== "undefined" ? window.location.href : ""}#Intent;scheme=https;end`}
               className="text-sm font-medium text-navy-700 underline dark:text-navy-300"
             >
               {t("openExternalTitle")}

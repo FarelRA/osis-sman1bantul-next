@@ -30,6 +30,7 @@ export default defineSchema({
   passkeyStepUps: defineTable({
     userId: v.id("users"),
     expiresAt: v.number(),
+    challengeHash: v.optional(v.string()),
   }).index("by_user", ["userId"]),
 
   // Proof of ownership for an uploaded blob: bound at upload time to a
@@ -374,6 +375,7 @@ export default defineSchema({
     detected: v.record(v.string(), v.union(v.string(), v.null())),
     issues: v.array(v.string()),
     model: v.string(),
+    storageId: v.optional(v.id("_storage")),
     createdAt: v.number(),
   }).index("by_registration", ["registrationId", "createdAt"]),
 

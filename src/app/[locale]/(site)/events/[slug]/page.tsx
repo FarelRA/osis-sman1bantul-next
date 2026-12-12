@@ -66,12 +66,17 @@ export default async function EventDetailPage({ params }: { params: Params }) {
   const { event } = data;
   // CTA only when an ACTIVE form is attached (context lookup), so a
   // deleted/archived target never renders a dead-link button.
-  const linkedForm = event.formSlug
-    ? await serverQuery(api.forms.forms.getPublicFormByContext, {
-        kind: "event",
-        refId: event.slug,
+  const byContext = await serverQuery(api.forms.forms.getPublicFormByContext, {
+    kind: "event",
+    refId: event.slug,
+  }).catch(() => null);
+  const bySlug = event.formSlug
+    ? await serverQuery(api.forms.forms.getPublicForm, {
+        slug: event.formSlug,
       }).catch(() => null)
     : null;
+  const linkedForm =
+    byContext ?? (bySlug?.isOpen ? bySlug : null);
   // Render in place with the resolved locale instead of redirecting:
   // the school-domain proxy 500s on 3xx upstream responses.
   if (event.resolvedLocale !== locale) {

@@ -136,6 +136,11 @@ export function EventsDashboard() {
     checkedInAt: string;
     checkedOutAt: string;
   }>({ checkedInAt: "", checkedOutAt: "" });
+  const [editOriginals, setEditOriginals] = useState<{
+    name: string; attendance: "yes" | "maybe" | "no"; guests: number;
+    phone: string; generation: string; message: string;
+  } | null>(null);
+
   const [editRsvp, setEditRsvp] = useState<{
     name: string; attendance: "yes" | "maybe" | "no"; guests: number;
     phone: string; generation: string; message: string;
@@ -143,6 +148,12 @@ export function EventsDashboard() {
   } | null>(null);
 
   const [selectedId, setSelectedId] = useState<Id<"events"> | "new" | null>(null);
+  // Switching events clears any scanned ticket from the previous event.
+  const [prevSelectedForScan, setPrevSelectedForScan] = useState(selectedId);
+  if (selectedId !== prevSelectedForScan) {
+    setPrevSelectedForScan(selectedId);
+    setTicketText("");
+  }
   const [tab, setTab] = useState<"id" | "en">("id");
   const [dateLocal, setDateLocal] = useState("");
   const [location, setLocation] = useState("");
@@ -417,6 +428,14 @@ export function EventsDashboard() {
                                       checkedInAt: r.checkedInAt ? toLocalInput(r.checkedInAt) : "",
                                       checkedOutAt: r.checkedOutAt ? toLocalInput(r.checkedOutAt) : "",
                                     });
+                                    setEditOriginals({
+                                      name: r.name,
+                                      attendance: r.attendance,
+                                      guests: r.guests,
+                                      phone: r.phone ?? "",
+                                      generation: r.generation ?? "",
+                                      message: r.message ?? "",
+                                    });
                                     setEditRsvp({
                                       name: r.name,
                                       attendance: r.attendance,
@@ -454,12 +473,28 @@ export function EventsDashboard() {
                                   try {
                                     await updateRsvp({
                                       id: r._id,
-                                      name: editRsvp.name,
-                                      attendance: editRsvp.attendance,
-                                      guests: editRsvp.guests,
-                                      phone: editRsvp.phone,
-                                      generation: editRsvp.generation,
-                                      message: editRsvp.message,
+                                      // Diff-send: only fields the admin
+                                      // actually changed are patched, so
+                                      // concurrent door/admin edits to
+                                      // other fields survive this save.
+                                      ...(editOriginals && editRsvp.name !== editOriginals.name
+                                        ? { name: editRsvp.name }
+                                        : {}),
+                                      ...(editOriginals && editRsvp.attendance !== editOriginals.attendance
+                                        ? { attendance: editRsvp.attendance }
+                                        : {}),
+                                      ...(editOriginals && editRsvp.guests !== editOriginals.guests
+                                        ? { guests: editRsvp.guests }
+                                        : {}),
+                                      ...(editOriginals && editRsvp.phone !== editOriginals.phone
+                                        ? { phone: editRsvp.phone }
+                                        : {}),
+                                      ...(editOriginals && editRsvp.generation !== editOriginals.generation
+                                        ? { generation: editRsvp.generation }
+                                        : {}),
+                                      ...(editOriginals && editRsvp.message !== editOriginals.message
+                                        ? { message: editRsvp.message }
+                                        : {}),
                                       // Only send stamps the admin actually
                                       // changed, so a door check-in made
                                       // while this form is open survives.
@@ -635,6 +670,10 @@ export function EventsDashboard() {
                           ) : scannedRsvp === null ? (
                             <p role="alert" className="text-sm text-destructive">
                               {rsvpT("notFoundTicket")}
+                            </p>
+                          ) : scannedRsvp.eventId !== selectedId ? (
+                            <p role="alert" className="text-sm text-destructive">
+                              {rsvpT("wrongEventTicket")}
                             </p>
                           ) : (
                             <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">

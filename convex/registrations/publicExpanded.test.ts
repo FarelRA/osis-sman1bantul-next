@@ -1038,3 +1038,33 @@ describe("reaudit goBack guards", () => {
     ).rejects.toThrow(/Cannot go back/);
   });
 });
+
+describe("reaudit goBack from payment stage", () => {
+  it("goBack from the payment stage returns to the last form step", async () => {
+    const t = setup();
+    const started = await reachPayment(t);
+    const back = await t.mutation(api.registrations.public.goBack, {
+      code: started.code,
+      claimToken: started.claimToken,
+      stepIndex: 0,
+    });
+    expect(back.status).toBe("in_progress");
+    expect(back.currentStepIndex).toBe(0);
+  });
+});
+
+describe("reaudit goBack terminal guard", () => {
+  it("goBack on a verified registration is refused", async () => {
+    const t = setup();
+    const started = await reachPayment(t);
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("registrations").collect();
+      await ctx.db.patch(rows[0]!._id, { status: "verified" });
+    });
+    await expect(
+      t.mutation(api.registrations.public.goBack, {
+        code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      }),
+    ).rejects.toThrow(/closed/);
+  });
+});

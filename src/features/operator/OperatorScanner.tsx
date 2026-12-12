@@ -80,7 +80,9 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const [participantOverride, setParticipantOverride] = useState<Participant | null>(null);
   const [codeSearched, setCodeSearched] = useState(false);
   const [searchSearched, setSearchSearched] = useState(false);
-  const recentKey = `osis:recent-scans:${formId}`;
+  const recentKey = staff?.userId
+    ? `osis:recent-scans:${staff.userId}:${formId}`
+    : `osis:recent-scans:${formId}`;
   type RecentScan = { code: string; name: string; action: string; at: number };
   const [recentScans, setRecentScans] = useState<RecentScan[]>(() => {
     try {
@@ -162,21 +164,25 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const results: Participant[] =
     participantOverride === null && lookupQuery ? [] : (searchQuery ?? []);
 
-  // Another operator's change must surface: drop the override once the
-  // reactive lookup carries a newer snapshot than the override.
-  if (
-    participantOverride &&
-    lookupQuery &&
-    lookupQuery.updatedAt > participantOverride.updatedAt
-  ) {
-    setParticipantOverride(null);
-  }
 
   const selectedId = participant?.id;
   const participantInfo = useQuery(
     api.operator.operator.getParticipantInfo,
     selectedId && staff ? { formId, registrationId: selectedId } : "skip",
   );
+  // Another operator's change must surface: drop the override once a
+  // reactive source (code lookup or the timeline query, which also
+  // reflects search-selected participants) is newer than the override.
+  if (
+    participantOverride &&
+    ((lookupQuery && lookupQuery.updatedAt > participantOverride.updatedAt) ||
+      (participantInfo?.participant &&
+        participantInfo.participant.id === participantOverride.id &&
+        participantInfo.participant.updatedAt > participantOverride.updatedAt))
+  ) {
+    setParticipantOverride(null);
+  }
+
 
   const [prevSelectedId, setPrevSelectedId] = useState(selectedId);
   if (selectedId !== prevSelectedId) {

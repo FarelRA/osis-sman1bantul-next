@@ -1099,3 +1099,55 @@ describe("reaudit occupants", () => {
     expect(occupants.map((o) => o.code)).toEqual(["REG-OCCU0001"]);
   });
 });
+
+describe("reaudit door pending_review and swaps", () => {
+  it("check-in works for a pending_review participant awaiting approval", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-PEND0002" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, { status: "pending_review" });
+    });
+    const out = await admin.mutation(api.operator.operator.checkIn, {
+      registrationId: regId,
+    });
+    expect(out.checkedInAt).not.toBeNull();
+  });
+
+  it("swapLocations swaps sort orders atomically", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const a = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId, name: "Satu", sortOrder: 1,
+    });
+    const b = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId, name: "Dua", sortOrder: 2,
+    });
+    await admin.mutation(api.operator.operator.swapLocations, { formId, idA: a, idB: b });
+    const locs = await admin.query(api.operator.operator.listLocations, { formId });
+    expect(locs.find((l) => l._id === a)?.sortOrder).toBe(2);
+    expect(locs.find((l) => l._id === b)?.sortOrder).toBe(1);
+  });
+});
+
+describe("reaudit deny offline branch", () => {
+  it("denying an offline payment without note preserves the reviewer note", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-DENY0002" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, {
+        status: "awaiting_payment_offline",
+        paymentMethod: "offline",
+        paymentProofStorageId: undefined,
+        reviewerNote: "catatan awal",
+      });
+    });
+    const out = await admin.mutation(api.operator.operator.denyPayment, {
+      registrationId: regId,
+    });
+    expect(out.status).toBe("awaiting_payment_offline");
+    const row = await t.run(async (ctx) => ctx.db.get("registrations", regId));
+    expect(row?.reviewerNote).toBe("catatan awal");
+  });
+});

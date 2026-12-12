@@ -754,6 +754,7 @@ function DocumentStage({
 }) {
   const t = useTranslations("Register");
   const attach = useMutation(api.registrations.public.attachDocument);
+  const goBack = useMutation(api.registrations.public.goBack);
   const uploadFile = useClaimUpload(code, claimToken);
   const [busy, setBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -766,6 +767,24 @@ function DocumentStage({
     <Card>
       <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
       <CardContent className="space-y-4">
+        {form.steps.length > 0 ? (
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                try {
+                  await goBack({ code, claimToken, stepIndex: form.steps.length - 1 });
+                } catch (e) {
+                  setUploadError(e instanceof Error ? e.message : t("uploading"));
+                }
+              }}
+            >
+              {t("back")}
+            </Button>
+          </div>
+        ) : null}
         {mine.hasDocument ? (
           <div className="space-y-3">
             {mine.documentUrl ? (
@@ -830,6 +849,7 @@ function PaymentStage({
 }) {
   const t = useTranslations("Register");
   const saveMethod = useMutation(api.registrations.public.savePaymentMethod);
+  const goBack = useMutation(api.registrations.public.goBack);
   const [methodBusy, setMethodBusy] = useState(false);
   async function chooseMethod(method: "online" | "offline") {
     if (methodBusy) return;
@@ -869,6 +889,24 @@ function PaymentStage({
       </CardHeader>
       <CardContent className="space-y-5">
         <p className="text-lg font-semibold">{formatIDR(payment.feeIDR, locale)}</p>
+        {form.steps.length > 0 ? (
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                try {
+                  await goBack({ code, claimToken, stepIndex: form.steps.length - 1 });
+                } catch (e) {
+                  setUploadError(e instanceof Error ? e.message : t("uploading"));
+                }
+              }}
+            >
+              {t("back")}
+            </Button>
+          </div>
+        ) : null}
 
         {mine.paymentMethod === null ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1152,6 +1190,30 @@ function Completion({
             </Button>
           ) : null}
         </div>
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("submittedData")}
+          </summary>
+          <dl className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+            {form.steps
+              .flatMap((s) => s.fields)
+              .filter((f) => f.type !== "file")
+              .map((f) => {
+                const raw = mine.data[f.key];
+                if (raw === undefined || raw === "") return null;
+                return (
+                  <div key={f.key} className="flex gap-2">
+                    <dt className="shrink-0 text-muted-foreground">
+                      {pickLocalized(f.label, locale)}:
+                    </dt>
+                    <dd>
+                      {Array.isArray(raw) ? raw.join(", ") : String(raw)}
+                    </dd>
+                  </div>
+                );
+              })}
+          </dl>
+        </details>
         <p className="text-xs text-muted-foreground">{t("saveLink")}</p>
         <Button type="button" variant="outline" size="sm" onClick={onClearDevice}>
           {t("clearDevice")}

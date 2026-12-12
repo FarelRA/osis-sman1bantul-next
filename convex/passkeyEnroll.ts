@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { components } from "./_generated/api";
 import { requireSignedIn } from "./lib/authz";
 import { rpIdForOrigin } from "./passkeyMultiOrigin";
+import { hashToken } from "./lib/claims";
 
 /**
  * Passkey enrolment for email+password accounts (owner directive:
@@ -90,6 +91,23 @@ export const startEnrollPasskey = mutation({
       components.authPasskey.registration.startRegistrationForExistingUser,
       { verifiedUserId: userId },
     );
+    // Bind the step-up row to this exact challenge so a finish call
+    // must present the matching clientDataJSON challenge.
+    const challengeBytes = new Uint8Array(start.challenge);
+    let binary = "";
+    for (const byte of challengeBytes) binary += String.fromCharCode(byte);
+    const challengeB64Url = btoa(binary)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const challengeHash = await hashToken(challengeB64Url);
+    const rowsNow = await ctx.db
+      .query("passkeyStepUps")
+      .withIndex("by_user", (q) => q.eq("userId", profile._id))
+      .collect();
+    for (const row of rowsNow) {
+      await ctx.db.patch(row._id, { challengeHash });
+    }
     return {
       challenge: start.challenge,
       userHandle: start.userHandle,
@@ -121,7 +139,31 @@ export const finishEnrollPasskey = mutation({
       .query("passkeyStepUps")
       .withIndex("by_user", (q) => q.eq("userId", profile._id))
       .collect();
-    const valid = stepUps.some((r) => r.expiresAt > Date.now());
+    let presentedChallenge = "";
+    try {
+      const json = JSON.parse(
+        atob(
+          response.response.clientDataJSON
+            .replace(/-/g, "+")
+            .replace(/_/g, "/")
+            .replace(/=+$/, (m) => m) +
+            "=".repeat(
+              (4 - (response.response.clientDataJSON.length % 4)) % 4,
+            ),
+        ),
+      ) as { challenge?: string };
+      presentedChallenge = json.challenge ?? "";
+    } catch {
+      presentedChallenge = "";
+    }
+    const presentedHash = presentedChallenge
+      ? await hashToken(presentedChallenge.replace(/=+$/, ""))
+      : "";
+    const valid = stepUps.some(
+      (r) =>
+        r.expiresAt > Date.now() &&
+        (r.challengeHash === undefined || r.challengeHash === presentedHash),
+    );
     for (const row of stepUps) await ctx.db.delete(row._id);
     if (!valid) {
       throw new ConvexError({

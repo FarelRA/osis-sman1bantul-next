@@ -356,8 +356,8 @@ async function loadRegForOperator(
     action === "payment"
       ? reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline"
       : action === "location"
-        ? reg.status === "verified" || reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline"
-        : reg.status === "verified" || reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline" || reg.status === "awaiting_document";
+        ? reg.status === "verified" || reg.status === "pending_review" || reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline"
+        : reg.status === "verified" || reg.status === "pending_review" || reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline" || reg.status === "awaiting_document";
   if (!doorOk) {
     throw new Error("Participant status does not allow this action");
   }
@@ -600,7 +600,6 @@ export const listOccupants = query({
       code: v.string(),
       name: v.string(),
       status: registrationStatusValidator,
-      phone: v.union(v.string(), v.null()),
       checkedInAt: v.union(v.number(), v.null()),
       merchGivenAt: v.union(v.number(), v.null()),
     }),
@@ -619,7 +618,6 @@ export const listOccupants = query({
         code: r.code,
         name: r.identity.name,
         status: r.status,
-        phone: r.identity.phone ?? null,
         checkedInAt: r.operatorState?.checkedInAt ?? null,
         merchGivenAt: r.operatorState?.merchGivenAt ?? null,
       }));
@@ -1039,6 +1037,27 @@ export const resendOperatorInvite = mutation({
       role: "operator",
       locale: access.profile.preferredLocale,
     });
+    return null;
+  },
+});
+
+export const swapLocations = mutation({
+  args: {
+    formId: v.id("forms"),
+    idA: v.id("formLocations"),
+    idB: v.id("formLocations"),
+  },
+  returns: v.null(),
+  handler: async (ctx, { formId, idA, idB }) => {
+    const access = await requireStaffForm(ctx, formId);
+    if (!access.isLead) throw new ConvexError({ code: "FORBIDDEN", message: "Lead only" });
+    const a = await ctx.db.get("formLocations", idA);
+    const b = await ctx.db.get("formLocations", idB);
+    if (!a || !b || a.formId !== formId || b.formId !== formId) {
+      throw new Error("Location does not belong to this form");
+    }
+    await ctx.db.patch(a._id, { sortOrder: b.sortOrder });
+    await ctx.db.patch(b._id, { sortOrder: a.sortOrder });
     return null;
   },
 });

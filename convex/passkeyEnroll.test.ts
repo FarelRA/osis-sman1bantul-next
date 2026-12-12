@@ -92,12 +92,13 @@ describe("passkey enrolment", () => {
       password: PASSWORD,
       origin: CANONICAL,
     });
-    const result = await client.mutation(api.passkeyEnroll.finishEnrollPasskey, {
-      response: bogusResponse(),
-      origin: CANONICAL,
-    });
-    expect(result.success).toBe(false);
-    expect(typeof result.error).toBe("string");
+    // Bogus attestation challenge does not match the step-up row.
+    await expect(
+      client.mutation(api.passkeyEnroll.finishEnrollPasskey, {
+        response: bogusResponse(),
+        origin: CANONICAL,
+      }),
+    ).rejects.toThrow(/step-up expired/);
   });
 
   it("finishEnroll rejects evil origins for signed-in users", async () => {

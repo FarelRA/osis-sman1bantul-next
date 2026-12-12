@@ -3,6 +3,7 @@ import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
+import { storageReferenceCount } from "../lib/storage";
 import { requireFormAdminOrSite, requireRole } from "../lib/authz";
 import { hashToken, newRawToken, newRegistrationCode } from "../lib/claims";
 import {
@@ -204,7 +205,11 @@ export const listRegistrations = query({
           if (doc && (!status || doc.status === status)) docs.push(doc);
         }
         if (duplicatesOnly) {
-          const dupIds = computeDuplicateIds(form, docs);
+          const allRegs = await ctx.db
+            .query("registrations")
+            .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
+            .take(5000);
+          const dupIds = computeDuplicateIds(form, allRegs);
           docs = docs.filter((d) => dupIds.has(String(d._id)));
         }
       } else {
@@ -557,9 +562,21 @@ export const setRegistrationStatus = mutation({
         }
       }
     }
+    // Cancel any previously armed expiry timer; it is re-armed below
+    // only for live stages.
+    if (reg.expiryJobId) {
+      await ctx.scheduler
+        .cancel(reg.expiryJobId as unknown as Id<"_scheduled_functions">)
+        .catch(() => undefined);
+    }
     const patch: Record<string, unknown> = {
       status,
       currentStepIndex: targetIndex,
+      // Reopening before the payment stage discards the stale proof and
+      // method so the registrant starts payment cleanly.
+      ...(status === "in_progress" || status === "awaiting_document"
+        ? { paymentProofStorageId: undefined, paymentMethod: undefined }
+        : {}),
       ...(status === "awaiting_payment_online"
         ? { paymentMethod: "online" as const }
         : status === "awaiting_payment_offline"
@@ -575,6 +592,10 @@ export const setRegistrationStatus = mutation({
     await ctx.db.patch(reg._id, patch);
     if (!terminal && status !== "pending_review") {
       const expiresAt = expiresAtForStage(form, targetIndex, Date.now());
+      if (!expiresAt) {
+        patch.expiresAt = undefined;
+        patch.expiryJobId = undefined;
+      }
       if (expiresAt) {
         const jobId = await ctx.scheduler.runAfter(
           Math.max(0, expiresAt - Date.now()),
@@ -676,9 +697,17 @@ export const deleteRegistration = mutation({
       }
     }
     for (const storageId of blobIds) {
-      await ctx.storage
-        .delete(storageId as never)
-        .catch((e) => console.error("Failed to delete registration file", e));
+      // Delete only when this registration is the blob's sole
+      // referencer (excluding upload intents, which die with the row).
+      const refs = await storageReferenceCount(ctx, storageId as Id<"_storage">, {
+        excludeUploadIntents: true,
+      });
+      const occurrences = [...blobIds].filter((id) => id === storageId).length;
+      if (refs <= occurrences) {
+        await ctx.storage
+          .delete(storageId as never)
+          .catch((e) => console.error("Failed to delete registration file", e));
+      }
     }
     await ctx.db.delete(reg._id);
     return null;

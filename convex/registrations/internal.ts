@@ -115,6 +115,7 @@ export const applyAiResult = internalMutation({
         detected: outcome.status === "scored" ? outcome.result.detected : {},
         issues: ["stale verdict ignored"],
         model: outcome.status === "scored" ? outcome.result.model : "error",
+        storageId: expectedStorageId ?? currentBlob,
         createdAt: Date.now(),
       });
       return null;
@@ -130,6 +131,7 @@ export const applyAiResult = internalMutation({
         detected: {},
         issues: [outcome.message],
         model: "error",
+        storageId: expectedStorageId ?? currentBlob,
         createdAt: Date.now(),
       });
       await appendRegistrationEvent(ctx, reg, {
@@ -138,17 +140,24 @@ export const applyAiResult = internalMutation({
         detail: `AI verification error (${kind}): ${outcome.message}`,
       });
       // Parked for human review: stop the stage timer so the
-      // registration cannot expire while waiting for a human.
-      if (reg.expiryJobId) {
+      // registration cannot expire while waiting for a human. Only
+      // when this error still belongs to the current stage: a
+      // superseded action's late error must not clear the new stage.
+      const stageMatchesKind =
+        (kind === "student_id" && stageNow?.kind === "document") ||
+        (kind === "payment" && stageNow?.kind === "payment");
+      if (stageMatchesKind && reg.expiryJobId) {
         await ctx.scheduler
           .cancel(reg.expiryJobId as unknown as Id<"_scheduled_functions">)
           .catch(() => undefined);
       }
-      await ctx.db.patch(reg._id, {
-        expiresAt: undefined,
-        expiryJobId: undefined,
-        updatedAt: Date.now(),
-      });
+      if (stageMatchesKind) {
+        await ctx.db.patch(reg._id, {
+          expiresAt: undefined,
+          expiryJobId: undefined,
+          updatedAt: Date.now(),
+        });
+      }
       return null;
     }
 
@@ -177,6 +186,7 @@ export const applyAiResult = internalMutation({
       detected: result.detected,
       issues,
       model: result.model,
+      storageId: expectedStorageId ?? currentBlob,
       createdAt: Date.now(),
     });
 

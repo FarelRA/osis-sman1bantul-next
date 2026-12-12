@@ -199,7 +199,8 @@
     "ticketHint": "Tunjukkan QR ini di pintu masuk.",
     "registeredCount": "Terdaftar",
     "attendingCount": "Kursi terisi",
-    "notFoundTicket": "Tiket tidak ditemukan."
+    "notFoundTicket": "Tiket tidak ditemukan.",
+    "wrongEventTicket": "Tiket ini untuk acara lain."
   },
   "Organizations": {
     "clubsTitle": "Ekstrakurikuler",
@@ -677,6 +678,7 @@
     "requireApproval": "Persetujuan manual panitia",
     "completionExtras": "Selesai & tautan",
     "clearDevice": "Hapus dari perangkat ini",
-    "switchMethodConfirm": "Ganti metode pembayaran? Bukti yang sudah diunggah akan dihapus."
+    "switchMethodConfirm": "Ganti metode pembayaran? Bukti yang sudah diunggah akan dihapus.",
+    "submittedData": "Detail pendaftaran"
   }
 }

@@ -106,7 +106,7 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
   const [infoRegistrationId, setInfoRegistrationId] = useState<string | null>(null);
   const participantInfo = useQuery(
     api.operator.operator.getParticipantInfo,
-    infoRegistrationId
+    staff && infoRegistrationId
       ? { formId, registrationId: infoRegistrationId as Id<"registrations"> }
       : "skip",
   );

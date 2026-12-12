@@ -47,6 +47,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
     canPickUsers ? {} : "skip",
   );
   const upsertLocation = useMutation(api.operator.operator.upsertLocation);
+  const swapLocations = useMutation(api.operator.operator.swapLocations);
   const removeLocation = useMutation(api.operator.operator.removeLocation);
   const upsertStaff = useMutation(api.operator.operator.upsertStaff);
   const removeStaff = useMutation(api.operator.operator.removeStaff);
@@ -175,8 +176,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                       const prev = (locations ?? [])[idx - 1];
                       if (!prev) return;
                       try {
-                        await upsertLocation({ id: l._id, formId, name: l.name, sortOrder: prev.sortOrder });
-                        await upsertLocation({ id: prev._id, formId, name: prev.name, sortOrder: l.sortOrder });
+                        await swapLocations({ formId, idA: l._id, idB: prev._id });
                       } catch (e) {
                         toast.error(e instanceof Error ? e.message : "Failed");
                       }
@@ -192,8 +192,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                       const next = (locations ?? [])[idx + 1];
                       if (!next) return;
                       try {
-                        await upsertLocation({ id: l._id, formId, name: l.name, sortOrder: next.sortOrder });
-                        await upsertLocation({ id: next._id, formId, name: next.name, sortOrder: l.sortOrder });
+                        await swapLocations({ formId, idA: l._id, idB: next._id });
                       } catch (e) {
                         toast.error(e instanceof Error ? e.message : "Failed");
                       }
