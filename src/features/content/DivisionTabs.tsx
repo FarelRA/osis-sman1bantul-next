@@ -60,11 +60,12 @@ function DivisionDetail({ division }: { division: Division }) {
   const roleLabel = (m: Member) =>
     m.customRole ?? t(`roles.${m.roleKey}` as "roles.chair");
 
+  const heroUrl = division.imageUrl ?? division.teamPhotoUrl;
   return (
     <div className="space-y-8">
-      {division.imageUrl ? (
+      {heroUrl ? (
         <div className="relative aspect-[16/6] w-full overflow-hidden rounded-2xl">
-          <Image src={division.imageUrl} alt={division.name} fill className="object-cover" sizes="100vw" priority />
+          <Image src={heroUrl} alt={division.name} fill className="object-cover" sizes="100vw" priority />
         </div>
       ) : null}
       <div>

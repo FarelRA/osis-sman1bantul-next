@@ -138,6 +138,37 @@ describe("startRegistration availability", () => {
   });
 });
 
+describe("quota and step-zero expiry", () => {
+  it("untouched step-0 rows do not consume quota; saved rows do; step 0 expires in 24h", async () => {
+    const t = setup();
+    await insertForm(t, { slug: "kuota-uji", quota: 1 });
+    const a = await t.mutation(api.registrations.public.startRegistration, { formSlug: "kuota-uji" });
+    // Second untouched start is allowed: the first visit consumed nothing.
+    const b = await t.mutation(api.registrations.public.startRegistration, { formSlug: "kuota-uji" });
+    expect(b.code).not.toBe(a.code);
+
+    const mineA = await t.query(api.registrations.public.getMine, {
+      code: a.code,
+      claimToken: a.claimToken,
+    });
+    expect(mineA?.expiresAt).not.toBeNull();
+    expect(mineA!.expiresAt!).toBeGreaterThan(Date.now() + 23 * 60 * 60 * 1000);
+    expect(mineA!.expiresAt!).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60 * 1000 + 5000);
+
+    // Once A saves a value it counts, and the next start hits the quota.
+    await t.mutation(api.registrations.public.saveStep, {
+      code: a.code,
+      claimToken: a.claimToken,
+      stepIndex: 0,
+      values: { full_name: "Budi" },
+      autosave: true,
+    });
+    await expect(
+      t.mutation(api.registrations.public.startRegistration, { formSlug: "kuota-uji" }),
+    ).rejects.toThrow(/Quota full/);
+  });
+});
+
 describe("claim guard on every public mutation", () => {
   it("wrong claim token is refused by saveStep, attachDocument, savePaymentMethod, attachPaymentProof, mintRestoreToken, generateUploadUrl", async () => {
     const t = setup();

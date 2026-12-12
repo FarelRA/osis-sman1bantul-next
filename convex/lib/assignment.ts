@@ -74,5 +74,5 @@ export async function countForQuota(
     .query("registrations")
     .withIndex("by_form_status", (q) => q.eq("formId", formId))
     .take(5000);
-  return rows.filter((r) => countsTowardQuota(r.status)).length;
+  return rows.filter((r) => countsTowardQuota(r)).length;
 }

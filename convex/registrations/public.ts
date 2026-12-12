@@ -216,6 +216,7 @@ export const startRegistration = mutation({
         actorKind: "public",
         toStatus: "in_progress",
       });
+      await scheduleExpiry(ctx, reg, expiresAtForStage(form, 0, now));
     }
     return { code, claimToken, slug: form.slug };
   },

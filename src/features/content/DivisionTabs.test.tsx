@@ -68,6 +68,18 @@ function renderTabs(items = divisions) {
 }
 
 describe("DivisionTabs", () => {
+  it("falls back to the team photo when there is no division image", () => {
+    renderTabs([
+      {
+        ...divisions[0]!,
+        imageUrl: null,
+        teamPhotoUrl: "https://files.example/team.webp",
+      } as never,
+    ]);
+    const img = screen.getByAltText("Pengurus Inti");
+    expect(img).toBeInTheDocument();
+  });
+
   it("renders nothing for an empty divisions list", () => {
     const { container } = renderTabs([]);
     expect(container).toBeEmptyDOMElement();

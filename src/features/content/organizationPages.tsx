@@ -45,7 +45,7 @@ export async function OrganizationListPage({
               slug={o.slug}
               name={o.name}
               description={o.description}
-              imageUrl={o.imageUrl}
+              imageUrl={o.logoUrl ?? o.imageUrl}
               readMoreLabel={t("readMore")}
             />
           ))}
@@ -87,9 +87,9 @@ export async function OrganizationDetailPage({
           <ArrowLeft className="mr-1 size-4" /> {t("backToList")}
         </Link>
       </Button>
-      {org.imageUrl ? (
+      {(org.logoUrl ?? org.imageUrl) ? (
         <div className="relative mb-8 aspect-[16/8] w-full overflow-hidden rounded-2xl">
-          <Image src={org.imageUrl} alt={org.name} fill className="object-cover" sizes="100vw" priority />
+          <Image src={(org.logoUrl ?? org.imageUrl) as string} alt={org.name} fill className="object-cover" sizes="100vw" priority />
         </div>
       ) : null}
       <div className="mb-3 flex items-center gap-2">

@@ -48,7 +48,7 @@ export const listForms = query({
         .take(5000);
       out.push({
         ...f,
-        registrationCount: regs.filter((r) => countsTowardQuota(r.status)).length,
+        registrationCount: regs.filter((r) => countsTowardQuota(r)).length,
       });
     }
     return out;
@@ -120,7 +120,7 @@ export const getPublicForm = query({
         .query("registrations")
         .withIndex("by_form_status", (q) => q.eq("formId", form._id))
         .take(5000);
-      const count = regs.filter((r) => countsTowardQuota(r.status)).length;
+      const count = regs.filter((r) => countsTowardQuota(r)).length;
       if (count >= form.quota) closedReason = "full";
     }
     const s = form.settings;

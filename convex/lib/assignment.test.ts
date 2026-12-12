@@ -47,7 +47,7 @@ async function seed(opts: SeedOpts) {
         claimTokenHash: "x",
         status: o.status,
         currentStepIndex: 0,
-        data: {},
+        data: o.status === "in_progress" ? { full_name: "Other" } : {},
         identity: { name: "Other" },
         assignedClass: o.assignedClass,
         assignedGate: o.assignedGate,

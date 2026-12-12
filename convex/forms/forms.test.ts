@@ -50,7 +50,7 @@ async function insertRegistration(
       claimTokenHash: "x",
       status,
       currentStepIndex: 0,
-      data: {},
+      data: { full_name: "T" },
       identity: { name: "T" },
       aiAttempts: { document: 0, payment: 0 },
       createdAt: 0,

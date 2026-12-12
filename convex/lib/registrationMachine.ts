@@ -31,10 +31,17 @@ export function totalStages(form: MachineForm): number {
   return stagesForForm(form).length;
 }
 
+/** Step 0 gets a generous day: untouched rows must expire eventually so
+ * abandoned visits cannot linger forever (they no longer count toward
+ * quota until first save, see countsTowardQuota). */
+export const FIRST_FORM_STEP_TIMEOUT_SEC = 24 * 60 * 60;
+
 export function timeoutForStage(form: MachineForm, index: number): number {
   const stage = stageAt(form, index);
   if (!stage) return 0;
-  if (stage.kind === "form" && stage.formStepIndex === 0) return 0;
+  if (stage.kind === "form" && stage.formStepIndex === 0) {
+    return FIRST_FORM_STEP_TIMEOUT_SEC;
+  }
   if (stage.kind === "complete") return 0;
   if (stage.kind === "document") {
     return form.settings.documentVerification?.timeoutSec ?? 3600;
@@ -78,10 +85,38 @@ export function isTerminalStatus(status: RegistrationStatus): boolean {
   );
 }
 
-export function countsTowardQuota(status: RegistrationStatus): boolean {
-  return !(
-    status === "rejected" ||
-    status === "expired" ||
-    status === "failed"
-  );
+/** True when the registrant has saved at least one real value. */
+export function hasSavedRegistrationProgress(
+  data: Record<string, unknown>,
+): boolean {
+  return Object.values(data).some((value) => {
+    if (Array.isArray(value)) return value.length > 0;
+    return value !== undefined && value !== null && value !== "";
+  });
+}
+
+export function countsTowardQuota(reg: {
+  status: RegistrationStatus;
+  currentStepIndex: number;
+  data: Record<string, unknown>;
+}): boolean {
+  if (
+    reg.status === "rejected" ||
+    reg.status === "expired" ||
+    reg.status === "failed"
+  ) {
+    return false;
+  }
+  // An untouched step-0 row is a wizard visit, not a registration yet:
+  // the wizard auto-starts on mount, so counting it would let abandoned
+  // visits exhaust quota (the old engine persisted nothing until the
+  // first step submitted). Once any value is saved, it counts.
+  if (
+    reg.status === "in_progress" &&
+    reg.currentStepIndex === 0 &&
+    !hasSavedRegistrationProgress(reg.data)
+  ) {
+    return false;
+  }
+  return true;
 }

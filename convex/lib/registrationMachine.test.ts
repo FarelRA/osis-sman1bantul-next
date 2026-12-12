@@ -97,8 +97,8 @@ describe("stageAt", () => {
 });
 
 describe("timeoutForStage", () => {
-  it("first form step and complete have no timeout", () => {
-    expect(timeoutForStage(simple, 0)).toBe(0);
+  it("first form step has a 24h timeout and complete has none", () => {
+    expect(timeoutForStage(simple, 0)).toBe(86400);
     expect(timeoutForStage(simple, 2)).toBe(0);
   });
 
@@ -157,7 +157,7 @@ describe("timeoutForStage", () => {
 
 describe("expiresAtForStage", () => {
   it("null when timeout is zero, now plus timeout otherwise", () => {
-    expect(expiresAtForStage(simple, 0, 1000)).toBeNull();
+    expect(expiresAtForStage(simple, 0, 1000)).toBe(1000 + 86400_000);
     expect(expiresAtForStage(simple, 1, 1000)).toBe(1000 + 900_000);
     expect(expiresAtForStage(advanced, 1, 0)).toBe(3600_000);
   });
@@ -183,13 +183,38 @@ describe("isTerminalStatus and countsTowardQuota", () => {
   });
 
   it("quota counts everything except rejected, expired, failed (verified counts)", () => {
-    expect(countsTowardQuota("verified")).toBe(true);
-    expect(countsTowardQuota("in_progress")).toBe(true);
-    expect(countsTowardQuota("awaiting_document")).toBe(true);
-    expect(countsTowardQuota("awaiting_payment_online")).toBe(true);
-    expect(countsTowardQuota("awaiting_payment_offline")).toBe(true);
-    expect(countsTowardQuota("rejected")).toBe(false);
-    expect(countsTowardQuota("expired")).toBe(false);
-    expect(countsTowardQuota("failed")).toBe(false);
+    const row = (status: string, currentStepIndex = 1, data: Record<string, unknown> = { full_name: "Budi" }) =>
+      ({ status, currentStepIndex, data }) as never;
+    expect(countsTowardQuota(row("verified"))).toBe(true);
+    expect(countsTowardQuota(row("in_progress"))).toBe(true);
+    expect(countsTowardQuota(row("awaiting_document"))).toBe(true);
+    expect(countsTowardQuota(row("awaiting_payment_online"))).toBe(true);
+    expect(countsTowardQuota(row("awaiting_payment_offline"))).toBe(true);
+    expect(countsTowardQuota(row("rejected"))).toBe(false);
+    expect(countsTowardQuota(row("expired"))).toBe(false);
+    expect(countsTowardQuota(row("failed"))).toBe(false);
+  });
+
+  it("an untouched step-0 row does not consume quota until data is saved", () => {
+    expect(
+      countsTowardQuota({ status: "in_progress", currentStepIndex: 0, data: {} } as never),
+    ).toBe(false);
+    expect(
+      countsTowardQuota({
+        status: "in_progress",
+        currentStepIndex: 0,
+        data: { full_name: "" },
+      } as never),
+    ).toBe(false);
+    expect(
+      countsTowardQuota({
+        status: "in_progress",
+        currentStepIndex: 0,
+        data: { full_name: "Budi" },
+      } as never),
+    ).toBe(true);
+    expect(
+      countsTowardQuota({ status: "in_progress", currentStepIndex: 1, data: {} } as never),
+    ).toBe(true);
   });
 });
