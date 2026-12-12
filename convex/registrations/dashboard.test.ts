@@ -466,6 +466,7 @@ describe("registrations dashboard detail and review actions", () => {
     expect(await admin.query(api.registrations.dashboard.exportRows, { formId })).toEqual({
       headers: [],
       rows: [],
+      truncated: false,
     });
   });
 });
@@ -484,12 +485,23 @@ describe("inbox parity pack", () => {
     });
     expect(redeemed.slug).toBe("uji-dashboard");
 
+    // Self-service minting caps at five active links per registration.
     for (let i = 0; i < 5; i++) {
-      await admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId });
+      await t.mutation(api.registrations.public.mintRestoreToken, {
+        code: "REG-SHARE00001",
+        claimToken: redeemed.claimToken,
+      });
     }
     await expect(
-      admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId }),
+      t.mutation(api.registrations.public.mintRestoreToken, {
+        code: "REG-SHARE00001",
+        claimToken: redeemed.claimToken,
+      }),
     ).rejects.toThrow(/Too many restore links/);
+    // Admin share links bypass the self-service cap by design.
+    await expect(
+      admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId }),
+    ).resolves.toBeTruthy();
   });
 
   it("editRegistrationValues updates data and identity, rejects unknown and file fields", async () => {
@@ -529,10 +541,18 @@ describe("inbox parity pack", () => {
   it("addRegistration creates validated rows, verified on request", async () => {
     const t = setup();
     const { admin, formId } = await seedForm(t);
+    // Partial walk-in data is accepted (name can be completed later via
+    // a share link), but a verified manual entry requires full data.
+    const partial = await admin.mutation(api.registrations.dashboard.addRegistration, {
+      formId,
+      values: { whatsapp: "081200000000" },
+    });
+    expect(partial.code).toMatch(/^REG-/);
     await expect(
       admin.mutation(api.registrations.dashboard.addRegistration, {
         formId,
-        values: { whatsapp: "081200000000" },
+        values: { whatsapp: "081200000009" },
+        verified: true,
       }),
     ).rejects.toThrow(/validation failed/);
 
@@ -642,5 +662,118 @@ describe("inbox sort modes and add validation", () => {
     await expect(
       admin.mutation(api.registrations.dashboard.mintShareLink, { registrationId: regId }),
     ).rejects.toThrow(/not found/);
+  });
+});
+
+describe("reaudit inbox hardening", () => {
+  it("search matches middle words, partial codes, and data values", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-SEARCH01", name: "Zulkifli Rahman", data: { full_name: "Zulkifli Rahman", whatsapp: "628120000001", hobi: ["Membaca"] } });
+    const byMiddle = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      search: "rahman",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(byMiddle.page.map((r) => r.code)).toContain("REG-SEARCH01");
+    const byCodePrefix = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      search: "REG-SEARCH",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(byCodePrefix.page.map((r) => r.code)).toContain("REG-SEARCH01");
+    const byData = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      search: "membaca",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(byData.page.map((r) => r.code)).toContain("REG-SEARCH01");
+  });
+
+  it("duplicatesOnly filters to shared phone/email/student-number rows", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-DUP0000001", name: "Satu", phone: "628120000007" });
+    await seedReg(t, formId, { code: "REG-DUP0000002", name: "Dua", phone: "628120000007" });
+    await seedReg(t, formId, { code: "REG-DUP0000003", name: "Tiga", phone: "628120000008" });
+    const page = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      duplicatesOnly: true,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(page.page.map((r) => r.code).sort()).toEqual(["REG-DUP0000001", "REG-DUP0000002"]);
+  });
+
+  it("approve on a rejected registration throws instead of silently no-oping", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-TERM0001", status: "rejected" });
+    await expect(
+      admin.mutation(api.registrations.dashboard.approveRegistration, { registrationId: regId }),
+    ).rejects.toThrow(/cannot be approved/);
+  });
+
+  it("editing clears an optional value instead of keeping the old one", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const regId = await seedReg(t, formId, { code: "REG-CLEAR001", phone: "628120000009" });
+    await admin.mutation(api.registrations.dashboard.editRegistrationValues, {
+      registrationId: regId,
+      values: { whatsapp: "" },
+    });
+    const detail = await admin.query(api.registrations.dashboard.getRegistrationDetail, {
+      registrationId: regId,
+    });
+    expect(detail?.registration.identity.phone).toBeUndefined();
+    expect(detail?.values.some((v) => v.key === "whatsapp")).toBe(false);
+  });
+});
+
+describe("reaudit sort modes", () => {
+  it("name_desc reverses name order; status sort follows workflow rank", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-SORT0001", name: "Andi", status: "verified" });
+    await seedReg(t, formId, { code: "REG-SORT0002", name: "Zara", status: "in_progress" });
+    await seedReg(t, formId, { code: "REG-SORT0003", name: "Maman", status: "awaiting_payment_online" });
+    const byNameDesc = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "name_desc",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(byNameDesc.page.map((r) => r.name)).toEqual(["Zara", "Maman", "Andi"]);
+    const byStatus = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "status",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(byStatus.page.map((r) => r.status)).toEqual([
+      "in_progress",
+      "awaiting_payment_online",
+      "verified",
+    ]);
+  });
+});
+
+describe("reaudit dashboard misc branches", () => {
+  it("class sort places blank assignments last; oldest reverses creation order", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await seedReg(t, formId, { code: "REG-SORTB001", name: "Satu", createdAt: 100 });
+    await seedReg(t, formId, { code: "REG-SORTB002", name: "Dua", createdAt: 300, assignedClass: "XII-A" });
+    await seedReg(t, formId, { code: "REG-SORTB003", name: "Tiga", createdAt: 200 });
+    const byClass = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "class",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(byClass.page[0]?.code).toBe("REG-SORTB002");
+    expect(byClass.page.at(-1)?.assignedClass).toBeNull();
+    const oldest = await admin.query(api.registrations.dashboard.listRegistrations, {
+      formId,
+      sort: "oldest",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(oldest.page.map((r) => r.code)).toEqual(["REG-SORTB001", "REG-SORTB003", "REG-SORTB002"]);
   });
 });

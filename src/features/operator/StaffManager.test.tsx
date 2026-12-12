@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   upsertStaff: vi.fn(),
   removeStaff: vi.fn(),
   inviteOperator: vi.fn(),
+  revokeOperatorInvite: vi.fn(),
+  resendOperatorInvite: vi.fn(),
+  pendingInvites: { current: [] as unknown },
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -28,6 +31,8 @@ vi.mock("convex/react", async () => {
     "operator/operator:upsertStaff": mocks.upsertStaff,
     "operator/operator:removeStaff": mocks.removeStaff,
     "operator/operator:inviteOperator": mocks.inviteOperator,
+    "operator/operator:revokeOperatorInvite": mocks.revokeOperatorInvite,
+    "operator/operator:resendOperatorInvite": mocks.resendOperatorInvite,
   };
   return {
     useQuery: (ref: unknown) => {
@@ -37,6 +42,7 @@ vi.mock("convex/react", async () => {
       if (name === "operator/operator:listLocations") return mocks.locations.current;
       if (name === "operator/operator:listStaff") return mocks.staff.current;
       if (name === "users:listAssignableUsers") return mocks.assignable.current;
+      if (name === "operator/operator:listPendingInvites") return mocks.pendingInvites.current;
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
@@ -170,5 +176,92 @@ describe("StaffManager removal and invite failure", () => {
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith("An active invite already exists for this email"),
     );
+  });
+});
+
+describe("StaffManager reaudit editing", () => {
+  it("edits a staff row in place including the active switch", async () => {
+    const user = userEvent.setup();
+    renderTeam();
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.editStaff }));
+    await user.click(document.querySelector("#edit-active-staff1") as HTMLElement);
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.save }));
+    await waitFor(() =>
+      expect(mocks.upsertStaff).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "staff1",
+          userId: "u-op",
+          formId: "form1",
+          role: "operator",
+          active: false,
+        }),
+      ),
+    );
+  });
+
+  it("renames a location in place", async () => {
+    const user = userEvent.setup();
+    renderTeam();
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.rename }));
+    const input = screen.getByLabelText(idMessages.Operator.rename);
+    await user.clear(input);
+    await user.type(input, "Gerbang Baru");
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.save }));
+    await waitFor(() =>
+      expect(mocks.upsertLocation).toHaveBeenCalledWith({
+        id: "loc1",
+        formId: "form1",
+        name: "Gerbang Baru",
+        sortOrder: 1,
+      }),
+    );
+  });
+
+  it("lists pending invites with resend and revoke actions", async () => {
+    mocks.pendingInvites.current = [
+      { _id: "inv1", email: "pending@example.com", expiresAt: Date.now() + 86400000, staffRole: "operator" },
+    ];
+    mocks.resendOperatorInvite.mockResolvedValue(null);
+    mocks.revokeOperatorInvite.mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderTeam();
+    expect(screen.getByText("pending@example.com")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.resendInvite }));
+    await waitFor(() =>
+      expect(mocks.resendOperatorInvite).toHaveBeenCalledWith({ id: "inv1" }),
+    );
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.revokeInvite }));
+    await user.click(
+      await screen.findByRole("button", { name: idMessages.Admin.confirmDelete }),
+    );
+    await waitFor(() =>
+      expect(mocks.revokeOperatorInvite).toHaveBeenCalledWith({ id: "inv1" }),
+    );
+  });
+});
+
+describe("StaffManager reaudit ordering", () => {
+  it("move-down swaps station order through upsertLocation", async () => {
+    mocks.locations.current = [
+      { _id: "loc1", _creationTime: 1, formId: "form1", name: "Gerbang 1", sortOrder: 1 },
+      { _id: "loc2", _creationTime: 2, formId: "form1", name: "Aula", sortOrder: 2 },
+    ];
+    const user = userEvent.setup();
+    renderTeam();
+    await user.click(screen.getAllByRole("button", { name: idMessages.Operator.moveDown })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.upsertLocation).toHaveBeenCalledWith({
+        id: "loc1",
+        formId: "form1",
+        name: "Gerbang 1",
+        sortOrder: 2,
+      }),
+    );
+    expect(mocks.upsertLocation).toHaveBeenCalledWith({
+      id: "loc2",
+      formId: "form1",
+      name: "Aula",
+      sortOrder: 1,
+    });
   });
 });

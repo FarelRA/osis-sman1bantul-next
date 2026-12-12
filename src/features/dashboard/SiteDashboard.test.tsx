@@ -104,6 +104,7 @@ describe("SiteDashboard", () => {
       mission: undefined,
       aboutMarkdown: undefined,
       address: undefined,
+      activities: [],
       contact: {
         email: "id@example.com",
         instagram: "@osisid",

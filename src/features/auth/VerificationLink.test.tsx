@@ -111,7 +111,7 @@ describe("VerificationLink", () => {
   });
 
   it("with a stored change-email secret, completes the email change and clears it", async () => {
-    localStorage.setItem("osis:change-email-secret", "secret-1");
+    localStorage.setItem("osis:change-email-secret", JSON.stringify({ secret: "secret-1", email: "baru@example.com", ts: Date.now() }));
     renderVerify();
     await screen.findByText(idMessages.Auth.emailChanged);
     expect(mocks.completeChangeEmail).toHaveBeenCalledWith({
@@ -123,7 +123,7 @@ describe("VerificationLink", () => {
   });
 
   it("email-change failure shows the mapped message", async () => {
-    localStorage.setItem("osis:change-email-secret", "secret-1");
+    localStorage.setItem("osis:change-email-secret", JSON.stringify({ secret: "secret-1", email: "baru@example.com", ts: Date.now() }));
     mocks.completeChangeEmail.mockResolvedValue({
       success: false,
       userError: { error: "INCORRECT_CODE" },

@@ -363,3 +363,86 @@ describe("getPublicForm", () => {
     expect(serialized).not.toContain("uniqueFieldKeys");
   });
 });
+
+describe("forms reaudit hardening", () => {
+  it("deleteForm refuses forms with registrations and deletes empty forms with cascades", async () => {
+    const t = setupAuthTest();
+    const admin = await asRole(t, "sa@example.com", "site_admin");
+    const withRegs = await admin.mutation(api.forms.forms.upsertForm, {
+      form: { ...validForm, slug: "with-regs" },
+    });
+    await insertRegistration(t, withRegs, "verified", "REG-DEL000001");
+    await expect(
+      admin.mutation(api.forms.forms.deleteForm, { id: withRegs }),
+    ).rejects.toThrow(/cannot be deleted/);
+
+    const empty = await admin.mutation(api.forms.forms.upsertForm, {
+      form: { ...validForm, slug: "empty-form" },
+    });
+    await admin.mutation(api.forms.forms.deleteForm, { id: empty });
+    const gone = await t.run(async (ctx) => ctx.db.get("forms", empty));
+    expect(gone).toBeNull();
+  });
+
+  it("an archived form with zero registrations frees its slug for reuse", async () => {
+    const t = setupAuthTest();
+    const admin = await asRole(t, "sa@example.com", "site_admin");
+    const old = await admin.mutation(api.forms.forms.upsertForm, {
+      form: { ...validForm, slug: "reuse-me", status: "archived" as const },
+    });
+    const fresh = await admin.mutation(api.forms.forms.upsertForm, {
+      form: { ...validForm, slug: "reuse-me" },
+    });
+    expect(fresh).not.toBe(old);
+    await expect(
+      admin.mutation(api.forms.forms.upsertForm, {
+        form: { ...validForm, slug: "reuse-me" },
+      }),
+    ).rejects.toThrow(/slug already in use/);
+  });
+
+  it("getPublicFormByContext matches the organization across locale slugs", async () => {
+    const t = setupAuthTest();
+    const admin = await asRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    const orgId = await t.run(async (ctx) =>
+      ctx.db.insert("organizations", {
+        kind: "club",
+        socials: [],
+        published: true,
+        sortOrder: 1,
+      }),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.insert("organizationTranslations", {
+        organizationId: orgId,
+        locale: "id",
+        slug: "robotik",
+        name: "Robotik",
+        description: "ID",
+        activities: [],
+      });
+      await ctx.db.insert("organizationTranslations", {
+        organizationId: orgId,
+        locale: "en",
+        slug: "robotics",
+        name: "Robotics",
+        description: "EN",
+        activities: [],
+      });
+      void me;
+    });
+    await admin.mutation(api.forms.forms.upsertForm, {
+      form: {
+        ...validForm,
+        slug: "join-robotik",
+        context: { kind: "organization", refId: "robotik" },
+      },
+    });
+    const byEnSlug = await t.query(api.forms.forms.getPublicFormByContext, {
+      kind: "organization",
+      refId: "robotics",
+    });
+    expect(byEnSlug?.slug).toBe("join-robotik");
+  });
+});

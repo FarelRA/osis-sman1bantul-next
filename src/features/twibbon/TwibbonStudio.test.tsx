@@ -217,11 +217,11 @@ describe("TwibbonStudio compose flow", () => {
     await user.click(screen.getByRole("button", { name: "Selesaikan crop" }));
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.download) }));
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "twibbon.png" }).getAttribute("href")).toMatch(
+      expect(screen.getByRole("link", { name: "twibbon-sekolah.png" }).getAttribute("href")).toMatch(
         /^data:image\/png;base64,/,
       ),
     );
-    expect(screen.getByRole("link", { name: "twibbon.png" })).toHaveAttribute("download", "twibbon.png");
+    expect(screen.getByRole("link", { name: "twibbon-sekolah.png" })).toHaveAttribute("download", "twibbon-sekolah.png");
     expect(mocks.toDataURL).toHaveBeenCalledWith("image/png");
     expect(mocks.drawImage).toHaveBeenCalledTimes(2);
     // First draw: cropped source rect -> full frame; second: frame itself.
@@ -239,7 +239,7 @@ describe("TwibbonStudio compose flow", () => {
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.download) }));
     await new Promise((r) => setTimeout(r, 30));
     expect(mocks.drawImage).not.toHaveBeenCalled();
-    expect(screen.queryByRole("link", { name: "twibbon.png" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "twibbon-sekolah.png" })).not.toBeInTheDocument();
   });
 
   it("frame load failure shows an alert instead of rejecting unhandled", async () => {
@@ -250,7 +250,7 @@ describe("TwibbonStudio compose flow", () => {
     await user.click(screen.getByRole("button", { name: "Selesaikan crop" }));
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.download) }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "twibbon.png" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "twibbon-sekolah.png" })).not.toBeInTheDocument();
   });
 
   it("choosing a new photo clears the previous result", async () => {
@@ -259,10 +259,10 @@ describe("TwibbonStudio compose flow", () => {
     await uploadPhoto(user);
     await user.click(screen.getByRole("button", { name: "Selesaikan crop" }));
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.download) }));
-    expect(await screen.findByRole("link", { name: "twibbon.png" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "twibbon-sekolah.png" })).toBeInTheDocument();
     await uploadPhoto(user);
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "twibbon.png" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("link", { name: "twibbon-sekolah.png" })).not.toBeInTheDocument(),
     );
   });
 });

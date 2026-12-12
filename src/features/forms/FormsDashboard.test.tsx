@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   upsert: vi.fn(),
   setStatus: vi.fn(),
   uploadPdf: vi.fn(),
+  deleteForm: vi.fn(),
+  generateFormPdfUrl: vi.fn(),
+  setEventPdf: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   clipboardWrite: vi.fn(),
@@ -28,12 +31,16 @@ vi.mock("convex/react", async () => {
       if (name === "content/events:listAdmin") return mocks.adminEvents.current;
       if (name === "content/organizations:listAdmin") return mocks.adminOrgs.current;
       if (name === "media:getUrl") return null;
+      if (name === "media:formPdfUrl") return null;
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => {
       const name = getFunctionName(ref as never);
       if (name === "forms/forms:upsertForm") return mocks.upsert;
       if (name === "forms/forms:setFormStatus") return mocks.setStatus;
+      if (name === "forms/forms:deleteForm") return mocks.deleteForm;
+      if (name === "media:generateFormPdfUploadUrl") return mocks.generateFormPdfUrl;
+      if (name === "media:setEventPdf") return mocks.setEventPdf;
       throw new Error(`unexpected mutation ${name}`);
     },
   };
@@ -671,5 +678,23 @@ describe("FormsDashboard builder completeness", () => {
       form: { settings: { payment?: { eventPdfStorageId?: string } } };
     };
     expect(arg.form.settings.payment?.eventPdfStorageId).toBe("pdf-storage-1");
+  });
+});
+
+describe("FormsDashboard merch toggle", () => {
+  it("toggling merchandise off flows into the save payload", async () => {
+    mocks.forms.current = [existingForm];
+    const user = userEvent.setup();
+    renderForms();
+    await user.click(screen.getByRole("button", { name: "Sintesa 2026" }));
+    const merchSwitch = screen.getByRole("switch", { name: idMessages.Forms.merchEnabled });
+    expect(merchSwitch).toHaveAttribute("aria-checked", "true");
+    await user.click(merchSwitch);
+    await user.click(screen.getByRole("button", { name: idMessages.Forms.saveForm }));
+    await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
+    const arg = mocks.upsert.mock.calls.at(-1)?.[0] as {
+      form: { settings: { merchEnabled?: boolean } };
+    };
+    expect(arg.form.settings.merchEnabled).toBe(false);
   });
 });

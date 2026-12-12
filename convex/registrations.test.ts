@@ -298,6 +298,11 @@ describe("registration engine (public flow)", () => {
     const storageId = await t.run(async (ctx) =>
       ctx.storage.store(new Blob(["fake-id"], { type: "image/jpeg" })),
     );
+    await t.mutation(api.registrations.public.registerUploadIntent, {
+      code: started.code,
+      claimToken: started.claimToken,
+      storageId,
+    });
     const afterDoc = await t.mutation(api.registrations.public.attachDocument, {
       code: started.code,
       claimToken: started.claimToken,

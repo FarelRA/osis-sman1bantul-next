@@ -21,6 +21,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDeleteButton } from "@/features/dashboard/fields";
 import { MapPin, Plus } from "lucide-react";
+import { formatDateTime } from "@/lib/format";
+import { useLocale } from "next-intl";
 
 const ACTIONS = ["check_in", "payment", "merch", "location"] as const;
 type StaffRole = "operator" | "lead";
@@ -49,6 +51,20 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
   const upsertStaff = useMutation(api.operator.operator.upsertStaff);
   const removeStaff = useMutation(api.operator.operator.removeStaff);
   const inviteOperator = useMutation(api.operator.operator.inviteOperator);
+  const pendingInvites = useQuery(
+    api.operator.operator.listPendingInvites,
+    staffScope?.isLead ? { formId } : "skip",
+  );
+  const revokeOperatorInvite = useMutation(api.operator.operator.revokeOperatorInvite);
+  const resendOperatorInvite = useMutation(api.operator.operator.resendOperatorInvite);
+  const locale = useLocale();
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [editRole, setEditRole] = useState<StaffRole>("operator");
+  const [editActions, setEditActions] = useState<string[]>([]);
+  const [editLocIds, setEditLocIds] = useState<string[]>([]);
+  const [editActive, setEditActive] = useState(true);
+  const [editingLocId, setEditingLocId] = useState<string | null>(null);
+  const [locEditName, setLocEditName] = useState("");
 
   const [locName, setLocName] = useState("");
   const [userId, setUserId] = useState("");
@@ -136,11 +152,55 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
         </CardHeader>
         <CardContent className="space-y-3">
           <ul className="space-y-1 text-sm">
-            {(locations ?? []).map((l) => (
-              <li key={l._id} className="flex items-center justify-between">
+            {(locations ?? []).map((l, idx) => (
+              <li key={l._id} className="space-y-2">
+                <div className="flex items-center justify-between">
                 <span>{l.name}</span>
                 <span className="flex items-center gap-2">
                   <Badge variant="secondary">{l.sortOrder}</Badge>
+                  <Button
+                    type="button" variant="outline" size="sm"
+                    onClick={() => {
+                      setEditingLocId(editingLocId === l._id ? null : l._id);
+                      setLocEditName(l.name);
+                    }}
+                  >
+                    {t("rename")}
+                  </Button>
+                  <Button
+                    type="button" variant="outline" size="sm"
+                    disabled={idx === 0}
+                    aria-label={t("moveUp")}
+                    onClick={async () => {
+                      const prev = (locations ?? [])[idx - 1];
+                      if (!prev) return;
+                      try {
+                        await upsertLocation({ id: l._id, formId, name: l.name, sortOrder: prev.sortOrder });
+                        await upsertLocation({ id: prev._id, formId, name: prev.name, sortOrder: l.sortOrder });
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Failed");
+                      }
+                    }}
+                  >
+                    ↑
+                  </Button>
+                  <Button
+                    type="button" variant="outline" size="sm"
+                    disabled={idx === (locations ?? []).length - 1}
+                    aria-label={t("moveDown")}
+                    onClick={async () => {
+                      const next = (locations ?? [])[idx + 1];
+                      if (!next) return;
+                      try {
+                        await upsertLocation({ id: l._id, formId, name: l.name, sortOrder: next.sortOrder });
+                        await upsertLocation({ id: next._id, formId, name: next.name, sortOrder: l.sortOrder });
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Failed");
+                      }
+                    }}
+                  >
+                    ↓
+                  </Button>
                   <ConfirmDeleteButton
                     label={adminT("delete")}
                     confirmLabel={adminT("confirmDelete")}
@@ -154,6 +214,33 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                     }}
                   />
                 </span>
+                </div>
+                {editingLocId === l._id ? (
+                  <form
+                    className="flex gap-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!locEditName.trim()) return;
+                      try {
+                        await upsertLocation({ id: l._id, formId, name: locEditName.trim(), sortOrder: l.sortOrder });
+                        setEditingLocId(null);
+                        toast.success(adminT("saved"));
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Failed");
+                      }
+                    }}
+                  >
+                    <Input
+                      value={locEditName}
+                      onChange={(e) => setLocEditName(e.target.value)}
+                      aria-label={t("rename")}
+                    />
+                    <Button type="submit" size="sm">{t("save")}</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setEditingLocId(null)}>
+                      {t("cancel")}
+                    </Button>
+                  </form>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -193,15 +280,33 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
         <CardContent className="space-y-4">
           <ul className="space-y-2 text-sm">
             {(staff ?? []).map((s) => (
-              <li key={s._id} className="flex items-center justify-between rounded-lg border px-3 py-2">
+              <li key={s._id} className="space-y-3 rounded-lg border px-3 py-2">
+                <div className="flex items-center justify-between">
                 <span>
                   {[s.name ?? "", s.email ?? ""].join(" ").trim() || String(s.userId)}{" "}
                   <Badge variant="secondary">{staffRoleLabel(s.role)}</Badge>{" "}
-                  {!s.active ? <Badge variant="outline">{t("active")}: off</Badge> : null}{" "}
+                  {!s.active ? <Badge variant="outline">{t("inactive")}</Badge> : null}{" "}
                   <span className="text-xs text-muted-foreground">
                     {s.allowedActions.map(actionLabel).join(", ")}
                   </span>
                 </span>
+                <span className="flex items-center gap-2">
+                  <Button
+                    type="button" variant="outline" size="sm"
+                    onClick={() => {
+                      if (editingStaffId === s._id) {
+                        setEditingStaffId(null);
+                        return;
+                      }
+                      setEditingStaffId(s._id);
+                      setEditRole(s.role);
+                      setEditActions(s.allowedActions);
+                      setEditLocIds(s.allowedLocationIds);
+                      setEditActive(s.active);
+                    }}
+                  >
+                    {t("editStaff")}
+                  </Button>
                 <ConfirmDeleteButton
                   label={t("removeStaff")}
                   confirmLabel={adminT("confirmDelete")}
@@ -214,6 +319,67 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                     }
                   }}
                 />
+                </span>
+                </div>
+                {editingStaffId === s._id ? (
+                  <form
+                    className="space-y-3 border-t pt-3"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      try {
+                        await upsertStaff({
+                          id: s._id,
+                          userId: s.userId,
+                          formId,
+                          role: editRole,
+                          allowedActions: editActions as never,
+                          allowedLocationIds: editLocIds as Id<"formLocations">[],
+                          active: editActive,
+                        });
+                        setEditingStaffId(null);
+                        toast.success(adminT("saved"));
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Failed");
+                      }
+                    }}
+                  >
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor={`edit-role-${s._id}`}>{t("staffLead")}/{t("staffOperator")}</Label>
+                        <Select value={editRole} onValueChange={(v) => setEditRole(v as StaffRole)}>
+                          <SelectTrigger id={`edit-role-${s._id}`}><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="operator">{t("staffOperator")}</SelectItem>
+                            <SelectItem value="lead">{t("staffLead")}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <label className="flex items-center gap-2 self-end text-sm" htmlFor={`edit-active-${s._id}`}>
+                        <Checkbox
+                          id={`edit-active-${s._id}`}
+                          checked={editActive}
+                          onCheckedChange={(c) => setEditActive(c === true)}
+                        />
+                        {t("active")}
+                      </label>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>{t("allowedActions")}</Label>
+                      {actionCheckboxes(editActions, (u) => setEditActions(u(editActions)), `edit-${s._id}-action`)}
+                    </div>
+                    <div className="space-y-2">
+                      <Label>{t("locationsTitle")}</Label>
+                      {locationCheckboxes(editLocIds, (u) => setEditLocIds(u(editLocIds)), `edit-${s._id}-loc`)}
+                      <p className="text-xs text-muted-foreground">{t("allStationsHint")}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="submit" size="sm">{t("save")}</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setEditingStaffId(null)}>
+                        {t("cancel")}
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -270,6 +436,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
               <div className="space-y-2">
                 <Label>{t("locationsTitle")}</Label>
                 {locationCheckboxes(locIds, (u) => setLocIds(u(locIds)), "assign-loc")}
+                <p className="text-xs text-muted-foreground">{t("allStationsHint")}</p>
               </div>
               <Button type="submit" size="sm">{t("saveStaff")}</Button>
             </form>
@@ -326,9 +493,55 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
             <div className="space-y-2">
               <Label>{t("locationsTitle")}</Label>
               {locationCheckboxes(inviteLocIds, (u) => setInviteLocIds(u(inviteLocIds)), "invite-loc")}
+              <p className="text-xs text-muted-foreground">{t("allStationsHint")}</p>
             </div>
             <Button type="submit" size="sm">{t("inviteOperator")}</Button>
           </form>
+
+          {pendingInvites && pendingInvites.length > 0 ? (
+            <div className="space-y-2 border-t pt-4">
+              <p className="text-sm font-medium">{t("pendingInvites")}</p>
+              <ul className="space-y-2 text-sm">
+                {pendingInvites.map((inv) => (
+                  <li key={inv._id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                    <span>
+                      {inv.email}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        {formatDateTime(inv.expiresAt, locale)}
+                      </span>
+                    </span>
+                    <span className="flex gap-2">
+                      <Button
+                        type="button" variant="outline" size="sm"
+                        onClick={async () => {
+                          try {
+                            await resendOperatorInvite({ id: inv._id });
+                            toast.success(adminT("saved"));
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : "Failed");
+                          }
+                        }}
+                      >
+                        {t("resendInvite")}
+                      </Button>
+                      <ConfirmDeleteButton
+                        label={t("revokeInvite")}
+                        confirmLabel={adminT("confirmDelete")}
+                        onConfirm={async () => {
+                          try {
+                            await revokeOperatorInvite({ id: inv._id });
+                            toast.success(adminT("saved"));
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : "Failed");
+                          }
+                        }}
+                      />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

@@ -24,6 +24,24 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // usePathname returns the LOCALIZED pathname (/acara/...), while link
+  // hrefs are internal (/events). Map the first segment back so active
+  // styling and aria-current work in both locales, including details.
+  const SEGMENT_TO_INTERNAL: Record<string, string> = {
+    acara: "events",
+    ekskul: "clubs",
+    komunitas: "communities",
+    tentang: "about",
+    kontak: "contact",
+  };
+  const firstSegment = pathname.split("/").filter(Boolean)[0] ?? "";
+  const currentInternal = SEGMENT_TO_INTERNAL[firstSegment] ?? firstSegment;
+  const isActive = (href: string) => {
+    if (href === "/") return pathname === "/";
+    const internal = href.replace(/^\//, "");
+    return currentInternal === internal;
+  };
+
   const links = [
     { href: "/" as const, label: t("home") },
     { href: "/sekbid" as const, label: t("council") },
@@ -71,9 +89,10 @@ export function SiteHeader() {
             <Link
               key={l.href}
               href={l.href}
+              aria-current={isActive(l.href) ? "page" : undefined}
               className={cn(
                 "text-sm font-medium transition-colors",
-                pathname === l.href
+                isActive(l.href)
                   ? "text-navy-700 dark:text-navy-300"
                   : !scrolled
                     ? "text-white/85 hover:text-white"
@@ -121,10 +140,11 @@ export function SiteHeader() {
               <li key={l.href}>
                 <Link
                   href={l.href}
+                  aria-current={isActive(l.href) ? "page" : undefined}
                   onClick={() => setOpen(false)}
                   className={cn(
                     "block rounded-md px-3 py-2 text-sm font-medium",
-                    pathname === l.href
+                    isActive(l.href)
                       ? "bg-navy-700 text-white"
                       : "hover:bg-muted",
                   )}

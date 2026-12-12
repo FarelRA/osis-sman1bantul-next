@@ -106,15 +106,13 @@ export const claimRole = mutation({
   returns: roleValidator,
   handler: async (ctx) => {
     const profile = await requireSignedIn(ctx);
-    if (profile.role !== "pending") return profile.role;
-
     const emailRaw = await primaryEmail(ctx, profile._id);
     if (emailRaw === null) return profile.role;
     const email = normalizeEmail(emailRaw);
     const now = Date.now();
 
     const adminEmail = normalizeEmail(env.ADMIN_EMAIL);
-    if (email === adminEmail) {
+    if (profile.role === "pending" && email === adminEmail) {
       await ctx.db.patch(profile._id, {
         role: "site_admin",
         name: profile.name ?? env.ADMIN_NAME,
@@ -129,29 +127,45 @@ export const claimRole = mutation({
     const invite =
       inviteRows.find((r) => r.acceptedAt === undefined && r.expiresAt > now) ?? null;
     if (invite !== null) {
+      // Operator invites may add a form assignment to an account that is
+      // already an operator (of another form); other invites only claim
+      // from pending.
+      if (invite.role !== "operator" && profile.role !== "pending") {
+        return profile.role;
+      }
       await ctx.db.patch(invite._id, {
         acceptedAt: now,
         acceptedUserId: profile._id,
       });
-      await ctx.db.patch(profile._id, { role: invite.role });
       if (invite.role === "operator" && invite.operatorFormId) {
+        if (profile.role !== "operator") {
+          await ctx.db.patch(profile._id, { role: "operator" });
+        }
         const existing = await ctx.db
           .query("formStaff")
           .withIndex("by_form_user", (q) =>
             q.eq("formId", invite.operatorFormId as Id<"forms">).eq("userId", profile._id),
           )
           .unique();
+        const fields = {
+          role: invite.operatorStaffRole ?? "operator",
+          allowedActions: invite.operatorAllowedActions ?? [],
+          allowedLocationIds: invite.operatorAllowedLocationIds ?? [],
+          active: true,
+        };
         if (existing === null) {
           await ctx.db.insert("formStaff", {
             formId: invite.operatorFormId,
             userId: profile._id,
-            role: invite.operatorStaffRole ?? "operator",
-            allowedActions: invite.operatorAllowedActions ?? [],
-            allowedLocationIds: invite.operatorAllowedLocationIds ?? [],
-            active: true,
+            ...fields,
           });
+        } else {
+          // Repair stale/inactive rows instead of leaving the user locked out.
+          await ctx.db.patch(existing._id, fields);
         }
+        return "operator" as const;
       }
+      await ctx.db.patch(profile._id, { role: invite.role });
       return invite.role;
     }
     return profile.role;
@@ -209,6 +223,15 @@ export const setUserRole = mutation({
       throw new Error("You cannot demote yourself");
     }
     await ctx.db.patch(userId, { role });
+    if (role !== "operator") {
+      const staffRows = await ctx.db
+        .query("formStaff")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect();
+      for (const row of staffRows) {
+        if (row.active) await ctx.db.patch(row._id, { active: false });
+      }
+    }
     return null;
   },
 });
@@ -354,6 +377,12 @@ export const createInvite = mutation({
       if (!operatorFormId) throw new Error("Operator invites need a form");
       if ((await ctx.db.get("forms", operatorFormId)) === null) {
         throw new Error("Form not found");
+      }
+      for (const locationId of operatorAllowedLocationIds ?? []) {
+        const loc = await ctx.db.get("formLocations", locationId);
+        if (!loc || loc.formId !== operatorFormId) {
+          throw new Error("Allowed location does not belong to this form");
+        }
       }
     }
     const inviteId = await ctx.db.insert("invites", {

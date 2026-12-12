@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  ConfirmDeleteButton,
   FormSection,
   LocaleTabsList,
   SwitchField,
@@ -229,6 +230,7 @@ export function FormsDashboard() {
   });
   const upsert = useMutation(api.forms.forms.upsertForm);
   const setStatus = useMutation(api.forms.forms.setFormStatus);
+  const deleteForm = useMutation(api.forms.forms.deleteForm);
 
   const [selectedId, setSelectedId] = useState<Id<"forms"> | "new" | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -371,6 +373,19 @@ export function FormsDashboard() {
                   <QrCode className="mr-1 size-4" /> {operatorT("console")}
                 </Link>
               </Button>
+              <ConfirmDeleteButton
+                label={t("deleteForm")}
+                confirmLabel={t("deleteFormConfirm")}
+                onConfirm={async () => {
+                  try {
+                    await deleteForm({ id: f._id });
+                    if (selectedId === f._id) setSelectedId(null);
+                    toast.success(common("save"));
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Failed");
+                  }
+                }}
+              />
             </span>
           </div>
         ))}
@@ -394,7 +409,7 @@ export function FormsDashboard() {
               openField={openField}
               setOpenField={setOpenField}
             />
-            <SettingsSection key={selectedId ?? "new"} form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} />
+            <SettingsSection key={selectedId ?? "new"} form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} selectedId={selectedId} />
             <Button onClick={save}>{t("saveForm")}</Button>
           </TabsContent>
           <TabsContent value="preview" className="space-y-4 pt-4">
@@ -961,10 +976,12 @@ function SettingsSection({
   form,
   setForm,
   isSiteAdmin,
+  selectedId,
 }: {
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
   isSiteAdmin: boolean;
+  selectedId: Id<"forms"> | "new" | null;
 }) {
   const t = useTranslations("Forms");
   const s = form.settings;
@@ -1036,6 +1053,12 @@ function SettingsSection({
             ))}
           </div>
         </div>
+        <SwitchField
+          id="set-merch"
+          label={t("merchEnabled")}
+          checked={s.merchEnabled !== false}
+          onCheckedChange={(v) => setSettings({ merchEnabled: v })}
+        />
       </FormSection>
 
       <FormSection title={t("documentVerification")}>
@@ -1062,7 +1085,7 @@ function SettingsSection({
         ) : null}
       </FormSection>
 
-      <PaymentSection form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} />
+      <PaymentSection form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} formId={selectedId !== "new" && selectedId !== null ? selectedId : undefined} />
       <AssignmentSection form={form} setForm={setForm} />
     </div>
   );
@@ -1072,13 +1095,17 @@ function PaymentSection({
   form,
   setForm,
   isSiteAdmin,
+  formId,
 }: {
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
   isSiteAdmin: boolean;
+  formId?: Id<"forms">;
 }) {
   const t = useTranslations("Forms");
   const { upload } = useMediaUpload();
+  const generateFormPdfUrl = useMutation(api.media.generateFormPdfUploadUrl);
+  const setEventPdf = useMutation(api.media.setEventPdf);
   const [pdfBusy, setPdfBusy] = useState(false);
   const s = form.settings;
   const payment = s.payment;
@@ -1091,10 +1118,8 @@ function PaymentSection({
       },
     }));
   const pdfUrl = useQuery(
-    api.media.getUrl,
-    isSiteAdmin && payment?.eventPdfStorageId
-      ? { storageId: payment.eventPdfStorageId }
-      : "skip",
+    api.media.formPdfUrl,
+    formId && payment?.eventPdfStorageId ? { formId } : "skip",
   );
 
   return (
@@ -1179,7 +1204,7 @@ function PaymentSection({
                   </Button>
                 </>
               ) : null}
-              {isSiteAdmin ? (
+              {isSiteAdmin || formId ? (
                 <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
                   {pdfBusy ? "…" : t("uploadEventPdf")}
                   <input
@@ -1194,8 +1219,23 @@ function PaymentSection({
                       if (!file) return;
                       setPdfBusy(true);
                       try {
-                        const storageId = await upload(file);
-                        setPayment({ eventPdfStorageId: storageId });
+                        if (isSiteAdmin) {
+                          const storageId = await upload(file);
+                          setPayment({ eventPdfStorageId: storageId });
+                        } else if (formId) {
+                          const url = await generateFormPdfUrl({ formId });
+                          const res = await fetch(url, {
+                            method: "POST",
+                            headers: { "Content-Type": file.type || "application/pdf" },
+                            body: file,
+                          });
+                          if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+                          const { storageId } = (await res.json()) as {
+                            storageId: Id<"_storage">;
+                          };
+                          await setEventPdf({ formId, storageId });
+                          setPayment({ eventPdfStorageId: storageId });
+                        }
                       } catch (err) {
                         toast.error(err instanceof Error ? err.message : "Failed");
                       } finally {
@@ -1204,7 +1244,9 @@ function PaymentSection({
                     }}
                   />
                 </label>
-              ) : null}
+              ) : (
+                <span className="text-xs text-muted-foreground">{t("pdfSaveFirst")}</span>
+              )}
             </div>
           </div>
         </div>

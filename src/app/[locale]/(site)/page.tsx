@@ -19,16 +19,39 @@ export default async function HomePage({
   setRequestLocale(locale);
   const t = await getTranslations("Home2");
   const nav = await getTranslations("Nav");
+  const orgT = await getTranslations("Organizations");
 
-  const [settings, events, divisions, clubs, communities, posts, allEvents] = await Promise.all([
-    serverQuery(api.content.site.getPublic, { locale }).catch(() => null),
-    serverQuery(api.content.events.listPublic, { locale, upcomingOnly: true }).catch(() => []),
-    serverQuery(api.content.divisions.listPublic, { locale }).catch(() => []),
-    serverQuery(api.content.organizations.listPublic, { locale, kind: "club" }).catch(() => []),
-    serverQuery(api.content.organizations.listPublic, { locale, kind: "community" }).catch(() => []),
-    serverQuery(api.content.posts.listPublic, { locale }).catch(() => []),
-    serverQuery(api.content.events.listPublic, { locale }).catch(() => []),
-  ]);
+  const [settings, eventsRaw, divisionsRaw, clubsRaw, communitiesRaw, posts, allEventsRaw] =
+    await Promise.all([
+      serverQuery(api.content.site.getPublic, { locale }).catch(() => null),
+      serverQuery(api.content.events.listPublic, { locale, upcomingOnly: true }).catch(() => null),
+      serverQuery(api.content.divisions.listPublic, { locale }).catch(() => null),
+      serverQuery(api.content.organizations.listPublic, { locale, kind: "club" }).catch(() => null),
+      serverQuery(api.content.organizations.listPublic, { locale, kind: "community" }).catch(() => null),
+      serverQuery(api.content.posts.listPublic, { locale }).catch(() => []),
+      serverQuery(api.content.events.listPublic, { locale }).catch(() => null),
+    ]);
+  const events = eventsRaw ?? [];
+  const divisions = divisionsRaw ?? [];
+  const clubs = clubsRaw ?? [];
+  const communities = communitiesRaw ?? [];
+  const allEvents = allEventsRaw ?? [];
+  // Stats are only rendered for queries that succeeded, so a backend
+  // hiccup can never masquerade as a genuine "0" count.
+  const statItems = [
+    ...(divisionsRaw !== null
+      ? [
+          { label: t("statsDepartments"), value: divisions.filter((d) => d.kind !== "core").length },
+          { label: t("statsMembers"), value: divisions.reduce((n, d) => n + d.members.length, 0) },
+        ]
+      : []),
+    ...(allEventsRaw !== null
+      ? [{ label: t("statsEvents"), value: allEvents.length }]
+      : []),
+    ...(clubsRaw !== null && communitiesRaw !== null
+      ? [{ label: t("statsClubsComms"), value: clubs.length + communities.length }]
+      : []),
+  ];
 
   const heroEvent = events[0];
   const core = divisions.filter((d) => d.kind === "core");
@@ -87,6 +110,11 @@ export default async function HomePage({
                       <Image src={(d.imageUrl ?? d.teamPhotoUrl) as string} alt={d.name} fill className="object-cover" sizes="(max-width: 768px) 100vw, 400px" />
                     </div>
                   ) : null}
+                  {d.imageUrl && d.teamPhotoUrl && d.imageUrl !== d.teamPhotoUrl ? (
+                    <div className="relative aspect-[16/8] w-full border-t">
+                      <Image src={d.teamPhotoUrl} alt={d.name} fill className="object-cover" sizes="(max-width: 768px) 100vw, 400px" />
+                    </div>
+                  ) : null}
                   <div className="p-5">
                     <p className="font-semibold">{d.name}</p>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -96,19 +124,19 @@ export default async function HomePage({
                 </div>
               ))}
             </div>
-            <div className="mt-8 grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
-              {[
-                { label: t("statsDepartments"), value: divisions.length },
-                { label: t("statsMembers"), value: divisions.reduce((n, d) => n + d.members.length, 0) },
-                { label: t("statsEvents"), value: allEvents.length },
-                { label: t("statsClubsComms"), value: clubs.length + communities.length },
-              ].map((s) => (
-                <div key={s.label} className="rounded-xl border bg-background px-4 py-5">
-                  <p className="text-2xl font-bold tabular-nums">{s.value}+</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{s.label}</p>
-                </div>
-              ))}
-            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {statItems.length > 0 ? (
+        <section className="mx-auto w-full max-w-6xl px-4 py-10">
+          <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
+            {statItems.map((s) => (
+              <div key={s.label} className="rounded-xl border bg-background px-4 py-5">
+                <p className="text-2xl font-bold tabular-nums">{s.value}+</p>
+                <p className="mt-1 text-sm text-muted-foreground">{s.label}</p>
+              </div>
+            ))}
           </div>
         </section>
       ) : null}
@@ -126,7 +154,7 @@ export default async function HomePage({
         ) : (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {events.slice(0, 3).map((e) => (
-              <EventCard key={e.id} slug={e.slug} title={e.title} description={e.description} date={e.date} location={e.location} imageUrl={e.imageUrl} locale={locale} />
+              <EventCard key={e.id} slug={e.slug} title={e.title} description={e.description} date={e.date} location={e.location} imageUrl={e.imageUrl} locale={locale} readMoreLabel={t("joinEvent")} />
             ))}
           </div>
         )}
@@ -143,7 +171,7 @@ export default async function HomePage({
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {clubs.slice(0, 4).map((c) => (
-              <OrganizationCard key={c.id} kind="club" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} membersNote={c.membersNote} readMoreLabel={t("readMore")} />
+              <OrganizationCard key={c.id} kind="club" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} membersNote={c.membersNote} category={c.category} memberCount={c.memberCount} membersLabel={orgT("membersLabel")} readMoreLabel={t("readMore")} />
             ))}
           </div>
         </section>
@@ -160,7 +188,7 @@ export default async function HomePage({
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {communities.slice(0, 4).map((c) => (
-              <OrganizationCard key={c.id} kind="community" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} membersNote={c.membersNote} readMoreLabel={t("readMore")} />
+              <OrganizationCard key={c.id} kind="community" slug={c.slug} name={c.name} description={c.description} imageUrl={c.logoUrl ?? c.imageUrl} tagline={c.tagline} membersNote={c.membersNote} category={c.category} memberCount={c.memberCount} membersLabel={orgT("membersLabel")} readMoreLabel={t("readMore")} />
             ))}
           </div>
         </section>

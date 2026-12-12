@@ -98,10 +98,12 @@ export const runStudentIdVerification = internalAction({
   args: { registrationId: v.id("registrations") },
   returns: v.null(),
   handler: async (ctx, { registrationId }) => {
+    let expectedStorageId: Id<"_storage"> | undefined;
     const fail = async (message: string) => {
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
         kind: "student_id",
+        expectedStorageId,
         outcome: { status: "error", message: message.slice(0, 300) },
       });
     };
@@ -117,6 +119,7 @@ export const runStudentIdVerification = internalAction({
         { registrationId },
       );
       if (!reg?.documentStorageId) throw new Error("No document uploaded");
+      expectedStorageId = reg.documentStorageId;
       // Identity name comes from the registration identity (derived from
       // the form's configured identityFieldKeys at save time), so custom
       // field keys work; legacy full_name/name keys are only a fallback.
@@ -139,6 +142,7 @@ export const runStudentIdVerification = internalAction({
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
         kind: "student_id",
+        expectedStorageId,
         outcome: {
           status: "scored",
           result: {
@@ -169,10 +173,12 @@ export const runPaymentVerification = internalAction({
   args: { registrationId: v.id("registrations") },
   returns: v.null(),
   handler: async (ctx, { registrationId }) => {
+    let expectedStorageId: Id<"_storage"> | undefined;
     const fail = async (message: string) => {
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
         kind: "payment",
+        expectedStorageId,
         outcome: { status: "error", message: message.slice(0, 300) },
       });
     };
@@ -188,6 +194,7 @@ export const runPaymentVerification = internalAction({
         { registrationId },
       );
       if (!reg?.paymentProofStorageId) throw new Error("No payment proof uploaded");
+      expectedStorageId = reg.paymentProofStorageId;
       const accounts = reg.bankAccounts
         .map((a, i) => `${i + 1}. ${a.bankName} - ${a.accountNumber} - ${a.accountHolder}`)
         .join("\n");
@@ -200,6 +207,7 @@ export const runPaymentVerification = internalAction({
       await ctx.runMutation(internal.registrations.internal.applyAiResult, {
         registrationId,
         kind: "payment",
+        expectedStorageId,
         outcome: {
           status: "scored",
           result: {

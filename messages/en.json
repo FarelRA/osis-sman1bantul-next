@@ -17,7 +17,10 @@
     "edit": "Edit",
     "search": "Search",
     "menu": "Menu",
-    "close": "Close"
+    "close": "Close",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System"
   },
   "Nav": {
     "home": "Home",
@@ -93,7 +96,8 @@
     "errPasswordTooShort": "Password must be at least {min} characters.",
     "errWrongPassword": "Incorrect password.",
     "passwordMinHint": "At least 8 characters.",
-    "passkeyRemoved": "Passkey removed"
+    "passkeyRemoved": "Passkey removed",
+    "retry": "Retry"
   },
   "Pending": {
     "title": "Waiting for an admin",
@@ -134,7 +138,7 @@
     "title": "About OSIS",
     "vision": "Vision",
     "mission": "Mission",
-    "activities": "Activities",
+    "activities": "What we do",
     "getInvolved": "Get involved",
     "getInvolvedText": "Meet the council members and divisions on the structure page."
   },
@@ -152,7 +156,8 @@
       "coordinator": "Coordinator",
       "member": "Member"
     },
-    "members": "Members"
+    "members": "Members",
+    "teamPhoto": "Team photo"
   },
   "Events": {
     "title": "Events",
@@ -161,7 +166,8 @@
     "noEvents": "No events yet.",
     "backToEvents": "Back to events",
     "register": "Register for this event",
-    "searchPlaceholder": "Search events…"
+    "searchPlaceholder": "Search events…",
+    "noResults": "No results for this search."
   },
   "Rsvp": {
     "title": "RSVP",
@@ -177,7 +183,16 @@
     "sent": "Thank you! Your RSVP was recorded.",
     "phoneRequired": "WhatsApp number is required for attendees.",
     "nameRequired": "Name is required.",
-    "genericError": "Something went wrong. Please try again."
+    "genericError": "Something went wrong. Please try again.",
+    "generation": "OSIS generation",
+    "addRsvp": "Add RSVP",
+    "edit": "Edit",
+    "checkedInAt": "Checked in",
+    "checkedOutAt": "Checked out",
+    "checkIn": "Check in",
+    "checkOut": "Check out",
+    "notYet": "Not yet",
+    "saveRsvp": "Save RSVP"
   },
   "Organizations": {
     "clubsTitle": "Clubs",
@@ -189,20 +204,24 @@
     "joinTitle": "Registration is open",
     "joinText": "The registration form for this organization is currently open.",
     "joinButton": "Register now",
-    "searchPlaceholder": "Search clubs or communities…"
+    "searchPlaceholder": "Search clubs or communities…",
+    "membersLabel": "Members",
+    "noResults": "No results for this search."
   },
   "Blog": {
     "title": "Blog",
     "searchPlaceholder": "Search posts…",
     "noPosts": "No posts yet.",
     "backToBlog": "Back to blog",
-    "readMore": "Read more"
+    "readMore": "Read more",
+    "noResults": "No results for this search."
   },
   "Contact": {
     "title": "Get in touch",
     "subtitle": "Questions or suggestions? Reach us on social media.",
     "messageUs": "Message us",
-    "dmUs": "DM us on Instagram"
+    "dmUs": "DM us on Instagram",
+    "openProfile": "Open profile"
   },
   "Twibbon": {
     "title": "Twibbon",
@@ -219,7 +238,8 @@
     "composeFailed": "Could not compose the image. Try again.",
     "openExternalTitle": "Open in your browser",
     "openExternalBody": "Downloads do not work in this in-app browser. Copy the link and open it in Chrome or Safari.",
-    "copyUrl": "Copy link"
+    "copyUrl": "Copy link",
+    "copyFailed": "Copy failed. Please copy the text manually."
   },
   "Operator": {
     "title": "Operator Console",
@@ -267,7 +287,7 @@
     "deskHelp": "Upload the committee CSV. Columns: participant number, full name, desk number in column 5 when present.",
     "deskCount": "Desk rows stored: {count}",
     "deskImported": "Desk numbers updated",
-    "inviteNote": "Invites are not sent by system email. Share the registration link manually; operator access activates after email verification.",
+    "inviteNote": "The invite is sent by email. Operator access activates after the email is verified and the invite is claimed on first sign-in.",
     "deskNumber": "Desk number",
     "externalParticipantNumber": "Participant number",
     "ocrPhoto": "Student ID photo (OCR)",
@@ -284,7 +304,33 @@
     "removeStaff": "Remove from team",
     "locationsTitle": "Locations and stations",
     "locationName": "Location name",
-    "addLocation": "Add location"
+    "addLocation": "Add location",
+    "participantData": "Participant data",
+    "fileUploaded": "File uploaded",
+    "recentScans": "Recent actions",
+    "noStationsHint": "No stations yet for this form.",
+    "checkInAndMerch": "Check-in + merchandise",
+    "paymentProofAlt": "Payment proof",
+    "studentNumberLabel": "Student number",
+    "classLabel": "Class",
+    "gateLabel": "Gate",
+    "timeline": "Action history",
+    "merchDisabled": "Merchandise is disabled for this form.",
+    "verifiedCount": "Verified",
+    "feedOperatorPlaceholder": "Search operator name…",
+    "exportTruncated": "Export hit the 5000-row cap and may be truncated.",
+    "clearFilter": "Clear filter",
+    "editStaff": "Edit",
+    "cancel": "Cancel",
+    "inactive": "Inactive",
+    "resendInvite": "Resend",
+    "revokeInvite": "Revoke",
+    "pendingInvites": "Pending invites",
+    "moveUp": "Up",
+    "moveDown": "Down",
+    "rename": "Station name",
+    "allStationsHint": "Leave empty for access to all stations.",
+    "save": "Save"
   },
   "Admin": {
     "dashboard": "Dashboard",
@@ -332,7 +378,7 @@
     "kind": "Kind",
     "club": "Club",
     "community": "Community",
-    "activities": "Activities (one per line)",
+    "activities": "Activities",
     "socials": "Social links (Label|URL per line)",
     "sortOrder": "Sort order",
     "members": "Members",
@@ -417,7 +463,26 @@
     "whatsappUrl": "WhatsApp URL",
     "lastSignIn": "Last sign-in",
     "path": "Path",
-    "views": "Views"
+    "views": "Views",
+    "sortNameDesc": "Name Z-A",
+    "sortBy": "Sort by",
+    "searchHint": "Code, name, or number…",
+    "duplicatesHint": "same phone/email/student number",
+    "confirmReject": "Reject this registration? Its status will become rejected.",
+    "manualPartialHint": "Partial data can be saved; the registrant can complete files later via an admin link.",
+    "exportTruncated": "Export hit the 5000-row cap and may be truncated.",
+    "signedOutBody": "Your session has ended or you are not signed in. Sign in again to open the dashboard.",
+    "chooseFromLibrary": "Choose from library",
+    "librarySearch": "Search file name…",
+    "noMediaFound": "No matching files.",
+    "uploadFailed": "Upload failed",
+    "genericError": "Something went wrong. Please try again.",
+    "publishedAt": "Publish date",
+    "memberCount": "Member count",
+    "addActivity": "Add activity",
+    "activityTitle": "Activity title",
+    "activityDescription": "Activity description",
+    "range365Days": "365 days"
   },
   "Forms": {
     "title": "Forms",
@@ -494,7 +559,11 @@
     "dragStep": "Drag step",
     "dragField": "Drag field",
     "deleteStep": "Delete step",
-    "stepTitle": "Step title"
+    "stepTitle": "Step title",
+    "merchEnabled": "Merchandise enabled",
+    "pdfSaveFirst": "Save the form first, then upload the guide PDF.",
+    "deleteForm": "Delete form",
+    "deleteFormConfirm": "Delete this form? Only works for forms without registrations."
   },
   "Register": {
     "steps": "Step",
@@ -579,6 +648,8 @@
     "approve": "Approve",
     "reject": "Reject",
     "approveDone": "Approved",
-    "rejectDone": "Rejected"
+    "rejectDone": "Rejected",
+    "autosaveFailed": "Your draft could not be saved automatically. Your latest changes are not on the server yet.",
+    "restoreFailed": "This restore link is invalid, expired, or already used. Ask an admin for a new link, or start a new registration."
   }
 }

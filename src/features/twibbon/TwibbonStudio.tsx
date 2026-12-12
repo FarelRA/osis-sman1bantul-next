@@ -30,6 +30,8 @@ export function TwibbonStudio({
   const [areaPixels, setAreaPixels] = useState<Area | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const fileName = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "twibbon"}.png`;
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [isWebview] = useState(
@@ -84,11 +86,17 @@ export function TwibbonStudio({
       ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
       const url = canvas.toDataURL("image/png");
       setResultUrl(url);
-      // One-click download on compose (preview below stays for re-download).
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "twibbon.png";
-      a.click();
+      // Best-effort one-click download; the explicit result link below
+      // remains the reliable path on browsers that block non-gesture
+      // downloads after async canvas work.
+      try {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        a.click();
+      } catch {
+        // The result link below still offers the download.
+      }
     } catch {
       setComposeError(t("composeFailed"));
     }
@@ -112,12 +120,25 @@ export function TwibbonStudio({
                 copiedTimer.current = setTimeout(() => setCopied(false), 2000);
               } catch {
                 setCopied(false);
+                setCopyFailed(true);
               }
             }}
           >
             {copied ? <Check className="mr-2 size-4" /> : <Copy className="mr-2 size-4" />}
             {copied ? t("copied") : t("copyUrl")}
           </Button>
+          <Input
+            readOnly
+            value={typeof window !== "undefined" ? window.location.href : ""}
+            aria-label={t("copyUrl")}
+            className="select-all font-mono text-xs"
+            onFocus={(e) => e.target.select()}
+          />
+          {copyFailed ? (
+            <p role="alert" className="text-sm text-destructive">
+              {t("copyFailed")}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
     );
@@ -139,6 +160,9 @@ export function TwibbonStudio({
               const file = e.target.files?.[0];
               if (!file) return;
               setResultUrl(null);
+              setCrop({ x: 0, y: 0 });
+              setZoom(1);
+              setAreaPixels(null);
               setPhotoUrl(URL.createObjectURL(file));
             }}
           />
@@ -201,10 +225,10 @@ export function TwibbonStudio({
               <img src={resultUrl} alt={t("download")} className="w-full rounded-lg" />
               <a
                 href={resultUrl}
-                download="twibbon.png"
+                download={fileName}
                 className="inline-flex items-center gap-2 text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"
               >
-                <Download className="size-4" /> twibbon.png
+                <Download className="size-4" /> {fileName}
               </a>
             </div>
           ) : null}
@@ -245,6 +269,7 @@ export function TwibbonStudio({
                   copiedTimer.current = setTimeout(() => setCopied(false), 2000);
                 } catch {
                   setCopied(false);
+                  setCopyFailed(true);
                 }
               }}
             >
@@ -255,6 +280,11 @@ export function TwibbonStudio({
               )}
               {copied ? t("copied") : t("copyCaption")}
             </Button>
+            {copyFailed ? (
+              <p role="alert" className="text-sm text-destructive">
+                {t("copyFailed")}
+              </p>
+            ) : null}
           </div>
         </CardContent>
       </Card>

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import { mutation, query } from "./_generated/server";
 import type { DataModel, Id } from "./_generated/dataModel";
-import { requireSiteAdmin } from "./lib/authz";
+import { requireFormAdminOrSite, requireSiteAdmin } from "./lib/authz";
 import {
   findUnusedStorageIds,
   getStorageMetadata,
@@ -49,12 +49,23 @@ export const registerAsset = mutation({
   returns: v.id("mediaAssets"),
   handler: async (ctx, { storageId, name, alt }) => {
     const me = await requireSiteAdmin(ctx);
+    const duplicate = await ctx.db
+      .query("mediaAssets")
+      .filter((q) => q.eq(q.field("storageId"), storageId))
+      .unique();
+    if (duplicate) {
+      throw new Error("This file is already in the media library");
+    }
     const meta = await getStorageMetadata(ctx, storageId);
     if (!meta) throw new Error("Uploaded file not found");
     const mime = meta.contentType ?? "";
     const allowed = ALLOWED_PREFIXES.some((p) => mime.startsWith(p));
     if (!allowed || meta.size > MAX_BYTES) {
-      await ctx.storage.delete(storageId);
+      // Only delete blobs nothing references: a rejected upload is ours,
+      // but a referenced blob (e.g. a public content image whose storage
+      // ID was passed in) must never be deleted by this path.
+      const refs = await storageReferenceCount(ctx, storageId);
+      if (refs === 0) await ctx.storage.delete(storageId);
       throw new Error(
         `File rejected: type=${mime || "unknown"} size=${meta.size}. Allowed: images/PDF up to 10MB.`,
       );
@@ -80,7 +91,7 @@ export const listAssets = query({
       .query("mediaAssets")
       .withIndex("by_created")
       .order("desc")
-      .take(200);
+      .take(search ? 2000 : 200);
     const out = [];
     for (const r of rows) {
       if (
@@ -153,17 +164,75 @@ export const deleteAsset = mutation({
     await requireSiteAdmin(ctx);
     const row = await ctx.db.get("mediaAssets", id);
     if (!row) return null;
-    // The library row itself counts as one reference; anything beyond
-    // that is live content (cover, frame, document, event PDF) that
-    // would break if the blob vanished.
+    // Library rows for this blob count as references too (legacy
+    // duplicates); anything beyond them is live content (cover, frame,
+    // document, event PDF) that would break if the blob vanished.
+    const aliases = await ctx.db
+      .query("mediaAssets")
+      .filter((q) => q.eq(q.field("storageId"), row.storageId))
+      .collect();
     const references = await storageReferenceCount(ctx, row.storageId);
-    if (references > 1) {
+    const external = references - aliases.length;
+    if (external > 0) {
       throw new Error(
-        `File is still used in ${references - 1} place(s). Remove those references first.`,
+        `File is still used in ${external} place(s). Remove those references first.`,
       );
     }
     await ctx.storage.delete(row.storageId);
-    await ctx.db.delete(id);
+    for (const alias of aliases) await ctx.db.delete(alias._id);
     return null;
+  },
+});
+
+/** Upload URL for a form guide PDF (site or form admins, for their forms). */
+export const generateFormPdfUploadUrl = mutation({
+  args: { formId: v.id("forms") },
+  returns: v.string(),
+  handler: async (ctx, { formId }) => {
+    await requireFormAdminOrSite(ctx);
+    const form = await ctx.db.get("forms", formId);
+    if (!form) throw new Error("Form not found");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Attach a guide PDF to a form's completion page (PDF only, max 10MB). */
+export const setEventPdf = mutation({
+  args: { formId: v.id("forms"), storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { formId, storageId }) => {
+    await requireFormAdminOrSite(ctx);
+    const form = await ctx.db.get("forms", formId);
+    if (!form) throw new Error("Form not found");
+    if (!form.settings.payment) {
+      throw new Error("Enable payment settings before attaching a guide PDF");
+    }
+    const meta = await getStorageMetadata(ctx, storageId);
+    if (!meta) throw new Error("Uploaded file not found");
+    const mime = meta.contentType ?? "";
+    if ((!meta.isFallback && mime !== "application/pdf") || meta.size > MAX_BYTES) {
+      const refs = await storageReferenceCount(ctx, storageId);
+      if (refs === 0) await ctx.storage.delete(storageId);
+      throw new Error("Guide must be a PDF under 10MB");
+    }
+    await ctx.db.patch(formId, {
+      settings: {
+        ...form.settings,
+        payment: { ...form.settings.payment, eventPdfStorageId: storageId },
+      },
+    });
+    return null;
+  },
+});
+
+/** Current guide PDF URL for the builder preview (form admins allowed). */
+export const formPdfUrl = query({
+  args: { formId: v.id("forms") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { formId }) => {
+    await requireFormAdminOrSite(ctx);
+    const form = await ctx.db.get("forms", formId);
+    const sid = form?.settings.payment?.eventPdfStorageId;
+    return sid ? await ctx.storage.getUrl(sid) : null;
   },
 });

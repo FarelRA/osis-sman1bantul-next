@@ -208,7 +208,7 @@ describe("applyAssignment", () => {
     expect(result.assignedClass).toBe(" Pertama");
   });
 
-  it("when every option is full, falls back to the full pool (overflow allowed)", async () => {
+  it("when every option is full, leaves the assignment empty instead of overflowing", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     const { t, formId, registrationId } = await seed({
       settings: {
@@ -227,8 +227,8 @@ describe("applyAssignment", () => {
       ],
     });
     const result = await apply(t, registrationId, formId);
-    expect(["A", "B"]).toContain(result.assignedClass);
-    expect(result.assignedGate).toBe("G");
+    expect(result.assignedClass).toBeUndefined();
+    expect(result.assignedGate).toBeUndefined();
   });
 
   it("excludes the registration itself from capacity counts", async () => {

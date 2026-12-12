@@ -18,6 +18,7 @@ export async function buildAlternates(
       new URL(p, origin.origin).toString(),
     ]),
   );
+  languages["x-default"] = (languages["id"] ?? languages[canonicalLocale]) as string;
   return { canonical: languages[canonicalLocale], languages };
 }
 

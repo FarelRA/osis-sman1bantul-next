@@ -95,7 +95,7 @@ const scored = (valid: boolean) => ({
   result: {
     valid,
     confidence: valid ? 97 : 41,
-    checks: { name_match: valid },
+    checks: { name_match: valid, amount_match: valid, account_match: valid },
     detected: { name: "Budi" },
     issues: valid ? [] : ["blurry photo"],
     model: "test-model",
@@ -218,7 +218,9 @@ describe("applyAiResult", () => {
     const reg = await regRow(t, registrationId);
     expect(reg?.status).toBe("in_progress");
     expect(reg?.currentStepIndex).toBe(0);
-    expect((await aiRows(t, registrationId))[0]?.status).toBe("passed");
+    const stale = (await aiRows(t, registrationId))[0];
+    expect(stale?.status).toBe("error");
+    expect(stale?.issues).toContain("stale verdict ignored");
   });
 
   it("failed verdict consumes one attempt and keeps the status below the cap", async () => {
@@ -324,5 +326,26 @@ describe("expiry internals", () => {
     expect((await regRow(t, b.registrationId))?.status).toBe("expired");
     const second = await t.mutation(internal.registrations.internal.expireStaleSweep, {});
     expect(second).toBe(0);
+  });
+});
+
+describe("stale verdict binding", () => {
+  it("a verdict for a replaced blob is ignored instead of advancing the stage", async () => {
+    const t = setup();
+    const { registrationId, docId } = await seed(t, {
+      status: "awaiting_payment_online",
+      currentStepIndex: 2,
+    });
+    await t.mutation(internal.registrations.internal.applyAiResult, {
+      registrationId,
+      kind: "payment",
+      expectedStorageId: docId,
+      outcome: scored(true),
+    });
+    const reg = await regRow(t, registrationId);
+    expect(reg?.status).toBe("awaiting_payment_online");
+    const rows = await aiRows(t, registrationId);
+    expect(rows[0]?.status).toBe("error");
+    expect(rows[0]?.issues).toContain("stale verdict ignored");
   });
 });

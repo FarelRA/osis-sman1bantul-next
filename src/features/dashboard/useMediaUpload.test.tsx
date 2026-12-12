@@ -20,7 +20,13 @@ vi.mock("convex/react", async () => {
     "media:registerAsset": mocks.registerAsset,
   };
   return {
-    useQuery: () => mocks.getUrl.current,
+    useQuery: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "media:getUrl") return mocks.getUrl.current;
+      if (name === "users:getMe") return { role: "site_admin" };
+      if (name === "media:listAssets") return [];
+      return undefined;
+    },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
   };
 });

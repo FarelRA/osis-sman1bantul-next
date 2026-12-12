@@ -28,23 +28,41 @@ export default async function ContactPage({
   const settings = await serverQuery(api.content.site.getPublic, { locale }).catch(() => null);
   const c = settings?.contact;
 
-  const handleFromUrl = (url: string, fallback: string) => {
+  const handleFromUrl = (
+    url: string,
+    fallback: string,
+    platform: "instagram" | "tiktok" | "facebook",
+  ) => {
     try {
-      const seg = new URL(url).pathname.split("/").filter(Boolean).at(-1);
-      return seg ? `@${seg}` : fallback;
+      const parsed = new URL(url);
+      const segments = parsed.pathname.split("/").filter(Boolean);
+      if (platform === "tiktok") {
+        const seg = segments.find((s) => s.startsWith("@")) ?? segments[0];
+        return seg && seg !== "t" ? `@${seg.replace(/^@/, "")}` : fallback;
+      }
+      if (platform === "facebook") {
+        if (parsed.pathname.includes("profile.php") || segments.length === 0) {
+          return fallback;
+        }
+        return segments[0]?.replace(/^@/, "") ?? fallback;
+      }
+      // Instagram: post/reel URLs (/p/<code>, /reel/<code>) are not handles.
+      const first = segments[0];
+      if (!first || ["p", "reel", "reels"].includes(first)) return fallback;
+      return `@${first.replace(/^@/, "")}`;
     } catch {
       return fallback;
     }
   };
   const cards = [
     c?.instagram
-      ? { title: "Instagram", desc: t("dmUs"), href: c.instagram, cta: handleFromUrl(c.instagram, "@sabaevent"), Icon: InstagramIcon }
+      ? { title: "Instagram", desc: t("dmUs"), href: c.instagram, cta: handleFromUrl(c.instagram, t("openProfile"), "instagram"), Icon: InstagramIcon }
       : null,
     c?.tiktok
-      ? { title: "TikTok", desc: t("dmUs"), href: c.tiktok, cta: handleFromUrl(c.tiktok, "@sabaevent"), Icon: Music2 }
+      ? { title: "TikTok", desc: t("dmUs"), href: c.tiktok, cta: handleFromUrl(c.tiktok, t("openProfile"), "tiktok"), Icon: Music2 }
       : null,
     c?.facebook
-      ? { title: "Facebook", desc: t("dmUs"), href: c.facebook, cta: handleFromUrl(c.facebook, "humas.sabayouth").replace(/^@/, ""), Icon: FacebookIcon }
+      ? { title: "Facebook", desc: t("dmUs"), href: c.facebook, cta: handleFromUrl(c.facebook, t("openProfile"), "facebook"), Icon: FacebookIcon }
       : null,
     c?.whatsapp
       ? { title: "WhatsApp", desc: t("messageUs"), href: c.whatsapp, cta: "WhatsApp", Icon: MessageCircle }

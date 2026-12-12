@@ -460,13 +460,26 @@ describe("operator backend branches", () => {
       allowedActions: ["payment"],
       allowedLocationIds: [],
     });
-    await lead.mutation(api.operator.operator.verifyPaymentManually, { registrationId: regId });
+    const { id: payRegId } = await insertRegistration(t, formId, {
+      code: "REG-PAY00001",
+      withProof: true,
+    });
+    await lead.mutation(api.operator.operator.verifyPaymentManually, {
+      registrationId: payRegId,
+      stationId: locId,
+    });
     await expect(
-      lead.mutation(api.operator.operator.verifyPaymentManually, { registrationId: regId }),
-    ).rejects.toThrow(/already finalized/);
+      lead.mutation(api.operator.operator.verifyPaymentManually, {
+        registrationId: payRegId,
+        stationId: locId,
+      }),
+    ).rejects.toThrow(/status does not allow|not awaiting payment/);
     await expect(
-      lead.mutation(api.operator.operator.denyPayment, { registrationId: regId }),
-    ).rejects.toThrow(/Only pending payments/);
+      lead.mutation(api.operator.operator.denyPayment, {
+        registrationId: payRegId,
+        stationId: locId,
+      }),
+    ).rejects.toThrow(/status does not allow|Only pending payments/);
   });
 
   it("locations are lead-managed; removeLocation cleans staff allowances", async () => {
@@ -508,7 +521,7 @@ describe("operator backend branches", () => {
       sortOrder: 1,
     });
     const { id: regId } = await insertRegistration(t, formId, { code: "REG-STAT0002" });
-    await admin.mutation(api.operator.operator.checkIn, { registrationId: regId });
+    await admin.mutation(api.operator.operator.checkIn, { registrationId: regId, stationId: locId });
     await admin.mutation(api.operator.operator.setLocation, { registrationId: regId, locationId: locId });
 
     const stats = await admin.query(api.operator.operator.getStats, { formId });
@@ -745,5 +758,320 @@ describe("operator backend remaining branches", () => {
     );
     expect(invites).toHaveLength(1);
     expect(invites[0]?._id).toBe(inviteId);
+  });
+});
+
+describe("reaudit hardening", () => {
+  it("station is required when the form defines locations; online verify needs a proof", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Gerbang 1",
+      sortOrder: 1,
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-HARD0001" });
+    await expect(
+      admin.mutation(api.operator.operator.checkIn, { registrationId: regId }),
+    ).rejects.toThrow(/Station is required/);
+    await expect(
+      admin.mutation(api.operator.operator.verifyPaymentManually, {
+        registrationId: regId,
+        stationId: locId,
+      }),
+    ).rejects.toThrow(/No payment proof uploaded/);
+  });
+
+  it("manual search matches middle words and never returns phone-prefix strangers", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    await insertRegistration(t, formId, { code: "REG-HARD0002", name: "Zulkifli Rahman" });
+    const byMiddle = await admin.query(api.operator.operator.searchParticipants, {
+      formId,
+      query: "rahman",
+    });
+    expect(byMiddle.map((p) => p.code)).toContain("REG-HARD0002");
+    const alphabetic = await admin.query(api.operator.operator.searchParticipants, {
+      formId,
+      query: "sa",
+    });
+    expect(alphabetic.map((p) => p.code)).not.toContain("REG-HARD0002");
+  });
+});
+
+describe("reaudit participant info and invites", () => {
+  it("getParticipantInfo returns values and the operator timeline", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-INFO0001" });
+    await admin.mutation(api.operator.operator.checkIn, { registrationId: regId });
+    const info = await admin.query(api.operator.operator.getParticipantInfo, {
+      formId,
+      registrationId: regId,
+    });
+    expect(info.participant.code).toBe("REG-INFO0001");
+    expect(info.participant.values.some((v) => v.value === "Peserta Uji")).toBe(true);
+    expect(info.operatorEvents.some((e) => e.type === "check_in")).toBe(true);
+  });
+
+  it("pending operator invites can be listed, resent, and revoked by a lead", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const inviteId = await admin.mutation(api.operator.operator.inviteOperator, {
+      formId,
+      email: "pending-op@example.com",
+      staffRole: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    const pending = await admin.query(api.operator.operator.listPendingInvites, { formId });
+    expect(pending.map((p) => p._id)).toContain(inviteId);
+    await admin.mutation(api.operator.operator.resendOperatorInvite, { id: inviteId });
+    const resent = await t.run(async (ctx) => ctx.db.get("invites", inviteId));
+    expect(resent?.expiresAt).toBeGreaterThan(Date.now());
+    await admin.mutation(api.operator.operator.revokeOperatorInvite, { id: inviteId });
+    const after = await admin.query(api.operator.operator.listPendingInvites, { formId });
+    expect(after.map((p) => p._id)).not.toContain(inviteId);
+  });
+});
+
+describe("reaudit operator branch guards", () => {
+  it("upsertLocation refuses to patch another form's location", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const foreign = await t.run(async (ctx) => {
+      const me = (await ctx.db.query("users").take(1))[0];
+      const otherFormId = await ctx.db.insert("forms", {
+        slug: "foreign-2",
+        title: { id: "Other" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("formLocations", { formId: otherFormId, name: "Asing", sortOrder: 1 });
+    });
+    await expect(
+      admin.mutation(api.operator.operator.upsertLocation, {
+        id: foreign,
+        formId,
+        name: "Bajakan",
+        sortOrder: 9,
+      }),
+    ).rejects.toThrow(/does not belong/);
+  });
+
+  it("check-in on an untouched in-progress registration is refused", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-GUARD001" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, { status: "in_progress" });
+    });
+    await expect(
+      admin.mutation(api.operator.operator.checkIn, { registrationId: regId }),
+    ).rejects.toThrow(/status does not allow/);
+  });
+
+  it("offline cash verification succeeds without an uploaded proof", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-CASH0001" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, {
+        status: "awaiting_payment_offline",
+        paymentMethod: "offline",
+        paymentProofStorageId: undefined,
+      });
+    });
+    const out = await admin.mutation(api.operator.operator.verifyPaymentManually, {
+      registrationId: regId,
+    });
+    expect(out.status).toBe("verified");
+  });
+
+  it("bulk exports are refused for single-action operators", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const op = await signInAsRole(t, "single@example.com", "operator");
+    const me = await op.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: me!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    await expect(
+      op.query(api.operator.operator.exportAttendees, { formId }),
+    ).rejects.toThrow(/Only admins or the form lead/);
+  });
+
+  it("desk import rejects oversized batches instead of truncating silently", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const rows = Array.from({ length: 5001 }, (_, i) => ({
+      name: `Peserta ${i}`,
+      participantNumber: "",
+      deskNumber: "",
+    }));
+    await expect(
+      admin.mutation(api.operator.operator.importDeskNumbers, { formId, rows }),
+    ).rejects.toThrow(/Too many rows/);
+  });
+});
+
+describe("reaudit operator action branches", () => {
+  it("denyPayment deletes the proof, keeps the registration awaiting, and records the note", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const { id: regId, storageId } = await insertRegistration(t, formId, {
+      code: "REG-DENY0001",
+      withProof: true,
+    });
+    const out = await admin.mutation(api.operator.operator.denyPayment, {
+      registrationId: regId,
+      note: "Bukti salah nominal",
+    });
+    expect(out.status).toBe("awaiting_payment_online");
+    expect(out.hasPaymentProof).toBe(false);
+    expect(await t.run(async (ctx) => ctx.storage.getUrl(storageId))).toBeNull();
+    const info = await admin.query(api.operator.operator.getParticipantInfo, {
+      formId,
+      registrationId: regId,
+    });
+    expect(info.operatorEvents.some((e) => e.type === "payment_denied" && e.note === "Bukti salah nominal")).toBe(true);
+  });
+
+  it("setLocation can clear a participant location", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId,
+      name: "Gerbang",
+      sortOrder: 1,
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-LOC00001" });
+    await admin.mutation(api.operator.operator.setLocation, {
+      registrationId: regId,
+      locationId: locId,
+    });
+    const cleared = await admin.mutation(api.operator.operator.setLocation, {
+      registrationId: regId,
+      locationId: null,
+    });
+    expect(cleared.currentLocationId).toBeNull();
+  });
+
+  it("broadcast posting by a non-lead operator is refused", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const op = await signInAsRole(t, "bcop@example.com", "operator");
+    const me = await op.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: me!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    await expect(
+      op.mutation(api.operator.operator.postBroadcast, { formId, message: "Halo" }),
+    ).rejects.toThrow(/Lead only/);
+  });
+
+  it("upsertStaff refuses to patch a staff row of another form", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const op = await signInAsRole(t, "xform@example.com", "operator");
+    const me = await op.query(api.users.getMe, {});
+    const staffId = await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: me!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    const otherFormId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "other-x",
+        title: { id: "Other" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await expect(
+      admin.mutation(api.operator.operator.upsertStaff, {
+        id: staffId,
+        formId: otherFormId,
+        userId: me!._id,
+        role: "lead",
+        allowedActions: ["check_in"],
+        allowedLocationIds: [],
+      }),
+    ).rejects.toThrow(/does not belong/);
+  });
+});
+
+describe("reaudit operator misc branches", () => {
+  it("merch is refused when the form disables merchandise", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    await t.run(async (ctx) => {
+      const form = await ctx.db.get("forms", formId);
+      await ctx.db.patch(formId, {
+        settings: { ...form!.settings, merchEnabled: false },
+      });
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-MERCH001" });
+    await expect(
+      admin.mutation(api.operator.operator.giveMerch, { registrationId: regId }),
+    ).rejects.toThrow(/not enabled/);
+  });
+
+  it("lookup returns null and search returns empty for short or unknown queries", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    expect(
+      await admin.query(api.operator.operator.lookup, { formId, code: "REG-NOPE0000" }),
+    ).toBeNull();
+    expect(
+      await admin.query(api.operator.operator.searchParticipants, { formId, query: "x" }),
+    ).toEqual([]);
+  });
+
+  it("setLocation refuses a location from another form", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const foreign = await t.run(async (ctx) => {
+      const me = (await ctx.db.query("users").take(1))[0];
+      const otherFormId = await ctx.db.insert("forms", {
+        slug: "foreign-3",
+        title: { id: "Other" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("formLocations", { formId: otherFormId, name: "Asing", sortOrder: 1 });
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-LOC00002" });
+    await expect(
+      admin.mutation(api.operator.operator.setLocation, {
+        registrationId: regId,
+        locationId: foreign,
+      }),
+    ).rejects.toThrow(/Invalid location/);
   });
 });

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   postBroadcast: vi.fn(),
   deleteBroadcast: vi.fn(),
   importDesk: vi.fn(),
+  fetchQuery: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -40,6 +41,7 @@ vi.mock("convex/react", async () => {
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
+    useConvex: () => ({ query: mocks.fetchQuery }),
   };
 });
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
@@ -83,6 +85,8 @@ beforeEach(() => {
   mocks.postBroadcast.mockResolvedValue("bc1");
   mocks.deleteBroadcast.mockResolvedValue(null);
   mocks.importDesk.mockResolvedValue({ imported: 2 });
+  mocks.fetchQuery.mockReset();
+  mocks.fetchQuery.mockResolvedValue([]);
 });
 
 afterEach(cleanup);
@@ -164,7 +168,7 @@ describe("OperatorConsole", () => {
         { participantNumber: "P-002", name: "Sari", deskNumber: "B3" },
       ],
     });
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Operator.deskImported);
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(`${idMessages.Operator.deskImported} (2)`);
   });
 });
 
@@ -178,5 +182,91 @@ describe("OperatorConsole feed and broadcast delete", () => {
     renderConsole();
     await user.click(screen.getByRole("button", { name: idMessages.Operator.deleteBroadcast }));
     await waitFor(() => expect(mocks.deleteBroadcast).toHaveBeenCalledWith({ id: "b1" }));
+  });
+});
+
+describe("OperatorConsole reaudit filters", () => {
+  it("renders the verified count from byStatus", () => {
+    mocks.staff.current = leadStaff;
+    mocks.broadcasts.current = [];
+    mocks.deskCount.current = 0;
+    mocks.stats.current = {
+      total: 20,
+      byStatus: { verified: 7 },
+      checkedIn: 5,
+      merchGiven: 3,
+      locations: [],
+      recentEvents: [],
+    };
+    renderConsole();
+    expect(screen.getByText(idMessages.Operator.verifiedCount)).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+  });
+
+  it("filters the feed by operator name and hides exports from non-leads", async () => {
+    mocks.staff.current = { isLead: false, allowedActions: ["check_in"], allowedLocationIds: [] };
+    mocks.broadcasts.current = [];
+    mocks.deskCount.current = 0;
+    mocks.stats.current = {
+      total: 2,
+      byStatus: {},
+      checkedIn: 2,
+      merchGiven: 0,
+      locations: [],
+      recentEvents: [
+        { _id: "e1", type: "check_in", code: "REG-1", name: "Budi", operatorName: "Sinta Operator", locationId: null, locationName: null, createdAt: 1 },
+        { _id: "e2", type: "check_in", code: "REG-2", name: "Ani", operatorName: "Rudi Operator", locationId: null, locationName: null, createdAt: 2 },
+      ],
+    };
+    const user = userEvent.setup();
+    renderConsole();
+    expect(screen.queryByRole("button", { name: new RegExp(idMessages.Operator.exportAttendees) })).not.toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText(idMessages.Operator.feedOperatorPlaceholder),
+      "sinta",
+    );
+    expect(screen.getByText("Budi")).toBeInTheDocument();
+    expect(screen.queryByText("Ani")).not.toBeInTheDocument();
+  });
+});
+
+describe("OperatorConsole location drill-down", () => {
+  it("clicking a location filters the feed to that location", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.broadcasts.current = [];
+    mocks.deskCount.current = 0;
+    mocks.stats.current = {
+      total: 2,
+      byStatus: {},
+      checkedIn: 2,
+      merchGiven: 0,
+      locations: [
+        { locationId: "loc1", name: "Gerbang 1", count: 1 },
+        { locationId: "loc2", name: "Aula", count: 1 },
+      ],
+      recentEvents: [
+        { _id: "e1", type: "check_in", code: "REG-1", name: "Budi", operatorName: null, locationId: "loc1", locationName: "Gerbang 1", createdAt: 1 },
+        { _id: "e2", type: "check_in", code: "REG-2", name: "Ani", operatorName: null, locationId: "loc2", locationName: "Aula", createdAt: 2 },
+      ],
+    };
+    const user = userEvent.setup();
+    renderConsole();
+    await user.click(screen.getByRole("button", { name: new RegExp("Gerbang 1") }));
+    expect(screen.getByText("Budi")).toBeInTheDocument();
+    expect(screen.queryByText("Ani")).not.toBeInTheDocument();
+  });
+});
+
+describe("OperatorConsole reaudit exports", () => {
+  it("export buttons fetch lazily on click for leads", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.broadcasts.current = [];
+    mocks.deskCount.current = 0;
+    mocks.stats.current = { total: 0, byStatus: {}, checkedIn: 0, merchGiven: 0, locations: [], recentEvents: [] };
+    mocks.fetchQuery.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderConsole();
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.exportAttendees }));
+    await waitFor(() => expect(mocks.fetchQuery).toHaveBeenCalledTimes(1));
   });
 });

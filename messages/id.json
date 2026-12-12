@@ -17,7 +17,10 @@
     "edit": "Ubah",
     "search": "Cari",
     "menu": "Menu",
-    "close": "Tutup"
+    "close": "Tutup",
+    "themeLight": "Terang",
+    "themeDark": "Gelap",
+    "themeSystem": "Sistem"
   },
   "Nav": {
     "home": "Beranda",
@@ -93,7 +96,8 @@
     "errPasswordTooShort": "Kata sandi minimal {min} karakter.",
     "errWrongPassword": "Kata sandi salah.",
     "passwordMinHint": "Minimal 8 karakter.",
-    "passkeyRemoved": "Passkey berhasil dihapus"
+    "passkeyRemoved": "Passkey berhasil dihapus",
+    "retry": "Coba lagi"
   },
   "Pending": {
     "title": "Menunggu persetujuan admin",
@@ -134,7 +138,7 @@
     "title": "Tentang OSIS",
     "vision": "Visi",
     "mission": "Misi",
-    "activities": "Kegiatan",
+    "activities": "Aktivitas kami",
     "getInvolved": "Terlibat",
     "getInvolvedText": "Kenal lebih dekat pengurus dan bidang-bidang OSIS di halaman struktur."
   },
@@ -152,7 +156,8 @@
       "coordinator": "Koordinator",
       "member": "Anggota"
     },
-    "members": "Anggota"
+    "members": "Anggota",
+    "teamPhoto": "Foto tim"
   },
   "Events": {
     "title": "Acara",
@@ -161,7 +166,8 @@
     "noEvents": "Belum ada acara.",
     "backToEvents": "Kembali ke acara",
     "register": "Daftar acara ini",
-    "searchPlaceholder": "Cari acara…"
+    "searchPlaceholder": "Cari acara…",
+    "noResults": "Tidak ada hasil untuk pencarian ini."
   },
   "Rsvp": {
     "title": "RSVP",
@@ -177,7 +183,16 @@
     "sent": "Terima kasih! RSVP kamu tercatat.",
     "phoneRequired": "Nomor WhatsApp wajib diisi untuk yang hadir.",
     "nameRequired": "Nama wajib diisi.",
-    "genericError": "Terjadi kesalahan. Coba lagi."
+    "genericError": "Terjadi kesalahan. Coba lagi.",
+    "generation": "Generasi OSIS",
+    "addRsvp": "Tambah RSVP",
+    "edit": "Ubah",
+    "checkedInAt": "Masuk",
+    "checkedOutAt": "Keluar",
+    "checkIn": "Check-in",
+    "checkOut": "Check-out",
+    "notYet": "Belum",
+    "saveRsvp": "Simpan RSVP"
   },
   "Organizations": {
     "clubsTitle": "Ekstrakurikuler",
@@ -189,20 +204,24 @@
     "joinTitle": "Pendaftaran dibuka",
     "joinText": "Formulir pendaftaran untuk organisasi ini sedang dibuka.",
     "joinButton": "Daftar sekarang",
-    "searchPlaceholder": "Cari ekskul atau komunitas…"
+    "searchPlaceholder": "Cari ekskul atau komunitas…",
+    "membersLabel": "Anggota",
+    "noResults": "Tidak ada hasil untuk pencarian ini."
   },
   "Blog": {
     "title": "Blog",
     "searchPlaceholder": "Cari tulisan…",
     "noPosts": "Belum ada tulisan.",
     "backToBlog": "Kembali ke blog",
-    "readMore": "Selengkapnya"
+    "readMore": "Selengkapnya",
+    "noResults": "Tidak ada hasil untuk pencarian ini."
   },
   "Contact": {
     "title": "Hubungi kami",
     "subtitle": "Punya pertanyaan atau saran? Sampaikan lewat media sosial kami.",
     "messageUs": "Kirim pesan",
-    "dmUs": "DM kami di Instagram"
+    "dmUs": "DM kami di Instagram",
+    "openProfile": "Buka profil"
   },
   "Twibbon": {
     "title": "Twibbon",
@@ -219,7 +238,8 @@
     "composeFailed": "Gagal membuat gambar. Coba lagi.",
     "openExternalTitle": "Buka di browser",
     "openExternalBody": "Unduhan tidak berfungsi di peramban aplikasi ini. Salin tautan lalu buka di Chrome atau Safari.",
-    "copyUrl": "Salin tautan"
+    "copyUrl": "Salin tautan",
+    "copyFailed": "Gagal menyalin. Salin teks secara manual."
   },
   "Operator": {
     "title": "Konsol Operator",
@@ -267,7 +287,7 @@
     "deskHelp": "Unggah CSV komite. Kolom: nomor peserta, nama lengkap, nomor meja di kolom ke-5 bila ada.",
     "deskCount": "Data meja tersimpan: {count}",
     "deskImported": "Data meja diperbarui",
-    "inviteNote": "Undangan tidak dikirim lewat email sistem. Bagikan tautan registrasi secara manual; akses operator aktif setelah email terverifikasi.",
+    "inviteNote": "Undangan dikirim lewat email. Akses operator aktif setelah email terverifikasi dan undangan diterima saat masuk pertama kali.",
     "deskNumber": "Nomor meja",
     "externalParticipantNumber": "Nomor peserta",
     "ocrPhoto": "Foto kartu pelajar (OCR)",
@@ -284,7 +304,33 @@
     "removeStaff": "Hapus dari tim",
     "locationsTitle": "Lokasi dan stasiun",
     "locationName": "Nama lokasi",
-    "addLocation": "Tambah lokasi"
+    "addLocation": "Tambah lokasi",
+    "participantData": "Data peserta",
+    "fileUploaded": "Berkas terunggah",
+    "recentScans": "Tindakan terakhir",
+    "noStationsHint": "Belum ada stasiun untuk formulir ini.",
+    "checkInAndMerch": "Check-in + merchandise",
+    "paymentProofAlt": "Bukti pembayaran",
+    "studentNumberLabel": "No. induk",
+    "classLabel": "Kelas",
+    "gateLabel": "Gerbang",
+    "timeline": "Riwayat tindakan",
+    "merchDisabled": "Merchandise dinonaktifkan untuk formulir ini.",
+    "verifiedCount": "Terverifikasi",
+    "feedOperatorPlaceholder": "Cari nama operator…",
+    "exportTruncated": "Ekspor mencapai batas 5000 baris dan mungkin terpotong.",
+    "clearFilter": "Hapus filter",
+    "editStaff": "Ubah",
+    "cancel": "Batal",
+    "inactive": "Nonaktif",
+    "resendInvite": "Kirim ulang",
+    "revokeInvite": "Cabut",
+    "pendingInvites": "Undangan tertunda",
+    "moveUp": "Naik",
+    "moveDown": "Turun",
+    "rename": "Nama stasiun",
+    "allStationsHint": "Kosongkan untuk akses semua stasiun.",
+    "save": "Simpan"
   },
   "Admin": {
     "dashboard": "Dasbor",
@@ -332,7 +378,7 @@
     "kind": "Jenis",
     "club": "Ekskul",
     "community": "Komunitas",
-    "activities": "Kegiatan (satu per baris)",
+    "activities": "Aktivitas",
     "socials": "Tautan sosial (Label|URL per baris)",
     "sortOrder": "Urutan",
     "members": "Anggota",
@@ -417,7 +463,26 @@
     "whatsappUrl": "URL WhatsApp",
     "lastSignIn": "Login terakhir",
     "path": "Halaman",
-    "views": "Kunjungan"
+    "views": "Kunjungan",
+    "sortNameDesc": "Nama Z-A",
+    "sortBy": "Urutkan",
+    "searchHint": "Kode, nama, atau nomor…",
+    "duplicatesHint": "nomor HP/email/no. induk sama",
+    "confirmReject": "Tolak pendaftaran ini? Tindakan ini mengubah status menjadi ditolak.",
+    "manualPartialHint": "Data sebagian boleh disimpan; peserta dapat melengkapi berkas lewat tautan admin.",
+    "exportTruncated": "Ekspor mencapai batas 5000 baris dan mungkin terpotong.",
+    "signedOutBody": "Sesi kamu sudah berakhir atau belum masuk. Masuk kembali untuk membuka dashboard.",
+    "chooseFromLibrary": "Pilih dari pustaka",
+    "librarySearch": "Cari nama berkas…",
+    "noMediaFound": "Tidak ada berkas yang cocok.",
+    "uploadFailed": "Unggah gagal",
+    "genericError": "Terjadi kesalahan. Coba lagi.",
+    "publishedAt": "Tanggal terbit",
+    "memberCount": "Jumlah anggota",
+    "addActivity": "Tambah aktivitas",
+    "activityTitle": "Judul aktivitas",
+    "activityDescription": "Deskripsi aktivitas",
+    "range365Days": "365 hari"
   },
   "Forms": {
     "title": "Formulir",
@@ -494,7 +559,11 @@
     "dragStep": "Seret langkah",
     "dragField": "Seret field",
     "deleteStep": "Hapus langkah",
-    "stepTitle": "Judul langkah"
+    "stepTitle": "Judul langkah",
+    "merchEnabled": "Merchandise aktif",
+    "pdfSaveFirst": "Simpan formulir dulu, lalu unggah PDF panduan.",
+    "deleteForm": "Hapus formulir",
+    "deleteFormConfirm": "Hapus formulir ini? Hanya berlaku untuk formulir tanpa pendaftaran."
   },
   "Register": {
     "steps": "Langkah",
@@ -579,6 +648,8 @@
     "approve": "Setujui",
     "reject": "Tolak",
     "approveDone": "Disetujui",
-    "rejectDone": "Ditolak"
+    "rejectDone": "Ditolak",
+    "autosaveFailed": "Draft gagal disimpan otomatis. Perubahan terakhir belum tersimpan di server.",
+    "restoreFailed": "Tautan pemulihan ini tidak valid, sudah kedaluwarsa, atau sudah pernah dipakai. Minta tautan baru kepada admin, atau mulai pendaftaran baru."
   }
 }

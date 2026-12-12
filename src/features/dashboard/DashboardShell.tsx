@@ -64,17 +64,16 @@ const ITEMS: Item[] = [
   { href: "/dashboard/security", labelKey: "security", Icon: KeyRound },
 ];
 
-const SITE_ADMIN_PATHS = [
-  "/dashboard/events",
-  "/dashboard/blog",
-  "/dashboard/organizations",
-  "/dashboard/divisions",
-  "/dashboard/twibbons",
-  "/dashboard/about",
-  "/dashboard/media",
-  "/dashboard/users",
-  "/dashboard/analytics",
-];
+const SITE_ADMIN_PATHS = ITEMS.filter((i) => i.siteAdminOnly).map((i) => i.href);
+
+function itemAllowed(item: Item, role: string | undefined): boolean {
+  if (role === "pending") {
+    return item.href === "/dashboard" || item.href === "/dashboard/security";
+  }
+  if (item.siteAdminOnly) return role === "site_admin";
+  if (item.hideForOperator && role === "operator") return false;
+  return true;
+}
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTranslations("Admin");
@@ -90,13 +89,19 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   if (me === undefined) {
     return <p className="p-6 text-sm text-muted-foreground">{common("loading")}</p>;
   }
-  if (me === null) return null;
+  if (me === null) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+        <h1 className="text-xl font-bold">{t("noAccessTitle")}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{t("signedOutBody")}</p>
+        <Button asChild className="mt-6">
+          <Link href="/login">{nav("login")}</Link>
+        </Button>
+      </main>
+    );
+  }
 
-  const visible = ITEMS.filter(
-    (i) =>
-      (!i.siteAdminOnly || role === "site_admin") &&
-      !(i.hideForOperator && role === "operator"),
-  );
+  const visible = ITEMS.filter((i) => itemAllowed(i, role));
 
   // Role gate for direct URLs: the sidebar hides items by role, and this
   // stops the page queries from crashing into the error boundary instead.
@@ -117,6 +122,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   return (
     <SidebarProvider>
+      <a
+        href="#dashboard-main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:shadow"
+      >
+        {common("skipToContent")}
+      </a>
       <Sidebar>
         <SidebarHeader>
           <div className="flex items-center justify-between px-2 py-1">
@@ -192,7 +203,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             </Button>
           </main>
         ) : (
-          children
+          <div id="dashboard-main" tabIndex={-1} className="outline-none">
+            {children}
+          </div>
         )}
       </SidebarInset>
     </SidebarProvider>

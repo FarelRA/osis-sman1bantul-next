@@ -339,3 +339,139 @@ describe("storage reference scanning", () => {
     expect(result.count).toBe(13);
   });
 });
+
+describe("media reaudit hardening", () => {
+  it("registerAsset rejects a storage id already in the library", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["img"], { type: "image/webp" })),
+    );
+    await admin.mutation(api.media.registerAsset, { storageId, name: "one.webp" });
+    await expect(
+      admin.mutation(api.media.registerAsset, { storageId, name: "two.webp" }),
+    ).rejects.toThrow(/already in the media library/);
+  });
+
+  it("deleteAsset removes duplicate library rows when nothing else references the blob", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["img"], { type: "image/webp" })),
+    );
+    const first = await admin.mutation(api.media.registerAsset, { storageId, name: "one.webp" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("mediaAssets", {
+        storageId,
+        name: "dupe.webp",
+        mimeType: "image/webp",
+        size: 3,
+        uploadedBy: me!._id,
+        createdAt: Date.now(),
+      });
+    });
+    await admin.mutation(api.media.deleteAsset, { id: first });
+    expect(await blobUrl(t, storageId)).toBeNull();
+    expect(await admin.query(api.media.listAssets, {})).toHaveLength(0);
+  });
+
+  it("form admins can upload and attach the guide PDF for a form", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "pdf-form",
+        title: { id: "PDF" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+          payment: {
+            feeIDR: 1000,
+            onlineEnabled: true,
+            offlineEnabled: false,
+            accounts: [],
+            timeoutSec: 7200,
+            aiVerify: false,
+            maxAttempts: 2,
+            completionMessage: { id: "Selesai" },
+          },
+        },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const formAdmin = await signInAsRole(t, "fa2@example.com", "form_admin");
+    const url = await formAdmin.mutation(api.media.generateFormPdfUploadUrl, { formId });
+    expect(typeof url).toBe("string");
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["%PDF-fake"], { type: "application/pdf" })),
+    );
+    await formAdmin.mutation(api.media.setEventPdf, { formId, storageId });
+    const pdfUrl = await formAdmin.query(api.media.formPdfUrl, { formId });
+    expect(typeof pdfUrl).toBe("string");
+    expect(pdfUrl!.length).toBeGreaterThan(10);
+    const form = await t.run(async (ctx) => ctx.db.get("forms", formId));
+    expect(form?.settings.payment?.eventPdfStorageId).toBe(storageId);
+  });
+});
+
+describe("media PDF guards", () => {
+  it("setEventPdf requires payment settings; formPdfUrl is null when unset", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "nopay-form",
+        title: { id: "NoPay" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    expect(await admin.query(api.media.formPdfUrl, { formId })).toBeNull();
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["%PDF"], { type: "application/pdf" })),
+    );
+    await expect(
+      admin.mutation(api.media.setEventPdf, { formId, storageId }),
+    ).rejects.toThrow(/Enable payment settings/);
+  });
+});
+
+describe("media delete guard", () => {
+  it("refuses to delete a blob still referenced by live content", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["img"], { type: "image/webp" })),
+    );
+    const assetId = await admin.mutation(api.media.registerAsset, { storageId, name: "used.webp" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("twibbons", {
+        frameStorageId: storageId,
+        sortOrder: 1,
+        published: true,
+      });
+    });
+    await expect(
+      admin.mutation(api.media.deleteAsset, { id: assetId }),
+    ).rejects.toThrow(/still used/);
+    expect(await blobUrl(t, storageId)).not.toBeNull();
+  });
+});

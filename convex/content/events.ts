@@ -246,6 +246,7 @@ export const submitRsvp = mutation({
     guests: v.number(),
     phone: v.optional(v.string()),
     message: v.optional(v.string()),
+    generation: v.optional(v.string()),
   },
   returns: v.id("eventRsvps"),
   handler: async (ctx, args) => {
@@ -265,6 +266,7 @@ export const submitRsvp = mutation({
       guests,
       phone: args.phone?.trim() || undefined,
       message: args.message?.trim() || undefined,
+      generation: args.generation?.trim() || undefined,
       createdAt: Date.now(),
     });
   },
@@ -283,6 +285,9 @@ export const listRsvpsAdmin = query({
       guests: v.number(),
       phone: v.optional(v.string()),
       message: v.optional(v.string()),
+      generation: v.optional(v.string()),
+      checkedInAt: v.optional(v.number()),
+      checkedOutAt: v.optional(v.number()),
       createdAt: v.number(),
     }),
   ),
@@ -296,3 +301,115 @@ export const listRsvpsAdmin = query({
   },
 });
 
+
+const rsvpFields = {
+  name: v.optional(v.string()),
+  attendance: v.optional(
+    v.union(v.literal("yes"), v.literal("maybe"), v.literal("no")),
+  ),
+  guests: v.optional(v.number()),
+  phone: v.optional(v.string()),
+  message: v.optional(v.string()),
+  generation: v.optional(v.string()),
+};
+
+/** Admin walk-in RSVP (site admins only). */
+export const createRsvpAdmin = mutation({
+  args: {
+    eventId: v.id("events"),
+    name: v.string(),
+    attendance: v.union(v.literal("yes"), v.literal("maybe"), v.literal("no")),
+    guests: v.number(),
+    phone: v.optional(v.string()),
+    message: v.optional(v.string()),
+    generation: v.optional(v.string()),
+  },
+  returns: v.id("eventRsvps"),
+  handler: async (ctx, args) => {
+    await requireSiteAdmin(ctx);
+    const event = await ctx.db.get("events", args.eventId);
+    if (!event) throw new Error("Event not found");
+    if (args.name.trim().length < 2) throw new Error("Name is required");
+    const guests = Math.min(10, Math.max(1, Math.floor(args.guests) || 1));
+    return await ctx.db.insert("eventRsvps", {
+      eventId: args.eventId,
+      name: args.name.trim(),
+      attendance: args.attendance,
+      guests,
+      phone: args.phone?.trim() || undefined,
+      message: args.message?.trim() || undefined,
+      generation: args.generation?.trim() || undefined,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+/** Admin edit of any RSVP field, including attendance stamps. */
+export const updateRsvpAdmin = mutation({
+  args: {
+    id: v.id("eventRsvps"),
+    ...rsvpFields,
+    checkedInAt: v.union(v.number(), v.null()),
+    checkedOutAt: v.union(v.number(), v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireSiteAdmin(ctx);
+    const row = await ctx.db.get("eventRsvps", args.id);
+    if (!row) throw new Error("RSVP not found");
+    const patch: Record<string, unknown> = {};
+    if (args.name !== undefined) {
+      if (args.name.trim().length < 2) throw new Error("Name is required");
+      patch.name = args.name.trim();
+    }
+    if (args.attendance !== undefined) patch.attendance = args.attendance;
+    if (args.guests !== undefined) {
+      patch.guests = Math.min(10, Math.max(1, Math.floor(args.guests) || 1));
+    }
+    if (args.phone !== undefined) patch.phone = args.phone.trim() || undefined;
+    if (args.message !== undefined) patch.message = args.message.trim() || undefined;
+    if (args.generation !== undefined) {
+      patch.generation = args.generation.trim() || undefined;
+    }
+    patch.checkedInAt = args.checkedInAt ?? undefined;
+    patch.checkedOutAt = args.checkedOutAt ?? undefined;
+    await ctx.db.patch(args.id, patch);
+    return null;
+  },
+});
+
+/** Delete an RSVP (spam cleanup, site admins only). */
+export const deleteRsvpAdmin = mutation({
+  args: { id: v.id("eventRsvps") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    await requireSiteAdmin(ctx);
+    await ctx.db.delete(id);
+    return null;
+  },
+});
+
+/** Door check-in/out toggle for an RSVP. */
+export const setRsvpAttendance = mutation({
+  args: {
+    id: v.id("eventRsvps"),
+    checkedIn: v.optional(v.boolean()),
+    checkedOut: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { id, checkedIn, checkedOut }) => {
+    await requireSiteAdmin(ctx);
+    const row = await ctx.db.get("eventRsvps", id);
+    if (!row) throw new Error("RSVP not found");
+    const patch: { checkedInAt?: number; checkedOutAt?: number } = {};
+    if (checkedIn !== undefined) {
+      patch.checkedInAt = checkedIn ? Date.now() : undefined;
+      if (!checkedIn) patch.checkedOutAt = undefined;
+    }
+    if (checkedOut !== undefined) {
+      patch.checkedOutAt = checkedOut ? Date.now() : undefined;
+    }
+    await ctx.db.patch(id, patch);
+    return null;
+  },
+});

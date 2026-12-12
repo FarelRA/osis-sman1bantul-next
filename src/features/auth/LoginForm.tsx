@@ -22,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { MailCheck } from "lucide-react";
+import { clearChangeEmailSecret } from "./changeEmailSecret";
 
 type Mode = "login" | "register";
 
@@ -101,6 +102,9 @@ export function LoginForm() {
       setError(t("passwordMismatch"));
       return;
     }
+    // A stale email-change secret from an abandoned security flow must
+    // never hijack this sign-up verification in the same browser.
+    clearChangeEmailSecret();
     await capturePrefs(email);
     const result = await signUp({ email, password });
     if (result.success) {

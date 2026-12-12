@@ -8,6 +8,7 @@ import {
   EMAIL_SUBJECTS,
   EMAIL_TEXT,
 } from "./emailTemplates.generated";
+import { clientKey, consume } from "./lib/rateLimits";
 
 /**
  * Branded, personalized auth email sending.
@@ -33,13 +34,19 @@ import {
  * before any profile row exists; signed-in sync keeps them fresh.
  */
 
-export type EmailKind = "verify" | "recovery" | "passwordChanged" | "unknown";
+export type EmailKind =
+  | "verify"
+  | "changeEmail"
+  | "recovery"
+  | "passwordChanged"
+  | "unknown";
 export type EmailLocale = "id" | "en";
 export type EmailThemePref = "light" | "dark" | "system";
 
 export function classifyEmail(subject: string, text: string): EmailKind {
   if (subject === "Your password was changed") return "passwordChanged";
   if (subject === "Reset your password") return "recovery";
+  if (text.includes("purpose=change-email")) return "changeEmail";
   if (subject === "Validate your email address" || text.includes("/verify-email")) {
     return "verify";
   }
@@ -174,6 +181,7 @@ export const rememberEmailPreferences = mutation({
         message: `Email origin is not allowed: ${origin}`,
       });
     }
+    await consume(ctx, "emailPrefs", await clientKey(ctx));
     const normalized = normalizeEmail(email);
     if (!normalized.includes("@")) return null;
     const existing = await ctx.db
@@ -314,14 +322,30 @@ export const sendInviteEmail = internalMutation({
     locale: v.union(v.literal("id"), v.literal("en")),
   },
   returns: v.null(),
-  handler: async (ctx, { to, role, locale }) => {
+  handler: async (ctx, { to, role, locale: inviterLocale }) => {
+    // Personalize for the recipient when we captured their preferences
+    // (e.g. they registered before); otherwise fall back to the invite
+    // issuer's locale. The link host follows the recipient origin.
+    const prefRow = await ctx.db
+      .query("emailPreferences")
+      .withIndex("by_email", (q) => q.eq("email", normalizeEmail(to)))
+      .unique();
+    const locale: EmailLocale =
+      prefRow?.locale === "en" || prefRow?.locale === "id"
+        ? prefRow.locale
+        : inviterLocale;
+    const theme = prefRow?.theme === "dark" ? "dark" : "light";
+    const origin =
+      prefRow && RP_ID_BY_ORIGIN[prefRow.origin] ? prefRow.origin : env.SITE_URL;
     const roleLabel = INVITE_ROLE_LABELS[locale][role] ?? role;
-    const key = `invite:${locale}:light`;
+    const key = `invite:${locale}:${theme}`;
     const htmlTpl = EMAIL_HTML[key];
     const textTpl = EMAIL_TEXT[key];
     const subjectTpl = EMAIL_SUBJECTS[`invite:${locale}`];
-    if (!htmlTpl || !textTpl || !subjectTpl) return null;
-    const link = `${env.SITE_URL}/login`;
+    if (!htmlTpl || !textTpl || !subjectTpl) {
+      throw new Error(`Invite email templates missing for ${key}`);
+    }
+    const link = `${origin}/login`;
     const subject = subjectTpl.replaceAll("{role}", roleLabel);
     const html = htmlTpl
       .replaceAll("__OSIS_LINK__", esc(link))
@@ -334,7 +358,9 @@ export const sendInviteEmail = internalMutation({
         initialBackoffMs: 1000,
         retryAttempts: 3,
         apiKey: env.RESEND_API_KEY,
-        testMode: false,
+        testMode:
+          (env as unknown as Record<string, string | undefined>)
+            .RESEND_TEST_MODE === "true",
       },
       from: `${env.SENDER_NAME} <${env.SENDER_EMAIL}>`,
       to: [to],

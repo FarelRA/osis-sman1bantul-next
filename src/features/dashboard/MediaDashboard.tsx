@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDeleteButton } from "@/features/dashboard/fields";
-import { Upload, Trash2, FileText } from "lucide-react";
+import { Upload, FileText } from "lucide-react";
 
 export function MediaDashboard() {
   const t = useTranslations("Admin");
@@ -33,7 +33,7 @@ export function MediaDashboard() {
       }
       toast.success(t("saved"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Upload failed");
+      toast.error(e instanceof Error ? e.message : t("uploadFailed"));
     } finally {
       setBusy(false);
     }
@@ -43,7 +43,7 @@ export function MediaDashboard() {
     <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">{t("media")}</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -68,7 +68,7 @@ export function MediaDashboard() {
                 await deleteUnused({});
                 toast.success(t("saved"));
               } catch (e) {
-                toast.error(e instanceof Error ? e.message : "Failed");
+                toast.error(e instanceof Error ? e.message : t("genericError"));
               }
             }}
           />
@@ -109,22 +109,17 @@ export function MediaDashboard() {
                 <p className="text-[11px] text-muted-foreground">
                   {a.mimeType} · {(a.size / 1024).toFixed(0)} KB
                 </p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive"
-                  onClick={async () => {
-                    if (!window.confirm(t("confirmDelete"))) return;
+                <ConfirmDeleteButton
+                  label={t("delete")}
+                  confirmLabel={t("confirmDelete")}
+                  onConfirm={async () => {
                     try {
                       await remove({ id: a._id });
                     } catch (e) {
-                      toast.error(e instanceof Error ? e.message : "Failed");
+                      toast.error(e instanceof Error ? e.message : t("genericError"));
                     }
                   }}
-                >
-                  <Trash2 className="mr-1 size-4" /> {t("delete")}
-                </Button>
+                />
               </CardContent>
             </Card>
           ))}

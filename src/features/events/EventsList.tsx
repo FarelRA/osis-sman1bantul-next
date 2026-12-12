@@ -25,6 +25,7 @@ export function EventsList({
   locale: string;
 }) {
   const t = useTranslations("Events");
+  const homeT = useTranslations("Home2");
   const common = useTranslations("Common");
   const [q, setQ] = useState("");
   const filtered = useMemo(() => {
@@ -50,8 +51,13 @@ export function EventsList({
           className="pl-9"
         />
       </div>
+      {q.trim() ? (
+        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+          {filtered.length}
+        </p>
+      ) : null}
       {filtered.length === 0 ? (
-        <p className="text-muted-foreground">{t("noEvents")}</p>
+        <p className="text-muted-foreground">{q.trim() ? t("noResults") : t("noEvents")}</p>
       ) : (
         <>
           {upcoming.length > 0 ? (
@@ -59,7 +65,7 @@ export function EventsList({
               <h2 className="mb-4 text-xl font-semibold">{t("upcoming")}</h2>
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {upcoming.map((e) => (
-                  <EventCard key={e.id} slug={e.slug} title={e.title} description={e.description} date={e.date} location={e.location} imageUrl={e.imageUrl} locale={locale} />
+                  <EventCard key={e.id} slug={e.slug} title={e.title} description={e.description} date={e.date} location={e.location} imageUrl={e.imageUrl} locale={locale} readMoreLabel={homeT("joinEvent")} />
                 ))}
               </div>
             </section>
@@ -69,7 +75,7 @@ export function EventsList({
               <h2 className="mb-4 text-xl font-semibold">{t("past")}</h2>
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {past.map((e) => (
-                  <EventCard key={e.id} slug={e.slug} title={e.title} description={e.description} date={e.date} location={e.location} imageUrl={e.imageUrl} locale={locale} />
+                  <EventCard key={e.id} slug={e.slug} title={e.title} description={e.description} date={e.date} location={e.location} imageUrl={e.imageUrl} locale={locale} readMoreLabel={homeT("joinEvent")} />
                 ))}
               </div>
             </section>

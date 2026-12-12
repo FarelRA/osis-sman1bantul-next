@@ -34,6 +34,7 @@ export function BlogDashboard() {
   const [authorName, setAuthorName] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [isPublished, setIsPublished] = useState(false);
+  const [publishedAtLocal, setPublishedAtLocal] = useState("");
   const [coverStorageId, setCoverStorageId] = useState<Id<"_storage"> | undefined>(undefined);
   const [trId, setTrId] = useState<Tr>(emptyTr());
   const [trEn, setTrEn] = useState<Tr>(emptyTr());
@@ -45,7 +46,7 @@ export function BlogDashboard() {
   if (selectedId !== prevSelectedId) {
     setPrevSelectedId(selectedId);
     if (selectedId === "new") {
-      setCategory(""); setAuthorName(""); setTagsText(""); setIsPublished(false);
+      setCategory(""); setAuthorName(""); setTagsText(""); setIsPublished(false); setPublishedAtLocal("");
       setCoverStorageId(undefined); setTrId(emptyTr()); setTrEn(emptyTr());
       return;
     }
@@ -54,6 +55,11 @@ export function BlogDashboard() {
     setAuthorName(selected.authorName);
     setTagsText(selected.tags.join(", "));
     setIsPublished(selected.publishedAt !== undefined);
+    setPublishedAtLocal(
+      selected.publishedAt
+        ? new Date(selected.publishedAt - new Date(selected.publishedAt).getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
+        : "",
+    );
     setCoverStorageId(selected.coverStorageId);
     const a = selected.translations.find((r) => r.locale === "id");
     const b = selected.translations.find((r) => r.locale === "en");
@@ -82,7 +88,11 @@ export function BlogDashboard() {
           category: category || "Umum",
           authorName: authorName || "OSIS",
           coverStorageId,
-          publishedAt: isPublished ? (selected?.publishedAt ?? Date.now()) : undefined,
+          publishedAt: isPublished
+            ? publishedAtLocal
+              ? new Date(publishedAtLocal).getTime()
+              : (selected?.publishedAt ?? Date.now())
+            : undefined,
           tags: tagsText.split(",").map((s) => s.trim()).filter(Boolean),
         },
         translations,
@@ -138,6 +148,9 @@ export function BlogDashboard() {
               </div>
               <ImageUploadField id="blog-cover" label={t("image")} storageId={coverStorageId} onChange={setCoverStorageId} />
               <SwitchField id="blog-pub" label={t("published")} checked={isPublished} onCheckedChange={setIsPublished} />
+              {isPublished ? (
+                <TextField id="blog-pub-date" label={t("publishedAt")} type="datetime-local" value={publishedAtLocal} onChange={setPublishedAtLocal} />
+              ) : null}
             </FormSection>
             <div className="flex items-center gap-3">
               <Button onClick={save}>{t("save")}</Button>

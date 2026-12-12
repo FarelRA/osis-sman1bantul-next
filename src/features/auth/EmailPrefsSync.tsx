@@ -22,19 +22,29 @@ export function EmailPrefsSync() {
 
   useEffect(() => {
     if (!email) return;
-    const normalizedTheme =
+    const normalizedTheme: "light" | "dark" | "system" =
       theme === "light" || theme === "dark" ? theme : "system";
     const origin = window.location.origin;
     const key = `${email}|${locale}|${normalizedTheme}|${origin}`;
     if (lastKey.current === key) return;
     lastKey.current = key;
-    void remember({
+    const payload = {
       email,
-      locale: locale === "en" ? "en" : "id",
+      locale: (locale === "en" ? "en" : "id") as "en" | "id",
       theme: normalizedTheme,
       origin,
-    }).catch(() => {
+    };
+    void remember(payload).catch(() => {
       lastKey.current = "";
+      // The effect will not re-run on its own after a transient failure,
+      // so retry once after a short backoff.
+      setTimeout(() => {
+        if (lastKey.current === key) return;
+        lastKey.current = key;
+        void remember(payload).catch(() => {
+          lastKey.current = "";
+        });
+      }, 2000);
     });
   }, [email, locale, theme, remember]);
 

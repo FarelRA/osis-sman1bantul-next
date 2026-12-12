@@ -31,6 +31,7 @@ describe("getStorageMetadata", () => {
     await expect(getStorageMetadata(ctx, id)).resolves.toEqual({
       contentType: "image/jpeg",
       size: 0,
+      isFallback: true,
     });
   });
 

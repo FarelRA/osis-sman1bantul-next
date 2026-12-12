@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
+import type { DataModel, Id } from "../_generated/dataModel";
 import { requireFormAdminOrSite } from "../lib/authz";
 import { countsTowardQuota } from "../lib/registrationMachine";
 import { validateFormDefinition } from "../lib/formValidation";
@@ -185,12 +186,34 @@ export const getPublicFormByContext = query({
     v.null(),
   ),
   handler: async (ctx, { kind, refId }) => {
+    // The builder stores the default-locale slug, but detail pages ask
+    // with the resolved-locale slug. Match against every locale slug of
+    // the same entity so EN pages keep their registration CTA.
+    const refIds = new Set<string>([refId]);
+    if (kind === "organization") {
+      const all = await ctx.db.query("organizationTranslations").collect();
+      const mine = all.find((r) => r.slug === refId);
+      if (mine) {
+        for (const r of all) {
+          if (r.organizationId === mine.organizationId) refIds.add(r.slug);
+        }
+      }
+    } else {
+      const all = await ctx.db.query("eventTranslations").collect();
+      const mine = all.find((r) => r.slug === refId);
+      if (mine) {
+        for (const r of all) {
+          if (r.eventId === mine.eventId) refIds.add(r.slug);
+        }
+      }
+    }
     const forms = await ctx.db.query("forms").take(200);
     const found = forms.find(
       (f) =>
         f.status === "active" &&
         f.context?.kind === kind &&
-        f.context.refId === refId,
+        f.context.refId !== undefined &&
+        refIds.has(f.context.refId),
     );
     return found ? { slug: found.slug, title: found.title } : null;
   },
@@ -214,6 +237,52 @@ const formInput = v.object({
   settings: formSettingsValidator,
 });
 
+async function deleteFormCascade(
+  ctx: import("convex/server").GenericMutationCtx<DataModel>,
+  formId: Id<"forms">,
+) {
+  const staff = await ctx.db
+    .query("formStaff")
+    .withIndex("by_form_user", (q) => q.eq("formId", formId))
+    .collect();
+  for (const r of staff) await ctx.db.delete(r._id);
+  const locations = await ctx.db
+    .query("formLocations")
+    .withIndex("by_form", (q) => q.eq("formId", formId))
+    .collect();
+  for (const r of locations) await ctx.db.delete(r._id);
+  const broadcasts = await ctx.db
+    .query("broadcasts")
+    .withIndex("by_form_created", (q) => q.eq("formId", formId))
+    .collect();
+  for (const r of broadcasts) await ctx.db.delete(r._id);
+  const desks = await ctx.db
+    .query("participantDeskNumbers")
+    .withIndex("by_form_name", (q) => q.eq("formId", formId))
+    .collect();
+  for (const r of desks) await ctx.db.delete(r._id);
+  await ctx.db.delete(formId);
+}
+
+/** Hard-delete a form that never collected a registration (site admins). */
+export const deleteForm = mutation({
+  args: { id: v.id("forms") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    await requireFormAdminOrSite(ctx);
+    const hasRegs =
+      (await ctx.db
+        .query("registrations")
+        .withIndex("by_form_created", (q) => q.eq("formId", id))
+        .take(1)).length > 0;
+    if (hasRegs) {
+      throw new Error("Forms with registrations cannot be deleted; archive instead");
+    }
+    await deleteFormCascade(ctx, id);
+    return null;
+  },
+});
+
 export const upsertForm = mutation({
   args: { id: v.optional(v.id("forms")), form: formInput },
   returns: v.id("forms"),
@@ -225,7 +294,20 @@ export const upsertForm = mutation({
       .query("forms")
       .withIndex("by_slug", (q) => q.eq("slug", form.slug))
       .unique();
-    if (clash && clash._id !== id) throw new Error("slug already in use");
+    if (clash && clash._id !== id) {
+      // An archived form with zero registrations frees its slug: delete
+      // it so the slug can be reused instead of blocked forever.
+      const hasRegs =
+        (await ctx.db
+          .query("registrations")
+          .withIndex("by_form_created", (q) => q.eq("formId", clash._id))
+          .take(1)).length > 0;
+      if (clash.status === "archived" && !hasRegs) {
+        await deleteFormCascade(ctx, clash._id);
+      } else {
+        throw new Error("slug already in use");
+      }
+    }
 
     const now = Date.now();
     if (id) {

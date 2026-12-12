@@ -56,16 +56,71 @@ function toRow(r: Doc<"registrations">) {
   };
 }
 
+/**
+ * Registrations sharing a phone, student number, or email-typed field
+ * value with another live registration. Name-only collisions are not
+ * counted: common names produce noise, identity fields do not.
+ */
+function computeDuplicateIds(
+  form: Doc<"forms">,
+  regs: Array<Doc<"registrations">>,
+): Set<string> {
+  const fields = form.steps.flatMap((s) => s.fields);
+  const keys = new Set<string>();
+  for (const k of [
+    form.settings.identityFieldKeys.phone,
+    form.settings.identityFieldKeys.studentNumber,
+  ]) {
+    if (k) keys.add(k);
+  }
+  for (const f of fields) {
+    if (f.type === "email" || f.type === "phone") keys.add(f.key);
+  }
+  const duplicateIds = new Set<string>();
+  for (const key of keys) {
+    const field = fields.find((f) => f.key === key);
+    if (!field) continue;
+    const groups = new Map<string, string[]>();
+    for (const r of regs) {
+      if (r.status === "rejected" || r.status === "expired" || r.status === "failed") continue;
+      const raw = r.data[key];
+      if (raw === undefined || raw === "") continue;
+      const normalized = normalizeValueForIndex(field, raw as never);
+      if (!normalized) continue;
+      const list = groups.get(normalized) ?? [];
+      list.push(String(r._id));
+      groups.set(normalized, list);
+    }
+    for (const list of groups.values()) {
+      if (list.length > 1) for (const id of list) duplicateIds.add(id);
+    }
+  }
+  return duplicateIds;
+}
+
+const STATUS_RANK: Record<string, number> = {
+  in_progress: 0,
+  awaiting_document: 1,
+  awaiting_payment_online: 2,
+  awaiting_payment_offline: 3,
+  verified: 4,
+  rejected: 5,
+  expired: 6,
+  failed: 7,
+};
+
 export const listRegistrations = query({
   args: {
     formId: v.id("forms"),
     status: v.optional(registrationStatusValidator),
     search: v.optional(v.string()),
+    duplicatesOnly: v.optional(v.boolean()),
     sort: v.optional(
       v.union(
         v.literal("newest"),
         v.literal("oldest"),
         v.literal("name"),
+        v.literal("name_desc"),
         v.literal("status"),
         v.literal("class"),
       ),
@@ -77,13 +132,13 @@ export const listRegistrations = query({
     isDone: v.boolean(),
     continueCursor: v.string(),
   }),
-  handler: async (ctx, { formId, status, search, sort, paginationOpts }) => {
+  handler: async (ctx, { formId, status, search, sort, paginationOpts, duplicatesOnly }) => {
     await requireFormAdminOrSite(ctx);
     const form = await ctx.db.get("forms", formId);
     if (!form) return { page: [], isDone: true, continueCursor: "" };
 
     const sortMode = sort ?? "newest";
-    const scanMode = Boolean(search?.trim()) || sortMode !== "newest";
+    const scanMode = Boolean(search?.trim()) || duplicatesOnly === true || sortMode !== "newest";
     if (scanMode) {
       let docs: Doc<"registrations">[] = [];
       const q = (search ?? "").trim().toLowerCase();
@@ -121,9 +176,29 @@ export const listRegistrations = query({
             .take(200);
           for (const r of rows) matchedIds.add(String(r.registrationId));
         }
+        // Substring fallback over code, identity, and every submitted
+        // value, so middle-name words, partial codes, schools, and
+        // emails all find their registration (bounded scan).
+        const all = await ctx.db
+          .query("registrations")
+          .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
+          .take(5000);
+        for (const reg of all) {
+          if (matchedIds.has(String(reg._id))) continue;
+          const dataText = Object.values(reg.data)
+            .flatMap((v) => (Array.isArray(v) ? v : [v]))
+            .map((v) => String(v ?? ""))
+            .join(" ");
+          const hay = `${reg.code} ${reg.identity.name} ${reg.identity.phone ?? ""} ${reg.identity.studentNumber ?? ""} ${dataText}`.toLowerCase();
+          if (hay.includes(q)) matchedIds.add(String(reg._id));
+        }
         for (const id of matchedIds) {
           const doc = await ctx.db.get("registrations", id as Id<"registrations">);
           if (doc && (!status || doc.status === status)) docs.push(doc);
+        }
+        if (duplicatesOnly) {
+          const dupIds = computeDuplicateIds(form, docs);
+          docs = docs.filter((d) => dupIds.has(String(d._id)));
         }
       } else {
         docs = await ctx.db
@@ -131,6 +206,10 @@ export const listRegistrations = query({
           .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
           .take(5000);
         if (status) docs = docs.filter((d) => d.status === status);
+        if (duplicatesOnly) {
+          const dupIds = computeDuplicateIds(form, docs);
+          docs = docs.filter((d) => dupIds.has(String(d._id)));
+        }
       }
       const byCreatedDesc = (a: Doc<"registrations">, b: Doc<"registrations">) =>
         b.createdAt - a.createdAt;
@@ -142,11 +221,23 @@ export const listRegistrations = query({
             byCreatedDesc(a, b)
           );
         }
+        if (sortMode === "name_desc") {
+          return (
+            b.identity.name.toLowerCase().localeCompare(a.identity.name.toLowerCase()) ||
+            byCreatedDesc(a, b)
+          );
+        }
         if (sortMode === "status") {
-          return a.status.localeCompare(b.status) || byCreatedDesc(a, b);
+          return (
+            (STATUS_RANK[a.status] ?? 99) - (STATUS_RANK[b.status] ?? 99) ||
+            byCreatedDesc(a, b)
+          );
         }
         if (sortMode === "class") {
+          const aBlank = a.assignedClass ? 0 : 1;
+          const bBlank = b.assignedClass ? 0 : 1;
           return (
+            aBlank - bBlank ||
             (a.assignedClass ?? "").localeCompare(b.assignedClass ?? "") ||
             (a.assignedGate ?? "").localeCompare(b.assignedGate ?? "") ||
             byCreatedDesc(a, b)
@@ -224,6 +315,9 @@ export const getRegistrationDetail = query({
           ),
           display: v.string(),
           fileUrl: v.union(v.string(), v.null()),
+          options: v.array(
+            v.object({ value: v.string(), label: localizedStringValidator }),
+          ),
         }),
       ),
       documentUrl: v.union(v.string(), v.null()),
@@ -276,13 +370,15 @@ export const getRegistrationDetail = query({
         value: raw,
         display: Array.isArray(raw) ? raw.join(", ") : String(raw),
         fileUrl,
+        options: field.options ?? [],
       });
     }
-    const events = await ctx.db
+    const eventsDesc = await ctx.db
       .query("registrationEvents")
       .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
-      .order("asc")
+      .order("desc")
       .take(200);
+    const events = [...eventsDesc].reverse();
     const ai = await ctx.db
       .query("aiVerifications")
       .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
@@ -350,7 +446,13 @@ export const approveRegistration = mutation({
   returns: registrationStatusValidator,
   handler: async (ctx, { registrationId }) => {
     const { me, reg, form } = await loadForReview(ctx, registrationId);
-    if (isTerminalStatus(reg.status)) return reg.status;
+    if (reg.status === "verified") return reg.status;
+    if (isTerminalStatus(reg.status)) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "Registration is closed and cannot be approved",
+      });
+    }
     await appendRegistrationEvent(ctx, reg, {
       type: "approved",
       actorKind: "admin",
@@ -370,7 +472,13 @@ export const rejectRegistration = mutation({
   returns: registrationStatusValidator,
   handler: async (ctx, { registrationId, note }) => {
     const { me, reg } = await loadForReview(ctx, registrationId);
-    if (isTerminalStatus(reg.status) && reg.status !== "verified") return reg.status;
+    if (reg.status === "rejected") return reg.status;
+    if (reg.status === "expired" || reg.status === "failed") {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "Registration is closed and cannot be rejected",
+      });
+    }
     await ctx.db.patch(reg._id, {
       status: "rejected",
       reviewerNote: note,
@@ -449,6 +557,16 @@ export const deleteRegistration = mutation({
     for (const tok of tokens) {
       await ctx.db.delete(tok._id);
     }
+    const opEvents = await ctx.db
+      .query("operatorEvents")
+      .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+      .collect();
+    for (const ev of opEvents) await ctx.db.delete(ev._id);
+    const intents = await ctx.db
+      .query("uploadIntents")
+      .withIndex("by_scope", (q) => q.eq("scopeKey", `reg:${reg._id}`))
+      .collect();
+    for (const intent of intents) await ctx.db.delete(intent._id);
     const blobIds = new Set<string>();
     if (reg.documentStorageId) blobIds.add(reg.documentStorageId);
     if (reg.paymentProofStorageId) blobIds.add(reg.paymentProofStorageId);
@@ -478,11 +596,12 @@ export const exportRows = query({
   returns: v.object({
     headers: v.array(v.string()),
     rows: v.array(v.array(v.string())),
+    truncated: v.boolean(),
   }),
   handler: async (ctx, { formId, status }) => {
     await requireFormAdminOrSite(ctx);
     const form = await ctx.db.get("forms", formId);
-    if (!form) return { headers: [], rows: [] };
+    if (!form) return { headers: [], rows: [], truncated: false };
     const fields = form.steps.flatMap((s) => s.fields);
     const headers = [
       "code", "status", "created_at", "payment_method",
@@ -515,7 +634,7 @@ export const exportRows = query({
         return Array.isArray(v) ? v.join("; ") : String(v);
       }),
     ]);
-    return { headers, rows };
+    return { headers, rows, truncated: regs.length >= 5000 };
   },
 });
 
@@ -527,7 +646,7 @@ export const mintShareLink = mutation({
     await requireFormAdminOrSite(ctx);
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg) throw new Error("Registration not found");
-    const out = await mintRestoreTokenRow(ctx, registrationId);
+    const out = await mintRestoreTokenRow(ctx, registrationId, { bypassCap: true });
     await appendRegistrationEvent(ctx, reg, {
       type: "note",
       actorKind: "admin",
@@ -546,9 +665,11 @@ const editableValueValidator = v.union(
 
 /**
  * Admin correction of submitted values. File fields are not editable
- * here (document/proof uploads go through the public wizard). All steps
- * are revalidated against the merged record; uniqueness is intentionally
- * not rechecked because an admin edit is an explicit override.
+ * here (document/proof uploads go through the public wizard). Only the
+ * submitted fields are revalidated, so in-progress records can be fixed
+ * before later steps exist; clearing an optional field deletes it.
+ * Uniqueness is intentionally not rechecked because an admin edit is an
+ * explicit override.
  */
 export const editRegistrationValues = mutation({
   args: {
@@ -566,17 +687,36 @@ export const editRegistrationValues = mutation({
         throw new Error(`File field cannot be edited here: ${key}`);
       }
     }
-    const merged: Record<string, unknown> = { ...reg.data, ...values };
+    // Validate only what the admin submitted (format checks), so fixing
+    // one typo on an in-progress registration is not blocked by required
+    // fields of steps the registrant has not reached yet. Explicitly
+    // clearing a field deletes it; clearing a required field is an error.
+    const merged: Record<string, unknown> = { ...reg.data };
+    for (const [key, value] of Object.entries(values)) {
+      if (value === "") delete merged[key];
+      else merged[key] = value;
+    }
     const fieldErrors: Record<string, string> = {};
     const normalized: Record<string, unknown> = { ...reg.data };
+    for (const key of Object.keys(values)) {
+      if (values[key] === "") delete normalized[key];
+    }
     for (const step of form.steps) {
       const result = validateStepValues(
         step.fields,
         merged as Record<string, never>,
-        { partial: false },
+        { partial: true },
       );
-      Object.assign(fieldErrors, result.errors);
-      Object.assign(normalized, result.normalized);
+      for (const [key, err] of Object.entries(result.errors)) {
+        if (key in values) fieldErrors[key] = err;
+      }
+      for (const [key, val] of Object.entries(result.normalized)) {
+        if (key in values) normalized[key] = val;
+      }
+    }
+    for (const key of Object.keys(values)) {
+      const field = fields.find((f) => f.key === key);
+      if (field?.required && values[key] === "") fieldErrors[key] = "required";
     }
     if (Object.keys(fieldErrors).length > 0) {
       throw new ConvexError({
@@ -607,8 +747,11 @@ export const editRegistrationValues = mutation({
 
 /**
  * Manual registration entry by an admin (walk-ins, phone registrations).
- * Values are fully validated; the generated claim token is discarded,
- * recovery for the registrant happens through an admin-minted share link.
+ * Partial walk-in data is accepted (file fields stay empty until the
+ * registrant completes them via share link); verified entries require
+ * full required validation. Quota is an explicit admin override by
+ * design, uniqueness is enforced. The generated claim token is
+ * discarded; recovery happens through an admin-minted share link.
  */
 export const addRegistration = mutation({
   args: {
@@ -629,16 +772,34 @@ export const addRegistration = mutation({
         throw new Error(`File field cannot be set here: ${key}`);
       }
     }
+    if (form.status === "archived") {
+      throw new Error("Form is archived");
+    }
+    // Walk-in partial data is allowed: format-check what was provided
+    // without requiring later steps or file uploads (the registrant can
+    // complete those later through a share link). A verified manual
+    // entry must instead pass full required validation (file fields
+    // exempt, since admins cannot set them here).
     const fieldErrors: Record<string, string> = {};
     const normalized: Record<string, unknown> = {};
     for (const step of form.steps) {
       const result = validateStepValues(
         step.fields,
         values as Record<string, never>,
-        { partial: false },
+        { partial: !verified },
       );
       Object.assign(fieldErrors, result.errors);
       Object.assign(normalized, result.normalized);
+    }
+    if (verified) {
+      for (const key of Object.keys(fieldErrors)) {
+        const field = fields.find((f) => f.key === key);
+        if (field?.type === "file") delete fieldErrors[key];
+      }
+      const nameKey = form.settings.identityFieldKeys.name;
+      if (nameKey && !(typeof normalized[nameKey] === "string" && normalized[nameKey] !== "")) {
+        fieldErrors[nameKey] = "required";
+      }
     }
     if (Object.keys(fieldErrors).length > 0) {
       throw new ConvexError({
@@ -646,6 +807,36 @@ export const addRegistration = mutation({
         message: "validation failed",
         data: { fieldErrors },
       });
+    }
+    // Uniqueness is enforced for manual entry (unlike edits): a clash
+    // means the person probably already registered.
+    for (const key of form.settings.uniqueFieldKeys) {
+      const raw = normalized[key];
+      if (raw === undefined || raw === "") continue;
+      const field = fields.find((f) => f.key === key);
+      if (!field) continue;
+      const needle = normalizeValueForIndex(field, raw as never);
+      const hits = await ctx.db
+        .query("registrationValues")
+        .withIndex("by_form_field_value", (q) =>
+          q.eq("formId", formId).eq("fieldKey", key).eq("normalizedValue", needle),
+        )
+        .take(5);
+      for (const hit of hits) {
+        const other = await ctx.db.get("registrations", hit.registrationId);
+        if (
+          other &&
+          other.status !== "rejected" &&
+          other.status !== "expired" &&
+          other.status !== "failed"
+        ) {
+          throw new ConvexError({
+            code: "VALIDATION",
+            message: "validation failed",
+            data: { fieldErrors: { [key]: "duplicate" } },
+          });
+        }
+      }
     }
     let code = newRegistrationCode();
     for (let i = 0; i < 5; i++) {
@@ -678,7 +869,10 @@ export const addRegistration = mutation({
       actorKind: "admin",
       actorId: admin._id,
       toStatus: "in_progress",
-      detail: "created manually by admin",
+      detail:
+        form.quota > 0
+          ? "created manually by admin (quota override)"
+          : "created manually by admin",
     });
     if (verified) {
       const fresh = await ctx.db.get("registrations", registrationId);
@@ -707,37 +901,7 @@ export const getInboxStats = query({
     const byStatus: Record<string, number> = {};
     for (const r of regs) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
 
-    const fields = form.steps.flatMap((s) => s.fields);
-    const candidateKeys = new Set<string>([
-      form.settings.identityFieldKeys.name,
-      ...(form.settings.identityFieldKeys.phone ? [form.settings.identityFieldKeys.phone] : []),
-      ...fields.filter((f) => f.key === "email" || f.key === "whatsapp").map((f) => f.key),
-    ]);
-    const duplicateIds = new Set<string>();
-    for (const key of candidateKeys) {
-      const field = fields.find((f) => f.key === key);
-      if (!field) continue;
-      const groups = new Map<string, string[]>();
-      for (const r of regs) {
-        if (
-          r.status === "rejected" ||
-          r.status === "expired" ||
-          r.status === "failed"
-        ) {
-          continue;
-        }
-        const raw = r.data[key];
-        if (raw === undefined || raw === "") continue;
-        const normalized = normalizeValueForIndex(field, raw as never);
-        if (!normalized) continue;
-        const list = groups.get(normalized) ?? [];
-        list.push(String(r._id));
-        groups.set(normalized, list);
-      }
-      for (const list of groups.values()) {
-        if (list.length > 1) for (const id of list) duplicateIds.add(id);
-      }
-    }
+    const duplicateIds = computeDuplicateIds(form, regs);
     return { total: regs.length, byStatus, duplicates: duplicateIds.size };
   },
 });

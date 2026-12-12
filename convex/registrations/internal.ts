@@ -71,17 +71,51 @@ export const applyAiResult = internalMutation({
   args: {
     registrationId: v.id("registrations"),
     kind: v.union(v.literal("student_id"), v.literal("payment")),
+    expectedStorageId: v.optional(v.id("_storage")),
     outcome: v.union(
       v.object({ status: v.literal("scored"), result: aiResultValidator }),
       v.object({ status: v.literal("error"), message: v.string() }),
     ),
   },
   returns: v.null(),
-  handler: async (ctx, { registrationId, kind, outcome }) => {
+  handler: async (ctx, { registrationId, kind, expectedStorageId, outcome }) => {
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg || isTerminalStatus(reg.status)) return null;
     const form = await ctx.db.get("forms", reg.formId);
     if (!form) return null;
+
+    // Bind the verdict to the stage and exact blob it inspected: a
+    // duplicate/replaced upload can produce a second verdict for the
+    // old file, which must never advance a later stage (e.g. a repeated
+    // student-ID pass must not skip payment).
+    const stageNow = stageAt(form, reg.currentStepIndex);
+    const kindMatchesStage =
+      kind === "student_id"
+        ? stageNow?.kind === "document"
+        : stageNow?.kind === "payment";
+    const currentBlob =
+      kind === "student_id" ? reg.documentStorageId : reg.paymentProofStorageId;
+    const storageMatches =
+      expectedStorageId === undefined || expectedStorageId === currentBlob;
+    // Error outcomes (gateway/config failures) are always recorded for
+    // observability; only scored verdicts are stage/storage-bound.
+    if (
+      outcome.status === "scored" &&
+      (!kindMatchesStage || !storageMatches)
+    ) {
+      await ctx.db.insert("aiVerifications", {
+        registrationId: reg._id,
+        kind,
+        status: "error",
+        confidence: outcome.status === "scored" ? outcome.result.confidence : 0,
+        checks: outcome.status === "scored" ? outcome.result.checks : {},
+        detected: outcome.status === "scored" ? outcome.result.detected : {},
+        issues: ["stale verdict ignored"],
+        model: outcome.status === "scored" ? outcome.result.model : "error",
+        createdAt: Date.now(),
+      });
+      return null;
+    }
 
     if (outcome.status === "error") {
       await ctx.db.insert("aiVerifications", {
@@ -104,20 +138,32 @@ export const applyAiResult = internalMutation({
     }
 
     const result = outcome.result;
+    // A bare model "valid" is not enough: require minimum confidence and
+    // the mandatory per-kind checks before advancing or verifying.
+    const mandatoryOk =
+      kind === "student_id"
+        ? result.checks.name_match === true
+        : result.checks.amount_match === true && result.checks.account_match === true;
+    const pass = result.valid && result.confidence >= 50 && mandatoryOk;
+    const issues = pass
+      ? result.issues
+      : result.valid
+        ? [...result.issues, "confidence or required checks below threshold"]
+        : result.issues;
     await ctx.db.insert("aiVerifications", {
       registrationId: reg._id,
       kind,
-      status: result.valid ? "passed" : "failed",
+      status: pass ? "passed" : "failed",
       confidence: result.confidence,
       checks: result.checks,
       detected: result.detected,
-      issues: result.issues,
+      issues,
       model: result.model,
       createdAt: Date.now(),
     });
 
     const stage = stageAt(form, reg.currentStepIndex);
-    if (result.valid) {
+    if (pass) {
       await appendRegistrationEvent(ctx, reg, {
         type: "ai_verified",
         actorKind: "ai",
@@ -155,7 +201,7 @@ export const applyAiResult = internalMutation({
       actorKind: "ai",
       fromStatus: reg.status,
       toStatus: exhausted ? "failed" : reg.status,
-      detail: `${kind} failed (attempt ${used}/${maxAttempts}): ${result.issues.join("; ")}`,
+      detail: `${kind} failed (attempt ${used}/${maxAttempts}): ${issues.join("; ")}`,
     });
     return null;
   },
@@ -308,4 +354,3 @@ export const expireStaleSweep = internalMutation({
   },
 });
 
-export type { Id };

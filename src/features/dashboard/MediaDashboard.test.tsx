@@ -144,16 +144,13 @@ describe("MediaDashboard", () => {
 
   it("delete asks for confirmation first", async () => {
     mocks.assets.current = [imageAsset];
-    const confirmFn = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirmFn);
     const user = userEvent.setup();
     renderMedia();
     await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
-    expect(confirmFn).toHaveBeenCalledWith(idMessages.Admin.confirmDelete);
+    expect(await screen.findByText(idMessages.Admin.confirmDelete)).toBeInTheDocument();
     expect(mocks.remove).not.toHaveBeenCalled();
 
-    confirmFn.mockReturnValue(true);
-    await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.confirmDelete }));
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith({ id: "a1" }));
   });
 
@@ -191,11 +188,11 @@ describe("MediaDashboard", () => {
 
   it("delete failure toasts instead of rejecting", async () => {
     mocks.assets.current = [imageAsset];
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     mocks.remove.mockRejectedValue(new Error("storage backend down"));
     const user = userEvent.setup();
     renderMedia();
     await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
+    await user.click(await screen.findByRole("button", { name: idMessages.Admin.confirmDelete }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("storage backend down"));
   });
 });

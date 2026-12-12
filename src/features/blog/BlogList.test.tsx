@@ -109,7 +109,7 @@ describe("BlogList", () => {
     const user = userEvent.setup();
     renderList();
     await user.type(screen.getByLabelText("Cari"), "tidakada");
-    expect(screen.getByText("Belum ada tulisan.")).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Blog.noResults)).toBeInTheDocument();
     cleanup();
     renderList("id", []);
     expect(screen.getByText("Belum ada tulisan.")).toBeInTheDocument();

@@ -66,11 +66,20 @@ describe("SiteHeader", () => {
     expect(blog.className).not.toContain("text-navy-700");
   });
 
-  it("detail paths do not mark the parent link active", () => {
+  it("detail paths mark the parent link active with aria-current", () => {
     mocks.pathname.current = "/events/puncak";
     renderHeader();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Acara" }).className).not.toContain("text-navy-700");
+    const link = within(nav).getByRole("link", { name: "Acara" });
+    expect(link.className).toContain("text-navy-700");
+    expect(link).toHaveAttribute("aria-current", "page");
+  });
+
+  it("localized detail paths mark the mapped parent link active", () => {
+    mocks.pathname.current = "/acara/puncak";
+    renderHeader();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Acara" })).toHaveAttribute("aria-current", "page");
   });
 
   it("mobile toggle opens and closes the mobile nav with localized labels", async () => {

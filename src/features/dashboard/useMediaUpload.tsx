@@ -4,7 +4,14 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ImageIcon, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -57,6 +64,16 @@ export function ImageUploadField({
   const { upload } = useMediaUpload();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const me = useQuery(api.users.getMe);
+  const canPickFromLibrary = me?.role === "site_admin";
+  const library = useQuery(
+    api.media.listAssets,
+    pickerOpen && canPickFromLibrary
+      ? { search: pickerSearch.trim() || undefined }
+      : "skip",
+  );
   const url = useQuery(
     api.media.getUrl,
     storageId ? { storageId } : "skip",
@@ -79,7 +96,7 @@ export function ImageUploadField({
             const sid = await upload(file);
             onChange(sid);
           } catch (err) {
-            setUploadError(err instanceof Error ? err.message : "Upload failed");
+            setUploadError(err instanceof Error ? err.message : t("uploadFailed"));
           }
           e.target.value = "";
         }}
@@ -101,6 +118,16 @@ export function ImageUploadField({
         >
           {t("upload")}
         </Button>
+        {canPickFromLibrary ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPickerOpen(true)}
+          >
+            {t("chooseFromLibrary")}
+          </Button>
+        ) : null}
         {storageId ? (
           <Button
             type="button"
@@ -118,6 +145,50 @@ export function ImageUploadField({
           </p>
         ) : null}
       </div>
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("chooseFromLibrary")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <Input
+              value={pickerSearch}
+              onChange={(e) => setPickerSearch(e.target.value)}
+              placeholder={t("librarySearch")}
+              aria-label={t("librarySearch")}
+            />
+            {library === undefined ? (
+              <p className="text-sm text-muted-foreground">{t("loading")}</p>
+            ) : library.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("noMediaFound")}</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {library.map((a) => (
+                  <button
+                    key={a._id}
+                    type="button"
+                    className="space-y-1 rounded-lg border p-2 text-left hover:bg-muted"
+                    onClick={() => {
+                      onChange(a.storageId);
+                      setPickerOpen(false);
+                    }}
+                  >
+                    {a.url && a.mimeType.startsWith("image/") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={a.url} alt="" className="aspect-[4/3] w-full rounded object-cover" />
+                    ) : (
+                      <span className="flex aspect-[4/3] items-center justify-center rounded bg-muted">
+                        <ImageIcon className="size-6 text-muted-foreground" />
+                      </span>
+                    )}
+                    <span className="block truncate text-[11px]">{a.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

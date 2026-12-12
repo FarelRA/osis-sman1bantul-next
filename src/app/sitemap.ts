@@ -84,46 +84,62 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       const primaryLocale: Locale = merged.slugs.id ? "id" : "en";
       const primarySlug = merged.slugs[primaryLocale];
       if (!primarySlug) continue;
-      entries.push({
-        url:
-          HOSTS[0] +
-          getPathname({
-            href: { pathname, params: { slug: primarySlug } },
-            locale: primaryLocale,
-          }),
-        changeFrequency: "monthly",
-        priority: 0.6,
-        ...(merged.publishedAt !== undefined
-          ? { lastModified: new Date(merged.publishedAt) }
-          : {}),
-        alternates: {
-          languages: Object.fromEntries(
-            Object.entries(merged.slugs).map(([l, slug]) => [
-              l,
-              HOSTS[0] +
-                getPathname({
-                  href: { pathname, params: { slug: slug as string } },
-                  locale: l as Locale,
-                }),
-            ]),
-          ),
-        },
-      });
+      // One entry set per host, matching the self-canonical per-host
+      // metadata strategy of the detail pages themselves.
+      for (const host of HOSTS) {
+        entries.push({
+          url:
+            host +
+            getPathname({
+              href: { pathname, params: { slug: primarySlug } },
+              locale: primaryLocale,
+            }),
+          changeFrequency: "monthly",
+          priority: 0.6,
+          ...(merged.publishedAt !== undefined
+            ? { lastModified: new Date(merged.publishedAt) }
+            : {}),
+          alternates: {
+            languages: Object.fromEntries(
+              Object.entries(merged.slugs).map(([l, slug]) => [
+                l,
+                host +
+                  getPathname({
+                    href: { pathname, params: { slug: slug as string } },
+                    locale: l as Locale,
+                  }),
+              ]),
+            ),
+          },
+        });
+      }
     }
   };
 
+  let failedQueries = 0;
   const perLocale = await Promise.all(
     routing.locales.map(async (locale) => {
+      const tracked = <T,>(p: Promise<T>): Promise<T | []> =>
+        p.catch((e) => {
+          failedQueries += 1;
+          console.error("sitemap entity query failed", e);
+          return [] as T & [];
+        });
       const [events, clubs, communities, posts, twibbons] = await Promise.all([
-        serverQuery(api.content.events.listPublic, { locale }).catch(() => []),
-        serverQuery(api.content.organizations.listPublic, { locale, kind: "club" }).catch(() => []),
-        serverQuery(api.content.organizations.listPublic, { locale, kind: "community" }).catch(() => []),
-        serverQuery(api.content.posts.listPublic, { locale }).catch(() => []),
-        serverQuery(api.content.twibbons.listPublic, { locale }).catch(() => []),
+        tracked(serverQuery(api.content.events.listPublic, { locale })),
+        tracked(serverQuery(api.content.organizations.listPublic, { locale, kind: "club" })),
+        tracked(serverQuery(api.content.organizations.listPublic, { locale, kind: "community" })),
+        tracked(serverQuery(api.content.posts.listPublic, { locale })),
+        tracked(serverQuery(api.content.twibbons.listPublic, { locale })),
       ]);
       return { events, clubs, communities, posts, twibbons };
     }),
   );
+  // A total backend outage must surface loudly instead of silently
+  // serving a static-only sitemap that drops every entity page.
+  if (failedQueries >= 10) {
+    throw new Error("sitemap: all entity queries failed");
+  }
   const pick = (key: "events" | "clubs" | "communities" | "posts" | "twibbons") =>
     perLocale.map((group) => group[key]) as Array<Array<EntityItem>>;
   addMergedEntities("/events/[slug]", pick("events"));

@@ -12,10 +12,11 @@ import {
   validateStepValues,
 } from "../lib/formValidation";
 import {
+  countsTowardQuota,
   expiresAtForStage,
+  isTerminalStatus,
   stageAt,
   statusForStage,
-  timeoutForStage,
   totalStages,
 } from "../lib/registrationMachine";
 import { checkLimit, clientKey, consume } from "../lib/rateLimits";
@@ -56,11 +57,39 @@ async function scheduleExpiry(
   await ctx.db.patch(reg._id, { expiresAt, expiryJobId: String(jobId) });
 }
 
+/**
+ * A blob may only be attached to (or deleted by) the registration whose
+ * claim-scoped upload intent was recorded right after its POST. Storage
+ * IDs of public content are visible in page URLs, so mere knowledge of
+ * an ID must never authorize attaching or deleting someone else's blob.
+ */
+async function requireUploadIntent(
+  ctx: MutationCtx,
+  storageId: Id<"_storage">,
+  registrationId: Id<"registrations">,
+): Promise<void> {
+  const now = Date.now();
+  const rows = await ctx.db
+    .query("uploadIntents")
+    .withIndex("by_storage", (q) => q.eq("storageId", storageId))
+    .collect();
+  const intent = rows.find(
+    (r) => r.scopeKey === `reg:${registrationId}` && r.expiresAt > now,
+  );
+  if (!intent) {
+    throw new ConvexError({
+      code: "VALIDATION",
+      message: "Upload was not registered for this registration",
+    });
+  }
+}
+
 async function validateStoredFile(
   ctx: MutationCtx,
   storageId: Id<"_storage">,
-  opts: { pdfAllowed: boolean },
+  opts: { pdfAllowed: boolean; registrationId: Id<"registrations"> },
 ) {
+  await requireUploadIntent(ctx, storageId, opts.registrationId);
   const meta = await getStorageMetadata(ctx, storageId);
   if (!meta) throw new Error("Uploaded file not found");
   const mime = meta.contentType ?? "";
@@ -149,22 +178,40 @@ export function identityFrom(
     const v = data[key];
     return typeof v === "string" && v.trim() ? v.trim() : undefined;
   };
+  const fieldKeys = new Set(
+    form.steps.flatMap((s) => s.fields.map((f) => f.key)),
+  );
+  // A configured identity key that is absent from the merged data was
+  // explicitly cleared (or never set): keep it absent instead of
+  // resurrecting the previous snapshot value.
+  const pick = (
+    key: string | undefined,
+    previousValue: string | undefined,
+  ): string | undefined => {
+    const value = str(key);
+    if (value !== undefined) return value;
+    if (key && fieldKeys.has(key)) return undefined;
+    return previousValue;
+  };
   return {
-    name: str(keys.name) ?? previous.name,
-    phone: str(keys.phone) ?? previous.phone,
-    studentNumber: str(keys.studentNumber) ?? previous.studentNumber,
+    name: pick(keys.name, previous.name) ?? previous.name,
+    phone: pick(keys.phone, previous.phone),
+    studentNumber: pick(keys.studentNumber, previous.studentNumber),
   };
 }
 
 export const startRegistration = mutation({
-  args: { formSlug: v.string() },
+  args: {
+    formSlug: v.string(),
+    attemptKey: v.optional(v.string()),
+    claimToken: v.optional(v.string()),
+  },
   returns: v.object({
     code: v.string(),
     claimToken: v.string(),
     slug: v.string(),
   }),
-  handler: async (ctx, { formSlug }) => {
-    await consume(ctx, "startRegistration", await clientKey(ctx));
+  handler: async (ctx, { formSlug, attemptKey, claimToken: suppliedToken }) => {
     const form = await ctx.db
       .query("forms")
       .withIndex("by_slug", (q) => q.eq("slug", formSlug))
@@ -172,6 +219,27 @@ export const startRegistration = mutation({
     if (!form || form.status !== "active") {
       throw new ConvexError({ code: "FORM_CLOSED", message: "Form is not available" });
     }
+    // Idempotent retry: a lost response must not mint a second
+    // registration for the same browser attempt. The client supplies
+    // both the attempt key and its claim token; the hash must match.
+    if (attemptKey && suppliedToken) {
+      const existing = await ctx.db
+        .query("registrations")
+        .withIndex("by_form_attempt", (q) =>
+          q.eq("formId", form._id).eq("attemptKey", attemptKey),
+        )
+        .unique();
+      if (existing) {
+        if ((await hashToken(suppliedToken)) !== existing.claimTokenHash) {
+          throw new ConvexError({
+            code: "VALIDATION",
+            message: "Registration attempt mismatch",
+          });
+        }
+        return { code: existing.code, claimToken: suppliedToken, slug: form.slug };
+      }
+    }
+    await consume(ctx, "startRegistration", await clientKey(ctx));
     const now = Date.now();
     if (
       (form.opensAt !== undefined && now < form.opensAt) ||
@@ -195,12 +263,13 @@ export const startRegistration = mutation({
       code = newRegistrationCode();
       if (i === 4) throw new Error("Could not allocate registration code");
     }
-    const claimToken = newRawToken();
+    const claimToken = suppliedToken ?? newRawToken();
     const claimTokenHash = await hashToken(claimToken);
     const regId = await ctx.db.insert("registrations", {
       formId: form._id,
       code,
       claimTokenHash,
+      attemptKey,
       status: "in_progress",
       currentStepIndex: 0,
       data: {},
@@ -262,7 +331,7 @@ export const saveStep = mutation({
         if (field.type !== "file") continue;
         const sid = args.fileStorageIds[field.key];
         if (sid) {
-          await validateStoredFile(ctx, sid, { pdfAllowed: true });
+          await validateStoredFile(ctx, sid, { pdfAllowed: true, registrationId: reg._id });
           values[field.key] = sid;
         }
       }
@@ -285,6 +354,24 @@ export const saveStep = mutation({
     }
 
     const merged: Record<string, unknown> = { ...reg.data, ...normalized };
+    // An explicitly cleared field (empty string submitted for a known
+    // key) deletes the saved value instead of silently keeping it.
+    for (const key of Object.keys(args.values)) {
+      if (args.values[key] === "") delete merged[key];
+    }
+    // Quota race guard: untouched step-0 rows do not count, so recheck at
+    // the exact moment this registration starts counting (first saved
+    // progress), inside this transaction.
+    if (
+      form.quota > 0 &&
+      !countsTowardQuota(reg) &&
+      countsTowardQuota({ ...reg, data: merged })
+    ) {
+      const count = await countForQuota(ctx, form._id);
+      if (count >= form.quota) {
+        throw new ConvexError({ code: "FORM_CLOSED", message: "Quota full" });
+      }
+    }
     const identity = identityFrom(form, merged, reg.identity);
     await ctx.db.patch(reg._id, {
       data: merged as never,
@@ -319,10 +406,14 @@ export const saveStep = mutation({
         actorKind: "public",
         detail: `autosave step ${args.stepIndex}`,
       });
+      // Autosave is activity: re-arm the current stage deadline from now
+      // (inactivity-based expiry, matching the old last_activity model).
+      const expiresAt = expiresAtForStage(form, reg.currentStepIndex, Date.now());
+      await scheduleExpiry(ctx, fresh, expiresAt);
       return {
         status: fresh.status,
         currentStepIndex: fresh.currentStepIndex,
-        expiresAt: fresh.expiresAt ?? null,
+        expiresAt,
       };
     }
 
@@ -400,11 +491,14 @@ export const attachDocument = mutation({
     const reg = await requireClaim(ctx, args.code, args.claimToken);
     const form = await ctx.db.get("forms", reg.formId);
     if (!form) throw new Error("Form not found");
+    if (isTerminalStatus(reg.status)) {
+      throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
+    }
     const stage = stageAt(form, reg.currentStepIndex);
     if (!stage || stage.kind !== "document") {
       throw new ConvexError({ code: "VALIDATION", message: "Not at document stage" });
     }
-    await validateStoredFile(ctx, args.storageId, { pdfAllowed: true });
+    await validateStoredFile(ctx, args.storageId, { pdfAllowed: true, registrationId: reg._id });
     await ctx.db.patch(reg._id, {
       documentStorageId: args.storageId,
       updatedAt: Date.now(),
@@ -450,6 +544,9 @@ export const savePaymentMethod = mutation({
     const reg = await requireClaim(ctx, args.code, args.claimToken);
     const form = await ctx.db.get("forms", reg.formId);
     if (!form?.settings.payment) throw new Error("Payment not enabled");
+    if (isTerminalStatus(reg.status)) {
+      throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
+    }
     const stage = stageAt(form, reg.currentStepIndex);
     if (!stage || stage.kind !== "payment") {
       throw new ConvexError({ code: "VALIDATION", message: "Not at payment stage" });
@@ -500,6 +597,9 @@ export const attachPaymentProof = mutation({
     const reg = await requireClaim(ctx, args.code, args.claimToken);
     const form = await ctx.db.get("forms", reg.formId);
     if (!form?.settings.payment) throw new Error("Payment not enabled");
+    if (isTerminalStatus(reg.status)) {
+      throw new ConvexError({ code: "VALIDATION", message: "Registration is closed" });
+    }
     const stage = stageAt(form, reg.currentStepIndex);
     if (!stage || stage.kind !== "payment") {
       throw new ConvexError({ code: "VALIDATION", message: "Not at payment stage" });
@@ -510,7 +610,7 @@ export const attachPaymentProof = mutation({
         message: "Choose online payment before uploading proof",
       });
     }
-    await validateStoredFile(ctx, args.storageId, { pdfAllowed: false });
+    await validateStoredFile(ctx, args.storageId, { pdfAllowed: false, registrationId: reg._id });
     await ctx.db.patch(reg._id, {
       paymentProofStorageId: args.storageId,
       updatedAt: Date.now(),
@@ -542,6 +642,49 @@ export const generateUploadUrl = mutation({
   handler: async (ctx, args) => {
     await requireClaim(ctx, args.code, args.claimToken);
     return await ctx.storage.generateUploadUrl();
+  },
+});
+
+const UPLOAD_INTENT_FRESH_MS = 30 * 60 * 1000;
+const UPLOAD_INTENT_TTL_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Bind a freshly POSTed blob to this registration. Must be called right
+ * after the storage POST (freshness window), after which attach paths
+ * accept the blob. Idempotent per storage+scope.
+ */
+export const registerUploadIntent = mutation({
+  args: {
+    code: v.string(),
+    claimToken: v.string(),
+    storageId: v.id("_storage"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const reg = await requireClaim(ctx, args.code, args.claimToken);
+    const meta = await ctx.db.system.get("_storage", args.storageId);
+    if (!meta) throw new Error("Uploaded file not found");
+    if (meta._creationTime < Date.now() - UPLOAD_INTENT_FRESH_MS) {
+      throw new ConvexError({
+        code: "VALIDATION",
+        message: "Upload is too old to register; please upload again",
+      });
+    }
+    const scopeKey = `reg:${reg._id}`;
+    const existing = await ctx.db
+      .query("uploadIntents")
+      .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
+      .collect();
+    if (existing.some((r) => r.scopeKey === scopeKey)) return null;
+    await ctx.db.insert("uploadIntents", {
+      storageId: args.storageId,
+      scopeKey,
+      formId: reg.formId,
+      purpose: "registration",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + UPLOAD_INTENT_TTL_MS,
+    });
+    return null;
   },
 });
 
@@ -703,16 +846,22 @@ export const checkStatus = query({
 export async function mintRestoreTokenRow(
   ctx: MutationCtx,
   registrationId: Id<"registrations">,
+  opts: { bypassCap?: boolean } = {},
 ): Promise<{ token: string; expiresAt: number }> {
   const now = Date.now();
   const existing = await ctx.db
     .query("restoreTokens")
     .withIndex("by_registration", (q) => q.eq("registrationId", registrationId))
-    .take(100);
+    .take(500);
+  // Prune expired rows so the active count stays accurate no matter how
+  // many historical tokens a registration has accumulated.
+  for (const tok of existing) {
+    if (tok.expiresAt <= now) await ctx.db.delete(tok._id);
+  }
   const active = existing.filter(
     (tok) => tok.usedAt === undefined && tok.expiresAt > now,
   );
-  if (active.length >= 5) {
+  if (!opts.bypassCap && active.length >= 5) {
     throw new ConvexError({
       code: "VALIDATION",
       message: "Too many restore links for this registration",
@@ -762,4 +911,3 @@ export const redeemRestoreToken = mutation({
   },
 });
 
-export { timeoutForStage };

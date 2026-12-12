@@ -42,9 +42,9 @@ beforeEach(() => {
 });
 
 describe("proxy config", () => {
-  it("matcher excludes auth, api, next internals, favicon, and dotted files only", () => {
+  it("matcher excludes auth, api, next internals, and known static-file extensions only", () => {
     expect(config.matcher).toEqual([
-      "/((?!auth(?:/|$)|api(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+      "/((?!auth(?:/|$)|api(?:/|$)|_next/static|_next/image|.*\\.(?:ico|png|jpe?g|webp|svg|css|js|txt|xml|json|woff2?|ttf|map|pdf)$).*)",
     ]);
   });
 });

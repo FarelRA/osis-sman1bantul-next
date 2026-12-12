@@ -13,6 +13,9 @@ const settingsValidator = v.object({
   aboutMarkdown: v.union(v.string(), v.null()),
   contact: contactValidator,
   address: v.union(v.string(), v.null()),
+  activities: v.array(
+    v.object({ title: v.string(), description: v.string() }),
+  ),
   resolvedLocale: localeValidator,
 });
 
@@ -34,6 +37,7 @@ export const getPublic = query({
       aboutMarkdown: r.aboutMarkdown ?? null,
       contact: r.contact,
       address: r.address ?? null,
+      activities: r.activities ?? [],
       resolvedLocale: resolved.resolvedLocale,
     };
   },
@@ -53,7 +57,17 @@ const SLUG_TABLES = [
 ] as const;
 
 export const resolveSlug = query({
-  args: { slug: v.string() },
+  args: {
+    slug: v.string(),
+    kind: v.optional(
+      v.union(
+        v.literal("event"),
+        v.literal("organization"),
+        v.literal("post"),
+        v.literal("twibbon"),
+      ),
+    ),
+  },
   returns: v.union(
     v.object({
       id: v.optional(v.string()),
@@ -61,8 +75,17 @@ export const resolveSlug = query({
     }),
     v.null(),
   ),
-  handler: async (ctx, { slug }) => {
-    for (const { table, entityKey } of SLUG_TABLES) {
+  handler: async (ctx, { slug, kind }) => {
+    const kindTable: Record<string, string> = {
+      event: "eventTranslations",
+      organization: "organizationTranslations",
+      post: "postTranslations",
+      twibbon: "twibbonTranslations",
+    };
+    const tables = kind
+      ? SLUG_TABLES.filter((r) => r.table === kindTable[kind])
+      : SLUG_TABLES;
+    for (const { table, entityKey } of tables) {
       let hit: { locale: "id" | "en"; slug: string; entityId: string } | null = null;
       for (const locale of ["id", "en"] as const) {
         const row = await ctx.db
@@ -107,6 +130,9 @@ export const listAdmin = query({
       aboutMarkdown: v.optional(v.string()),
       contact: contactValidator,
       address: v.optional(v.string()),
+      activities: v.optional(
+        v.array(v.object({ title: v.string(), description: v.string() })),
+      ),
     }),
   ),
   handler: async (ctx) => {
@@ -126,6 +152,9 @@ export const upsert = mutation({
     aboutMarkdown: v.optional(v.string()),
     contact: contactValidator,
     address: v.optional(v.string()),
+    activities: v.optional(
+      v.array(v.object({ title: v.string(), description: v.string() })),
+    ),
   },
   returns: v.id("siteSettings"),
   handler: async (ctx, args) => {

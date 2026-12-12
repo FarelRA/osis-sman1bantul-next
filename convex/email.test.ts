@@ -1,4 +1,5 @@
 import { setupAuthTest } from "@/test/convexAuthHarness";
+import { register } from "@convex-dev/rate-limiter/test";
 import { sentEmails } from "@convex-dev/auth/components/email/test";
 import { api } from "./_generated/api";
 import { describe, expect, it, test } from "vitest";
@@ -16,6 +17,9 @@ describe("classifyEmail", () => {
     expect(classifyEmail("Reset your password", "...")).toBe("recovery");
     expect(classifyEmail("Your password was changed", "...")).toBe(
       "passwordChanged",
+    );
+    expect(classifyEmail("Validate your email address", "https://x/verify-email?purpose=change-email&code=1")).toBe(
+      "changeEmail",
     );
     expect(classifyEmail("Something else", "no link")).toBe("unknown");
   });
@@ -118,6 +122,7 @@ describe("renderBrandedEmail", () => {
 describe("personalized auth emails (convex-test)", () => {
   test("registration prefs personalize the verification email", async () => {
     const t = setupAuthTest();
+    register(t);
     const client = t.withRequestMetadata({
       ip: "127.0.0.1",
       userAgent: "convex-test",
@@ -147,6 +152,7 @@ describe("personalized auth emails (convex-test)", () => {
 
   test("rememberEmailPreferences rejects non-allowlisted origins", async () => {
     const t = setupAuthTest();
+    register(t);
     await expect(
       t.mutation(api.email.rememberEmailPreferences, {
         email: "a@example.com",

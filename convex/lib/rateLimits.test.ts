@@ -46,11 +46,11 @@ describe("consume and checkLimit with the rate limiter component", () => {
 
   it("checkLimit passes under the limit and consume throws past capacity", async () => {
     const t = setup();
-    // startRegistration: token bucket, capacity 5.
+    // startRegistration: token bucket, capacity 20 (classroom NAT headroom).
     await t.run(async (ctx) => {
       const c = ctx as unknown as Ctx;
       await checkLimit(c, "startRegistration", "key-a");
-      for (let i = 0; i < 5; i++) await consume(c, "startRegistration", "key-a");
+      for (let i = 0; i < 20; i++) await consume(c, "startRegistration", "key-a");
     });
     await expect(
       t.run(async (ctx) => {
@@ -67,7 +67,7 @@ describe("consume and checkLimit with the rate limiter component", () => {
     const t = setup();
     await t.run(async (ctx) => {
       const c = ctx as unknown as Ctx;
-      for (let i = 0; i < 5; i++) await consume(c, "startRegistration", "key-x");
+      for (let i = 0; i < 20; i++) await consume(c, "startRegistration", "key-x");
     });
     await expect(
       t.run(async (ctx) => {

@@ -243,12 +243,23 @@ export const purgeTerminalRegistrations = internalMutation({
           .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
           .collect();
         for (const r of values) await ctx.db.delete(r._id);
+        const aiRows = await ctx.db
+          .query("aiVerifications")
+          .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+          .collect();
+        for (const r of aiRows) await ctx.db.delete(r._id);
+        const tokens = await ctx.db
+          .query("restoreTokens")
+          .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+          .collect();
+        for (const r of tokens) await ctx.db.delete(r._id);
         await ctx.db.patch(reg._id, {
           data: {},
           identity: { name: "Deleted" },
           documentStorageId: undefined,
           paymentProofStorageId: undefined,
           reviewerNote: undefined,
+          claimTokenHash: "",
         });
         purged += 1;
       }

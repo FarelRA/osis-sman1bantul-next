@@ -88,6 +88,14 @@ function DivisionDetail({ division }: { division: Division }) {
           ) : null}
         </div>
       )}
+      {division.imageUrl && division.teamPhotoUrl && division.imageUrl !== division.teamPhotoUrl ? (
+        <div>
+          <h3 className="mb-4 text-lg font-semibold">{t("teamPhoto")}</h3>
+          <div className="relative aspect-[16/6] w-full overflow-hidden rounded-2xl">
+            <Image src={division.teamPhotoUrl} alt={division.name} fill className="object-cover" sizes="100vw" />
+          </div>
+        </div>
+      ) : null}
       {division.members.length > 0 ? (
         <div>
           <h3 className="mb-4 text-lg font-semibold">{t("members")}</h3>

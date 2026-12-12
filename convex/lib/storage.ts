@@ -3,7 +3,12 @@ import type { DataModel, Id } from "../_generated/dataModel";
 
 type MutationCtx = GenericMutationCtx<DataModel>;
 
-export type StorageMeta = { contentType: string | null; size: number };
+export type StorageMeta = {
+  contentType: string | null;
+  size: number;
+  /** True only for the convex-test fallback below (no real metadata). */
+  isFallback?: boolean;
+};
 
 /**
  * Storage metadata with a convex-test fallback: convex-test 0.0.76 does not
@@ -21,16 +26,17 @@ export async function getStorageMetadata(
     return { contentType: meta.contentType, size: meta.size };
   } catch (e) {
     if (e instanceof Error && e.message.includes("storageGetMetadata")) {
-      return { contentType: "image/jpeg", size: 0 };
+      return { contentType: "image/jpeg", size: 0, isFallback: true };
     }
     throw e;
   }
 }
 
-// Uploads are attached or registered within the same user action, so a blob
-// that stays unreferenced for this long is an abandoned upload (closed tab,
-// failed save), never an in-flight one. The media sweep uses it as a grace
-// period so a fresh upload can never be deleted mid-flow.
+// Wizard and OCR uploads register a 48h upload intent immediately after
+// the storage POST, and live intents count as references, so a blob held
+// by a long form flow is never swept. A blob with no intent and no
+// reference older than this grace is an abandoned upload (closed tab,
+// failed save); the sweep uses it so fresh uploads are never deleted.
 export const UNUSED_STORAGE_GRACE_MS = 60 * 60 * 1000;
 
 export type StorageFileMeta = { _id: Id<"_storage">; _creationTime: number };
@@ -85,6 +91,10 @@ export async function referencedStorageIds(
   for (const r of await ctx.db.query("forms").collect()) {
     add(r.settings.payment?.eventPdfStorageId);
   }
+  const now = Date.now();
+  for (const r of await ctx.db.query("uploadIntents").collect()) {
+    if (r.expiresAt > now) add(r.storageId);
+  }
   return referenced;
 }
 
@@ -119,6 +129,10 @@ export async function storageReferenceCount(
   }
   for (const r of await ctx.db.query("forms").collect()) {
     hit(r.settings.payment?.eventPdfStorageId);
+  }
+  const now = Date.now();
+  for (const r of await ctx.db.query("uploadIntents").collect()) {
+    if (r.expiresAt > now) hit(r.storageId);
   }
   return count;
 }

@@ -66,12 +66,13 @@ describe("Restore", () => {
     );
   });
 
-  it("failed redemption navigates home", async () => {
+  it("failed redemption shows an explaining error card instead of navigating", async () => {
     mocks.redeem.mockRejectedValue(new Error("invalid token"));
     renderRestore();
-    await vi.waitFor(() => {
-      expect(mocks.replace).toHaveBeenCalledWith("/");
-    });
+    expect(
+      await screen.findByText(idMessages.Register.restoreFailed),
+    ).toBeInTheDocument();
+    expect(mocks.replace).not.toHaveBeenCalledWith("/");
     expect(localStorage.getItem("osis:claim:form-sintesa")).toBeNull();
   });
 

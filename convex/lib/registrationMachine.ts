@@ -40,7 +40,8 @@ export function timeoutForStage(form: MachineForm, index: number): number {
   const stage = stageAt(form, index);
   if (!stage) return 0;
   if (stage.kind === "form" && stage.formStepIndex === 0) {
-    return FIRST_FORM_STEP_TIMEOUT_SEC;
+    // stepTimeoutSec 0 is the explicit no-timeout setting and wins.
+    return form.settings.stepTimeoutSec === 0 ? 0 : FIRST_FORM_STEP_TIMEOUT_SEC;
   }
   if (stage.kind === "complete") return 0;
   if (stage.kind === "document") {

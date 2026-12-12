@@ -33,6 +33,7 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
   const [attendance, setAttendance] = useState<Attendance>("yes");
   const [guests, setGuests] = useState(1);
   const [phone, setPhone] = useState("");
+  const [generation, setGeneration] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -72,6 +73,7 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
                 guests: Math.min(10, Math.max(1, Math.floor(guests) || 1)),
                 phone: phone.trim() || undefined,
                 message: message.trim() || undefined,
+                generation: generation.trim() || undefined,
               });
               setSent(true);
             } catch {
@@ -125,6 +127,15 @@ export function RsvpForm({ eventId }: { eventId: Id<"events"> }) {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="08xxxxxxxxxx"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="rsvp-generation">{t("generation")}</Label>
+            <Input
+              id="rsvp-generation"
+              value={generation}
+              onChange={(e) => setGeneration(e.target.value)}
+              placeholder="2024"
             />
           </div>
           <div className="space-y-2 sm:col-span-2">

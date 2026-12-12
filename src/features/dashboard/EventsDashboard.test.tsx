@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   rsvps: { current: [] as unknown },
   upsert: vi.fn(),
   remove: vi.fn(),
+  createRsvp: vi.fn(),
+  updateRsvp: vi.fn(),
+  deleteRsvp: vi.fn(),
+  setRsvpAttendance: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -29,6 +33,10 @@ vi.mock("convex/react", async () => {
       const name = getFunctionName(ref as never);
       if (name === "content/events:upsert") return mocks.upsert;
       if (name === "content/events:remove") return mocks.remove;
+      if (name === "content/events:createRsvpAdmin") return mocks.createRsvp;
+      if (name === "content/events:updateRsvpAdmin") return mocks.updateRsvp;
+      if (name === "content/events:deleteRsvpAdmin") return mocks.deleteRsvp;
+      if (name === "content/events:setRsvpAttendance") return mocks.setRsvpAttendance;
       throw new Error(`unexpected mutation ${name}`);
     },
   };
@@ -196,5 +204,66 @@ describe("EventsDashboard", () => {
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.newItem) }));
     await user.click(screen.getByRole("button", { name: idMessages.Admin.save }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("duplicate locale"));
+  });
+});
+
+describe("EventsDashboard RSVP admin", () => {
+  it("adds a walk-in RSVP through the admin form", async () => {
+    mocks.events.current = [existingEvent];
+    mocks.rsvps.current = [];
+    mocks.createRsvp.mockResolvedValue("r-new");
+    const user = userEvent.setup();
+    renderEvents();
+    await user.click(screen.getByText("Acara Satu"));
+    await user.type(screen.getByLabelText(idMessages.Rsvp.name), "Walk In");
+    await user.type(screen.getByLabelText(idMessages.Rsvp.phone), "0812000000");
+    await user.click(screen.getByRole("button", { name: idMessages.Rsvp.addRsvp }));
+    await waitFor(() =>
+      expect(mocks.createRsvp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventId: "ev1",
+          name: "Walk In",
+          phone: "0812000000",
+        }),
+      ),
+    );
+  });
+
+  it("check-in toggle stamps an RSVP attendance", async () => {
+    mocks.events.current = [existingEvent];
+    mocks.rsvps.current = [
+      { _id: "r1", _creationTime: 2, eventId: "ev1", name: "Budi", attendance: "yes", guests: 1, createdAt: 2 },
+    ];
+    mocks.setRsvpAttendance.mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderEvents();
+    await user.click(screen.getByText("Acara Satu"));
+    await user.click(screen.getByRole("button", { name: idMessages.Rsvp.checkIn }));
+    await waitFor(() =>
+      expect(mocks.setRsvpAttendance).toHaveBeenCalledWith({ id: "r1", checkedIn: true }),
+    );
+  });
+});
+
+describe("EventsDashboard RSVP edit", () => {
+  it("edits an RSVP row and saves through updateRsvpAdmin", async () => {
+    mocks.events.current = [existingEvent];
+    mocks.rsvps.current = [
+      { _id: "r1", _creationTime: 2, eventId: "ev1", name: "Budi", attendance: "yes", guests: 1, phone: "0812", createdAt: 2 },
+    ];
+    mocks.updateRsvp.mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderEvents();
+    await user.click(screen.getByText("Acara Satu"));
+    await user.click(screen.getByRole("button", { name: idMessages.Rsvp.edit }));
+    const nameInput = document.querySelector("#rsvp-edit-name-r1") as HTMLElement;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Budi Baru");
+    await user.click(screen.getByRole("button", { name: idMessages.Rsvp.saveRsvp }));
+    await waitFor(() =>
+      expect(mocks.updateRsvp).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "r1", name: "Budi Baru", checkedInAt: null, checkedOutAt: null }),
+      ),
+    );
   });
 });

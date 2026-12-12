@@ -40,6 +40,7 @@ type Participant = {
   currentLocationName: string | null;
   deskNumber: string | null;
   externalParticipantNumber: string | null;
+  values: Array<{ key: string; label: string; value: string; hasFile: boolean }>;
   updatedAt: number;
 };
 
@@ -53,21 +54,36 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
     staff ? { formId } : "skip",
   );
 
-  const [stationId, setStationId] = useState<string>(() => {
+  const [stationId, setStationId] = useState("");
+  const [stationLoadedFor, setStationLoadedFor] = useState<string | null>(null);
+  // Load the remembered station once the signed-in operator is known
+  // (render-phase adjustment, the pattern used across this codebase).
+  if (staff?.userId && stationLoadedFor !== staff.userId) {
+    setStationLoadedFor(staff.userId);
     try {
-      return localStorage.getItem(`osis:station:${formId}`) ?? "";
+      setStationId(
+        localStorage.getItem(`osis:station:${staff.userId}:${formId}`) ??
+          localStorage.getItem(`osis:station:${formId}`) ??
+          "",
+      );
     } catch {
-      return "";
+      setStationId("");
     }
-  });
+  }
   const [codeInput, setCodeInput] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [participantOverride, setParticipantOverride] = useState<Participant | null>(null);
-  const [searched, setSearched] = useState(false);
+  const [codeSearched, setCodeSearched] = useState(false);
+  const [searchSearched, setSearchSearched] = useState(false);
+  const [recentScans, setRecentScans] = useState<
+    Array<{ code: string; name: string; action: string; at: number }>
+  >([]);
   const [note, setNote] = useState("");
   const [scanning, setScanning] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const ocrInputRef = useRef<HTMLInputElement>(null);
   const readerRef = useRef<{ stop: () => void } | null>(null);
 
   // Normal operators only see their allowed stations when restricted.
@@ -78,18 +94,38 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       staff.allowedLocationIds.length === 0 ||
       staff.allowedLocationIds.includes(l._id),
   );
+  const visibleIdsKey = visibleLocations.map((l) => l._id).join(",");
+  const [stationValidatedFor, setStationValidatedFor] = useState("");
+  if (
+    locations !== undefined &&
+    stationId &&
+    stationValidatedFor !== `${stationId}|${visibleIdsKey}`
+  ) {
+    setStationValidatedFor(`${stationId}|${visibleIdsKey}`);
+    if (!visibleLocations.some((l) => l._id === stationId)) {
+      setStationId("");
+      try {
+        if (staff?.userId) {
+          localStorage.removeItem(`osis:station:${staff.userId}:${formId}`);
+        }
+      } catch {
+        // storage unavailable
+      }
+    }
+  }
+
   const station = stationId ? (stationId as Id<"formLocations">) : undefined;
   const canAct = staff !== null && staff !== undefined;
 
   const lookupQuery = useQuery(
     api.operator.operator.lookup,
-    formId && codeInput.trim().length >= 4 && searched
+    formId && codeInput.trim().length >= 4 && codeSearched
       ? { formId, code: codeInput.trim() }
       : "skip",
   );
   const searchQuery = useQuery(
     api.operator.operator.searchParticipants,
-    formId && searchInput.trim().length >= 2 && searched
+    formId && searchInput.trim().length >= 2 && searchSearched
       ? { formId, query: searchInput.trim() }
       : "skip",
   );
@@ -99,12 +135,25 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   const results: Participant[] =
     participantOverride === null && lookupQuery ? [] : (searchQuery ?? []);
 
+  const selectedId = participant?.id;
+  const participantInfo = useQuery(
+    api.operator.operator.getParticipantInfo,
+    selectedId && staff ? { formId, registrationId: selectedId } : "skip",
+  );
+
+  const [prevSelectedId, setPrevSelectedId] = useState(selectedId);
+  if (selectedId !== prevSelectedId) {
+    setPrevSelectedId(selectedId);
+    setNote("");
+  }
+
   const checkIn = useMutation(api.operator.operator.checkIn);
   const giveMerch = useMutation(api.operator.operator.giveMerch);
   const setLocation = useMutation(api.operator.operator.setLocation);
   const verifyPayment = useMutation(api.operator.operator.verifyPaymentManually);
   const denyPayment = useMutation(api.operator.operator.denyPayment);
   const generateOcrUrl = useMutation(api.operator.operator.generateOcrUploadUrl);
+  const registerOcrIntent = useMutation(api.operator.operator.registerOcrIntent);
   const extractIdText = useAction(api.operator.ocr.extractIdText);
 
   async function startScan() {
@@ -113,18 +162,48 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       const reader = new BrowserMultiFormatReader();
       readerRef.current = reader as unknown as { stop: () => void };
       setScanning(true);
-      const devices = await BrowserMultiFormatReader.listVideoInputDevices();
-      const deviceId = devices[devices.length - 1]?.deviceId;
-      await reader.decodeFromVideoDevice(deviceId, videoRef.current ?? undefined, (result) => {
+      const onResult = (result: { getText: () => string } | null) => {
         if (result) {
+          try {
+            navigator.vibrate?.(150);
+          } catch {
+            // vibration unsupported
+          }
           const text = result.getText();
           const match = text.match(/REG-[A-Z0-9]+/i);
           setParticipantOverride(null);
           setCodeInput((match?.[0] ?? text).trim());
-          setSearched(true);
+          setCodeSearched(true);
           stopScan();
         }
-      });
+      };
+      const constraintsReader = reader as unknown as {
+        decodeFromConstraints?: (
+          constraints: MediaStreamConstraints,
+          video: HTMLVideoElement | undefined,
+          cb: typeof onResult,
+        ) => Promise<unknown>;
+        decodeFromVideoDevice: (
+          deviceId: string | undefined,
+          video: HTMLVideoElement | undefined,
+          cb: typeof onResult,
+        ) => Promise<unknown>;
+      };
+      if (constraintsReader.decodeFromConstraints) {
+        await constraintsReader.decodeFromConstraints(
+          { video: { facingMode: { ideal: "environment" } } },
+          videoRef.current ?? undefined,
+          onResult,
+        );
+      } else {
+        const devices = await BrowserMultiFormatReader.listVideoInputDevices();
+        const deviceId = devices[devices.length - 1]?.deviceId;
+        await constraintsReader.decodeFromVideoDevice(
+          deviceId,
+          videoRef.current ?? undefined,
+          onResult,
+        );
+      }
     } catch {
       toast.error(t("cameraError"));
       setScanning(false);
@@ -155,7 +234,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       const match = text.match(/REG-[A-Z0-9]+/i);
       setParticipantOverride(null);
       setCodeInput((match?.[0] ?? text).trim());
-      setSearched(true);
+      setCodeSearched(true);
     } catch {
       toast.error(t("cameraError"));
     }
@@ -173,14 +252,15 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
       });
       if (!res.ok) throw new Error(`Upload failed (${res.status})`);
       const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+      await registerOcrIntent({ formId, storageId });
       const out = await extractIdText({ formId, storageId });
       setParticipantOverride(null);
       if (out.code) {
         setCodeInput(out.code);
-        setSearched(true);
+        setCodeSearched(true);
       } else if (out.studentNumber) {
         setSearchInput(out.studentNumber);
-        setSearched(true);
+        setSearchSearched(true);
       } else {
         toast.error(t("ocrFailed"));
       }
@@ -194,8 +274,10 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
   function chooseStation(v: string) {
     setStationId(v);
     try {
-      if (v) localStorage.setItem(`osis:station:${formId}`, v);
-      else localStorage.removeItem(`osis:station:${formId}`);
+      const uid = staff?.userId;
+      if (!uid) return;
+      if (v) localStorage.setItem(`osis:station:${uid}:${formId}`, v);
+      else localStorage.removeItem(`osis:station:${uid}:${formId}`);
     } catch {
       // storage unavailable; selection still applies for this session
     }
@@ -223,10 +305,35 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
         });
       }
       setParticipantOverride(updated);
+      if (action === "denyPayment") setNote("");
+      setRecentScans((prev) =>
+        [
+          {
+            code: participant.code,
+            name: participant.name,
+            action:
+              action === "checkIn"
+                ? t("checkIn")
+                : action === "merch"
+                  ? t("merch")
+                  : action === "verifyPayment"
+                    ? t("verifyPayment")
+                    : t("denyPayment"),
+            at: Date.now(),
+          },
+          ...prev,
+        ].slice(0, 10),
+      );
       toast.success(adminT("saved"));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");
     }
+  }
+
+  async function actBoth() {
+    if (!participant) return;
+    await act("checkIn");
+    await act("merch");
   }
 
   if (staff === undefined) {
@@ -270,6 +377,18 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             </SelectContent>
           </Select>
         </div>
+      ) : locations !== undefined && visibleLocations.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t("noStationsHint")}{" "}
+          {staff.isLead ? (
+            <Link
+              href={{ pathname: "/dashboard/forms/[formId]/operator/accounts", params: { formId } }}
+              className="underline"
+            >
+              {t("teamPage")}
+            </Link>
+          ) : null}
+        </p>
       ) : null}
 
       <Card>
@@ -285,35 +404,44 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
               <Button type="button" variant="outline" onClick={() => void startScan()}>
                 <QrCode className="mr-2 size-4" /> {t("startScan")}
               </Button>
-              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+              <Button
+                type="button" variant="outline"
+                onClick={() => photoInputRef.current?.click()}
+              >
                 {t("scan")}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  aria-label={t("scan")}
-                  onChange={(e) => {
-                    void onPhotoQr(e.target.files?.[0]);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+              </Button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                aria-label={t("scan")}
+                onChange={(e) => {
+                  void onPhotoQr(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button" variant="outline"
+                disabled={ocrBusy}
+                onClick={() => ocrInputRef.current?.click()}
+              >
                 <ScanLine className="mr-2 size-4" /> {ocrBusy ? "…" : t("ocrPhoto")}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  aria-label={t("ocrPhoto")}
-                  disabled={ocrBusy}
-                  onChange={(e) => {
-                    void onOcrPhoto(e.target.files?.[0]);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
+              </Button>
+              <input
+                ref={ocrInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                aria-label={t("ocrPhoto")}
+                disabled={ocrBusy}
+                onChange={(e) => {
+                  void onOcrPhoto(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
             </div>
           )}
           <form
@@ -321,7 +449,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             onSubmit={(e) => {
               e.preventDefault();
               setParticipantOverride(null);
-              setSearched(true);
+              setCodeSearched(true);
             }}
           >
             <div className="flex-1 space-y-2">
@@ -329,7 +457,10 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
               <Input
                 id="op-code"
                 value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)}
+                onChange={(e) => {
+                  setCodeInput(e.target.value);
+                  setParticipantOverride(null);
+                }}
                 placeholder="REG-…"
               />
             </div>
@@ -340,7 +471,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             onSubmit={(e) => {
               e.preventDefault();
               setParticipantOverride(null);
-              setSearched(true);
+              setSearchSearched(true);
             }}
           >
             <div className="flex-1 space-y-2">
@@ -348,7 +479,10 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
               <Input
                 id="op-search"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setParticipantOverride(null);
+                }}
                 placeholder={t("searchPlaceholder")}
               />
             </div>
@@ -357,7 +491,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
         </CardContent>
       </Card>
 
-      {searched && !participant && results.length === 0 ? (
+      {(codeSearched || searchSearched) && !participant && results.length === 0 ? (
         <p className="text-muted-foreground">{t("notFound")}</p>
       ) : null}
 
@@ -389,9 +523,15 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
           <CardContent className="space-y-4">
             <div className="grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
               {participant.phone ? <p>WhatsApp: {participant.phone}</p> : null}
-              {participant.studentNumber ? <p>No. induk: {participant.studentNumber}</p> : null}
-              {participant.assignedClass ? <p>Kelas: {participant.assignedClass}</p> : null}
-              {participant.assignedGate ? <p>Gerbang: {participant.assignedGate}</p> : null}
+              {participant.studentNumber ? (
+                <p>{t("studentNumberLabel")}: {participant.studentNumber}</p>
+              ) : null}
+              {participant.assignedClass ? (
+                <p>{t("classLabel")}: {participant.assignedClass}</p>
+              ) : null}
+              {participant.assignedGate ? (
+                <p>{t("gateLabel")}: {participant.assignedGate}</p>
+              ) : null}
               {participant.deskNumber ? <p>{t("deskNumber")}: {participant.deskNumber}</p> : null}
               {participant.externalParticipantNumber ? (
                 <p>{t("externalParticipantNumber")}: {participant.externalParticipantNumber}</p>
@@ -405,6 +545,36 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
               ) : null}
             </div>
 
+            {participant.values && participant.values.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{t("participantData")}</p>
+                <dl className="grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
+                  {participant.values.map((v) => (
+                    <div key={v.key} className="flex gap-2">
+                      <dt className="shrink-0 font-medium text-foreground">{v.label}:</dt>
+                      <dd>{v.hasFile ? t("fileUploaded") : v.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ) : null}
+
+            {participantInfo && participantInfo.operatorEvents.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{t("timeline")}</p>
+                <ul className="space-y-1 text-sm text-muted-foreground">
+                  {participantInfo.operatorEvents.map((ev, i) => (
+                    <li key={i}>
+                      {formatDateTime(ev.createdAt, locale)} · {ev.type}
+                      {ev.locationName ? ` · ${ev.locationName}` : ""}
+                      {ev.operatorName ? ` · ${ev.operatorName}` : ""}
+                      {ev.note ? ` · ${ev.note}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-2 gap-2">
               <Button
                 type="button"
@@ -413,14 +583,31 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
               >
                 <CheckCircle2 className="mr-1 size-4" /> {t("checkIn")}
               </Button>
-              <Button
-                type="button" variant="secondary"
-                onClick={() => void act("merch")}
-                disabled={!canAct || !can("merch") || Boolean(participant.merchGivenAt)}
-              >
-                <Gift className="mr-1 size-4" /> {t("merch")}
-              </Button>
+              {staff.merchEnabled !== false ? (
+                <Button
+                  type="button" variant="secondary"
+                  onClick={() => void act("merch")}
+                  disabled={!canAct || !can("merch") || Boolean(participant.merchGivenAt)}
+                >
+                  <Gift className="mr-1 size-4" /> {t("merch")}
+                </Button>
+              ) : (
+                <p className="self-center text-sm text-muted-foreground">{t("merchDisabled")}</p>
+              )}
             </div>
+            {staff.merchEnabled !== false &&
+            can("check_in") &&
+            can("merch") &&
+            !participant.checkedInAt &&
+            !participant.merchGivenAt ? (
+              <Button
+                type="button" variant="outline"
+                onClick={() => void actBoth()}
+                disabled={!canAct}
+              >
+                <CheckCircle2 className="mr-1 size-4" /> {t("checkInAndMerch")}
+              </Button>
+            ) : null}
 
             <div className="space-y-2">
               <Label>{t("setLocation")}</Label>
@@ -467,14 +654,15 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
               </div>
             </div>
 
-            {participant.hasPaymentProof ? (
+            {participant.status === "awaiting_payment_online" ||
+            participant.status === "awaiting_payment_offline" ? (
               <div className="space-y-2">
                 {participant.paymentProofUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={participant.paymentProofUrl} alt="Payment proof" className="max-h-56 rounded-lg object-contain" />
-                ) : (
+                  <img src={participant.paymentProofUrl} alt={t("paymentProofAlt")} className="max-h-56 rounded-lg object-contain" />
+                ) : participant.hasPaymentProof ? (
                   <p className="text-sm text-muted-foreground">{t("verifyPayment")}</p>
-                )}
+                ) : null}
                 <div className="flex gap-2">
                   <Button
                     type="button"
@@ -501,6 +689,19 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
             ) : null}
           </CardContent>
         </Card>
+      ) : null}
+
+      {recentScans.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">{t("recentScans")}</p>
+          <ul className="space-y-1 text-sm text-muted-foreground">
+            {recentScans.map((r, i) => (
+              <li key={`${r.code}-${r.at}-${i}`}>
+                {formatDateTime(r.at, locale)} · {r.action} · {r.name} ({r.code})
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </main>
   );

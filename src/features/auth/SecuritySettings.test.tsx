@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   removePasskey: vi.fn(),
   changePassword: vi.fn(),
   startChangeEmail: vi.fn(),
+  rememberPrefs: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   createCredential: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("convex/react", async () => {
       if (name === "passkeyEnroll:removeMyPasskey") return mocks.removePasskey;
       if (name === "auth:changePassword") return mocks.changePassword;
       if (name === "auth:startChangeEmail") return mocks.startChangeEmail;
+      if (name === "email:rememberEmailPreferences") return mocks.rememberPrefs;
       throw new Error(`unexpected mutation ${name}`);
     },
   };
@@ -63,6 +65,8 @@ beforeEach(() => {
   mocks.removePasskey.mockReset();
   mocks.changePassword.mockReset();
   mocks.startChangeEmail.mockReset();
+  mocks.rememberPrefs.mockReset();
+  mocks.rememberPrefs.mockResolvedValue(null);
   mocks.changePassword.mockResolvedValue({ success: true });
   mocks.startChangeEmail.mockResolvedValue({ success: true, browserSecret: "secret-9" });
   localStorage.clear();
@@ -288,6 +292,13 @@ describe("SecuritySettings", () => {
       }),
     );
     expect(await screen.findByText(idMessages.Auth.changeEmailSent)).toBeInTheDocument();
-    expect(localStorage.getItem("osis:change-email-secret")).toBe("secret-9");
+    const stored = JSON.parse(
+      localStorage.getItem("osis:change-email-secret") ?? "{}",
+    ) as { secret: string; email: string };
+    expect(stored.secret).toBe("secret-9");
+    expect(stored.email).toBe("baru@example.com");
+    expect(mocks.rememberPrefs).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "baru@example.com" }),
+    );
   });
 });

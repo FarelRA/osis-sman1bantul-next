@@ -50,7 +50,7 @@ export const {
   emailSender: brandedEmailSender,
   urls: {
     signUp: `${SITE_URL}/verify-email`,
-    changeEmail: `${SITE_URL}/verify-email`,
+    changeEmail: `${SITE_URL}/verify-email?purpose=change-email`,
     recovery: `${SITE_URL}/reset-password`,
   },
 }).attachUserCallbacks({

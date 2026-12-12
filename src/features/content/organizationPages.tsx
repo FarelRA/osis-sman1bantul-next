@@ -107,8 +107,15 @@ export async function OrganizationDetailPage({
           </ul>
         </section>
       ) : null}
+      {org.category || org.memberCount !== null ? (
+        <p className="mt-8 text-sm text-muted-foreground">
+          {org.category ? <span className="font-medium text-foreground">{org.category}</span> : null}
+          {org.category && org.memberCount !== null ? " · " : null}
+          {org.memberCount !== null ? `${t("membersLabel")}: ${org.memberCount}` : null}
+        </p>
+      ) : null}
       {org.membersNote ? (
-        <p className="mt-8 rounded-lg bg-muted p-4 text-sm">{org.membersNote}</p>
+        <p className="mt-4 rounded-lg bg-muted p-4 text-sm">{org.membersNote}</p>
       ) : null}
       {joinForm ? (
         <section className="mt-10 rounded-2xl border bg-muted/40 p-6">

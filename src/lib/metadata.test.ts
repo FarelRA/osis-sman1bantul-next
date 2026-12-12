@@ -44,6 +44,7 @@ describe("metadata helpers", () => {
     expect(alt?.languages).toEqual({
       id: "https://osis.sman1bantul.sch.id/tentang",
       en: "https://osis.sman1bantul.sch.id/en/about",
+      "x-default": "https://osis.sman1bantul.sch.id/tentang",
     });
   });
 

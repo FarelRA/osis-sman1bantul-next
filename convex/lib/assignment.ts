@@ -7,8 +7,10 @@ type MutationCtx = GenericMutationCtx<DataModel>;
 /**
  * Capacity-aware class/gate assignment (plan §8.4), called inside the
  * transaction that verifies a registration. Counts only quota-counting
- * verified registrations. Random among non-full options; special-needs
- * override wins. Returns the assignment (also patched onto the doc).
+ * verified registrations. Random among non-full options; when every
+ * option is full the assignment is left empty rather than overflowing a
+ * stated maximum. Special-needs override wins. Returns the assignment
+ * (also patched onto the doc).
  */
 export async function applyAssignment(
   ctx: MutationCtx,
@@ -50,8 +52,8 @@ export async function applyAssignment(
   const pick = (options: Array<{ name: string; max: number }>, counts: Map<string, number>) => {
     if (options.length === 0) return undefined;
     const available = options.filter((o) => (counts.get(o.name) ?? 0) < o.max);
-    const pool = available.length > 0 ? available : options;
-    return pool[Math.floor(Math.random() * pool.length)]?.name;
+    if (available.length === 0) return undefined;
+    return available[Math.floor(Math.random() * available.length)]?.name;
   };
 
   const assignedClass = pick(settings.classes, classCounts);

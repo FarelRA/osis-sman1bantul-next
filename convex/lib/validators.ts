@@ -113,6 +113,7 @@ export const formSettingsValidator = v.object({
       ),
     }),
   ),
+  merchEnabled: v.optional(v.boolean()),
   uniqueFieldKeys: v.array(v.string()),
   identityFieldKeys: v.object({
     name: v.string(),

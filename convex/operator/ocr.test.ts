@@ -7,6 +7,7 @@ vi.mock("@ai-sdk/openai-compatible", () => ({
   createOpenAICompatible: vi.fn(() => (modelId: string) => ({ modelId })),
 }));
 
+import { register } from "@convex-dev/rate-limiter/test";
 import { setupAuthTest, signInAsRole, TEST_ADMIN_EMAIL } from "@/test/convexAuthHarness";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -37,6 +38,7 @@ afterEach(() => {
 });
 
 async function seeded(t: ReturnType<typeof setupAuthTest>) {
+  register(t);
   const admin = await signInAsRole(t, TEST_ADMIN_EMAIL, "site_admin");
   const me = await admin.query(api.users.getMe, {});
   if (!me) throw new Error("no admin");
@@ -77,6 +79,7 @@ async function seeded(t: ReturnType<typeof setupAuthTest>) {
   const storageId = await t.run(async (ctx) =>
     ctx.storage.store(new Blob(["card"], { type: "image/jpeg" })),
   );
+  await op.mutation(api.operator.operator.registerOcrIntent, { formId, storageId });
   return { admin, op, formId, storageId };
 }
 
@@ -113,5 +116,49 @@ describe("operator OCR action", () => {
       op.action(api.operator.ocr.extractIdText, { formId, storageId }),
     ).rejects.toThrow(/Forbidden/);
     expect(await t.run(async (ctx) => ctx.storage.getUrl(storageId))).toBeNull();
+  });
+});
+
+describe("OCR reaudit hardening", () => {
+  it("refuses blobs without a registered intent and does not delete them", async () => {
+    const t = setupAuthTest();
+    const { op, formId } = await seeded(t);
+    const strayId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["stray"], { type: "image/jpeg" })),
+    );
+    await expect(
+      op.action(api.operator.ocr.extractIdText, { formId, storageId: strayId }),
+    ).rejects.toThrow(/not registered for OCR/);
+    expect(await t.run(async (ctx) => ctx.storage.getUrl(strayId))).not.toBeNull();
+  });
+
+  it("falls back to searching transcribed names when no code or number is found", async () => {
+    const t = setupAuthTest();
+    const { admin, op, formId } = await seeded(t);
+    const me = await admin.query(api.users.getMe, {});
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        formId,
+        code: "REG-NAME0001",
+        claimTokenHash: "x",
+        status: "verified",
+        currentStepIndex: 0,
+        data: { full_name: "Budi Santoso" },
+        identity: { name: "Budi Santoso" },
+        aiAttempts: { document: 0, payment: 0 },
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      void me;
+    });
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["card2"], { type: "image/jpeg" })),
+    );
+    await op.mutation(api.operator.operator.registerOcrIntent, { formId, storageId });
+    mocks.generateText.mockResolvedValue({
+      text: JSON.stringify({ text: "KARTU PELAJAR\nNama: Budi Santoso\nTTL: Bantul" }),
+    });
+    const out = await op.action(api.operator.ocr.extractIdText, { formId, storageId });
+    expect(out.code).toBe("REG-NAME0001");
   });
 });

@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   mintShare: vi.fn(),
   editValues: vi.fn(),
   addRegistration: vi.fn(),
+  fetchQuery: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -50,6 +52,7 @@ vi.mock("convex/react", async () => {
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
+    useConvex: () => ({ query: mocks.fetchQuery }),
   };
 });
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
@@ -124,7 +127,7 @@ const detail = {
   formTitle: { id: "Sintesa 2026" },
   values: [
     { key: "full_name", label: { id: "Nama" }, type: "text", value: "Ani Lestari", display: "Ani Lestari", fileUrl: null },
-    { key: "hobi", label: { id: "Hobi" }, type: "checkbox", value: ["Baca", "Lari"], display: "Baca, Lari", fileUrl: null },
+    { key: "hobi", label: { id: "Hobi" }, type: "checkbox", value: ["Baca", "Lari"], display: "Baca, Lari", fileUrl: null, options: [{ value: "Baca", label: { id: "Baca" } }, { value: "Lari", label: { id: "Lari" } }] },
     { key: "berkas", label: { id: "Berkas" }, type: "file", value: "storage-berkas", display: "storage-berkas-yang-panjang-sekali.pdf", fileUrl: "https://files.example/berkas.pdf" },
   ],
   documentUrl: "https://files.example/kartu.jpg",
@@ -153,6 +156,10 @@ beforeEach(() => {
   mocks.approve.mockResolvedValue("verified");
   mocks.reject.mockResolvedValue("rejected");
   mocks.remove.mockResolvedValue(null);
+  mocks.fetchQuery.mockReset();
+  mocks.fetchQuery.mockImplementation(async () =>
+    mocks.exportRows.current ?? { headers: [], rows: [], truncated: false },
+  );
   mocks.setAssignment.mockResolvedValue(null);
 });
 
@@ -242,13 +249,22 @@ describe("RegistrationsDashboard list", () => {
     expect(text).toContain('"code","full_name"');
     expect(text).toContain('"REG-1","Budi ""Hebat"", Jr"');
     expect(clickSpy.mock.contexts.length + clickSpy.mock.calls.length).toBeGreaterThan(0);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:csv-1");
+    await waitFor(
+      () => expect(revokeObjectURL).toHaveBeenCalledWith("blob:csv-1"),
+      { timeout: 3000 },
+    );
     void clickSpy;
   });
 
-  it("CSV button is disabled while export rows load", () => {
+  it("CSV button fetches rows lazily on click", async () => {
+    mocks.fetchQuery.mockResolvedValue({ headers: [], rows: [], truncated: false });
+    const user = userEvent.setup();
     renderDashboard();
-    expect(screen.getByRole("button", { name: /CSV/ })).toBeDisabled();
+    const button = screen.getByRole("button", { name: /CSV/ });
+    expect(button).toBeEnabled();
+    await user.click(button);
+    await waitFor(() => expect(mocks.fetchQuery).toHaveBeenCalledTimes(1));
+    expect(mocks.fetchQuery.mock.calls[0]?.[1]).toMatchObject({ formId });
   });
 });
 
@@ -309,6 +325,7 @@ describe("Registration detail dialog", () => {
     // Eye button opened the first row in this render (r1), payload uses its id.
     expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Admin.saved);
 
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     await user.type(screen.getByLabelText(idMessages.Register.reviewerNote), "Bukti kurang jelas");
     await user.click(screen.getByRole("button", { name: idMessages.Register.reject }));
     await waitFor(() =>
@@ -351,13 +368,13 @@ describe("Registration detail dialog", () => {
 
   it("delete asks for confirmation and closes on success", async () => {
     mocks.detail.current = detail;
-    const confirmFn = vi.fn().mockReturnValue(true);
-    vi.stubGlobal("confirm", confirmFn);
     const user = userEvent.setup();
     renderDashboard();
     await openDetail(user);
     await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
-    expect(confirmFn).toHaveBeenCalledWith(idMessages.Admin.confirmDelete);
+    expect(await screen.findByText(idMessages.Admin.confirmDelete)).toBeInTheDocument();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.confirmDelete }));
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith({ registrationId: "r1" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -366,11 +383,11 @@ describe("Registration detail dialog", () => {
 
   it("delete is skipped when confirmation is declined", async () => {
     mocks.detail.current = detail;
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
     const user = userEvent.setup();
     renderDashboard();
     await openDetail(user);
     await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
+    await user.click(await screen.findByRole("button", { name: idMessages.Common.cancel }));
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
@@ -409,7 +426,7 @@ describe("Registration detail dialog", () => {
     await waitFor(() =>
       expect(mocks.editValues).toHaveBeenCalledWith({
         registrationId: "r1",
-        values: { full_name: "Ani Diperbaiki", hobi: ["Baca", "Lari"] },
+        values: { full_name: "Ani Diperbaiki" },
       }),
     );
   });
@@ -454,5 +471,73 @@ describe("RegistrationsDashboard manual add", () => {
         verified: false,
       }),
     );
+  });
+});
+
+describe("RegistrationsDashboard reaudit", () => {
+  it("duplicates badge toggles the duplicates-only filter", async () => {
+    const user = userEvent.setup();
+    renderDashboard();
+    await user.click(
+      screen.getByRole("button", { name: new RegExp(idMessages.Admin.inboxDuplicates) }),
+    );
+    expect(mocks.paginatedArgs.at(-1)).toMatchObject({ duplicatesOnly: true });
+  });
+
+  it("edit failures surface per-field errors from the server", async () => {
+    mocks.detail.current = detail;
+    mocks.editValues.mockRejectedValue(
+      new ConvexError({
+        code: "VALIDATION",
+        message: "validation failed",
+        data: { fieldErrors: { full_name: "required" } },
+      }),
+    );
+    const user = userEvent.setup();
+    renderDashboard();
+    await openDetail(user);
+    const nameInput = screen.getByLabelText("Nama");
+    await user.clear(nameInput);
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.editValues }));
+    expect(await screen.findByText("required")).toBeInTheDocument();
+  });
+});
+
+describe("RegistrationsDashboard reaudit manual add errors", () => {
+  it("manual add surfaces duplicate field errors from the server", async () => {
+    mocks.formsList.current = [
+      {
+        _id: formId,
+        slug: "form-uji",
+        title: { id: "Form Uji" },
+        status: "active",
+        quota: 0,
+        steps: [
+          {
+            id: "s1",
+            title: { id: "Data" },
+            fields: [
+              { id: "f2", key: "whatsapp", label: { id: "WA" }, type: "phone", required: true },
+            ],
+          },
+        ],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "whatsapp" }, stepTimeoutSec: 900 },
+      },
+    ];
+    mocks.addRegistration.mockRejectedValue(
+      new ConvexError({
+        code: "VALIDATION",
+        message: "validation failed",
+        data: { fieldErrors: { whatsapp: "duplicate" } },
+      }),
+    );
+    const user = userEvent.setup();
+    renderDashboard();
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.addRegistration) }));
+    await user.type(screen.getByLabelText(/WA/), "081200000001");
+    await user.click(screen.getAllByRole("button", { name: idMessages.Admin.addRegistration }).at(-1) as HTMLElement);
+    expect(
+      await screen.findByText(/whatsapp: duplicate/),
+    ).toBeInTheDocument();
   });
 });

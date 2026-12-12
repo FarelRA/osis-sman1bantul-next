@@ -60,6 +60,10 @@ export async function getFormStaff(
   if (profile.role === "site_admin" || profile.role === "form_admin") {
     return { profile, staff: null as null, isLead: true };
   }
+  // A staff row alone is not enough: the global role must still be
+  // operator, so demoting a user in user management takes effect even
+  // if the staff row was left active.
+  if (profile.role !== "operator") return null;
   const staff = await ctx.db
     .query("formStaff")
     .withIndex("by_form_user", (q) => q.eq("formId", formId).eq("userId", profile._id))

@@ -10,7 +10,8 @@ import {
   requireSignedIn,
 } from "../lib/authz";
 import { normalizeValueForIndex } from "../lib/formValidation";
-import { isTerminalStatus } from "../lib/registrationMachine";
+import { consume } from "../lib/rateLimits";
+import { getStorageMetadata } from "../lib/storage";
 import {
   operatorActionValidator,
   registrationStatusValidator,
@@ -79,6 +80,14 @@ const participantValidator = v.object({
   currentLocationName: v.union(v.string(), v.null()),
   deskNumber: v.union(v.string(), v.null()),
   externalParticipantNumber: v.union(v.string(), v.null()),
+  values: v.array(
+    v.object({
+      key: v.string(),
+      label: v.string(),
+      value: v.string(),
+      hasFile: v.boolean(),
+    }),
+  ),
   updatedAt: v.number(),
 });
 
@@ -94,6 +103,31 @@ async function toParticipant(
     locationName = loc?.name ?? null;
   }
   const desk = await deskNumberFor(ctx, reg);
+  const form = await ctx.db.get("forms", reg.formId);
+  const values = form
+    ? form.steps
+        .flatMap((s) => s.fields)
+        .map((field) => {
+          const raw = reg.data[field.key];
+          const hasFile =
+            field.type === "file" && typeof raw === "string" && raw.length > 0;
+          const value =
+            field.type === "file"
+              ? ""
+              : Array.isArray(raw)
+                ? raw.join(", ")
+                : raw === undefined || raw === ""
+                  ? ""
+                  : String(raw);
+          return {
+            key: field.key,
+            label: field.label.en ?? field.label.id,
+            value,
+            hasFile,
+          };
+        })
+        .filter((f) => f.value !== "" || f.hasFile)
+    : [];
   return {
     id: reg._id,
     code: reg.code,
@@ -115,6 +149,7 @@ async function toParticipant(
     merchGivenAt: state?.merchGivenAt ?? null,
     currentLocationId: state?.currentLocationId ?? null,
     currentLocationName: locationName,
+    values,
     updatedAt: reg.updatedAt,
   };
 }
@@ -146,10 +181,10 @@ export const myForms = query({
         isLead: true,
       }));
     }
-    const rows = await ctx.db
+    const rows = (await ctx.db
       .query("formStaff")
       .withIndex("by_user", (q) => q.eq("userId", profile._id))
-      .take(100);
+      .take(100)).filter((s) => s.active);
     const out = [];
     for (const s of rows) {
       const f = await ctx.db.get("forms", s.formId);
@@ -198,6 +233,9 @@ export const searchParticipants = query({
     for (const key of identityKeys) {
       const field = form.steps.flatMap((s) => s.fields).find((f) => f.key === key);
       const prefix = field ? normalizeValueForIndex(field, q) : q;
+      // Digit-free queries normalize phone prefixes to empty, which would
+      // range-match every phone value. Skip those keys entirely.
+      if (!prefix) continue;
       const rows = await ctx.db
         .query("registrationValues")
         .withIndex("by_form_field_value", (qq) =>
@@ -219,9 +257,13 @@ export const searchParticipants = query({
         .query("registrations")
         .withIndex("by_form_created", (qq) => qq.eq("formId", form._id))
         .order("desc")
-        .take(500);
+        .take(5000);
       for (const reg of all) {
-        const hay = `${reg.identity.name} ${reg.identity.phone ?? ""} ${reg.identity.studentNumber ?? ""} ${reg.code}`.toLowerCase();
+        const dataText = Object.values(reg.data)
+          .flatMap((v) => (Array.isArray(v) ? v : [v]))
+          .map((v) => String(v ?? ""))
+          .join(" ");
+        const hay = `${reg.identity.name} ${reg.identity.phone ?? ""} ${reg.identity.studentNumber ?? ""} ${reg.code} ${dataText}`.toLowerCase();
         if (hay.includes(q)) matched.set(String(reg._id), reg);
       }
     }
@@ -230,6 +272,67 @@ export const searchParticipants = query({
       out.push(await toParticipant(ctx, reg, canSeePaymentProof(access)));
     }
     return out;
+  },
+});
+
+export const getParticipantInfo = query({
+  args: { formId: v.id("forms"), registrationId: v.id("registrations") },
+  returns: v.object({
+    participant: participantValidator,
+    operatorEvents: v.array(
+      v.object({
+        type: v.string(),
+        locationName: v.union(v.string(), v.null()),
+        operatorName: v.union(v.string(), v.null()),
+        note: v.union(v.string(), v.null()),
+        createdAt: v.number(),
+      }),
+    ),
+    registrationEvents: v.array(
+      v.object({
+        type: v.string(),
+        detail: v.union(v.string(), v.null()),
+        createdAt: v.number(),
+      }),
+    ),
+  }),
+  handler: async (ctx, { formId, registrationId }) => {
+    const access = await staffForForm(ctx, formId);
+    if (!access) throw new ConvexError({ code: "FORBIDDEN", message: "Not staff for this form" });
+    const reg = await ctx.db.get("registrations", registrationId);
+    if (!reg || reg.formId !== formId) throw new Error("Registration not found");
+    const participant = await toParticipant(ctx, reg, canSeePaymentProof(access));
+    const ops = await ctx.db
+      .query("operatorEvents")
+      .withIndex("by_registration", (q) => q.eq("registrationId", registrationId))
+      .order("desc")
+      .take(100);
+    const operatorEvents = [];
+    for (const ev of ops) {
+      const loc = ev.locationId ? await ctx.db.get("formLocations", ev.locationId) : null;
+      const op = await ctx.db.get("users", ev.operatorUserId);
+      operatorEvents.push({
+        type: ev.type,
+        locationName: loc?.name ?? null,
+        operatorName: op?.name ?? null,
+        note: ev.note ?? null,
+        createdAt: ev.createdAt,
+      });
+    }
+    const regs = await ctx.db
+      .query("registrationEvents")
+      .withIndex("by_registration", (q) => q.eq("registrationId", registrationId))
+      .order("desc")
+      .take(100);
+    return {
+      participant,
+      operatorEvents,
+      registrationEvents: regs.map((e) => ({
+        type: e.type,
+        detail: e.detail ?? null,
+        createdAt: e.createdAt,
+      })),
+    };
   },
 });
 
@@ -245,6 +348,31 @@ async function loadRegForOperator(
   if (!form) throw new Error("Form not found");
   const access = await requireStaffForm(ctx, form._id);
   requireAction(access, action);
+  // Status guard: door/payment actions only make sense for participants
+  // who are at (or past) the door stages. Terminal or untouched records
+  // are rejected instead of silently stamped.
+  const doorOk =
+    action === "payment"
+      ? reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline"
+      : action === "location"
+        ? reg.status === "verified" || reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline"
+        : reg.status === "verified" || reg.status === "awaiting_payment_online" || reg.status === "awaiting_payment_offline" || reg.status === "awaiting_document";
+  if (!doorOk) {
+    throw new Error("Participant status does not allow this action");
+  }
+  const stationActions = action === "check_in" || action === "merch" || action === "payment";
+  if (!stationId && stationActions) {
+    const anyLoc = await ctx.db
+      .query("formLocations")
+      .withIndex("by_form", (q) => q.eq("formId", reg.formId))
+      .take(1);
+    if (anyLoc.length > 0) {
+      throw new ConvexError({
+        code: "FORBIDDEN",
+        message: "Station is required for this action",
+      });
+    }
+  }
   if (stationId) {
     const loc = await ctx.db.get("formLocations", stationId);
     if (!loc || loc.formId !== reg.formId) throw new Error("Invalid station");
@@ -313,7 +441,10 @@ export const giveMerch = mutation({
   },
   returns: participantValidator,
   handler: async (ctx, { registrationId, stationId }) => {
-    const { access, reg } = await loadRegForOperator(ctx, registrationId, "merch", stationId);
+    const { access, reg, form } = await loadRegForOperator(ctx, registrationId, "merch", stationId);
+    if (form.settings.merchEnabled === false) {
+      throw new Error("Merchandise is not enabled for this form");
+    }
     if (!reg.operatorState?.merchGivenAt) {
       await ctx.db.patch(reg._id, {
         operatorState: {
@@ -376,8 +507,11 @@ export const verifyPaymentManually = mutation({
   returns: participantValidator,
   handler: async (ctx, { registrationId, stationId }) => {
     const { access, reg, form } = await loadRegForOperator(ctx, registrationId, "payment", stationId);
-    if (isTerminalStatus(reg.status)) {
-      throw new Error("Registration already finalized");
+    if (reg.status !== "awaiting_payment_online" && reg.status !== "awaiting_payment_offline") {
+      throw new Error("Registration is not awaiting payment");
+    }
+    if (reg.status === "awaiting_payment_online" && !reg.paymentProofStorageId) {
+      throw new Error("No payment proof uploaded");
     }
     await appendRegistrationEvent(ctx, reg, {
       type: "approved",
@@ -466,6 +600,8 @@ export const getStats = query({
         type: v.string(),
         code: v.string(),
         name: v.string(),
+        operatorName: v.union(v.string(), v.null()),
+        locationId: v.union(v.id("formLocations"), v.null()),
         locationName: v.union(v.string(), v.null()),
         createdAt: v.number(),
       }),
@@ -523,11 +659,14 @@ export const getStats = query({
     for (const ev of recentRaw) {
       const reg = await ctx.db.get("registrations", ev.registrationId);
       const loc = ev.locationId ? await ctx.db.get("formLocations", ev.locationId) : null;
+      const opUser = await ctx.db.get("users", ev.operatorUserId);
       recentEvents.push({
         _id: ev._id,
         type: ev.type,
         code: reg?.code ?? "",
         name: reg?.identity.name ?? "",
+        operatorName: opUser?.name ?? null,
+        locationId: ev.locationId ?? null,
         locationName: loc?.name ?? null,
         createdAt: ev.createdAt,
       });
@@ -581,6 +720,10 @@ export const upsertLocation = mutation({
     const access = await requireStaffForm(ctx, formId);
     if (!access.isLead) throw new ConvexError({ code: "FORBIDDEN", message: "Lead only" });
     if (id) {
+      const loc = await ctx.db.get("formLocations", id);
+      if (!loc || loc.formId !== formId) {
+        throw new Error("Location does not belong to this form");
+      }
       await ctx.db.patch(id, { name, sortOrder });
       return id;
     }
@@ -673,6 +816,10 @@ export const upsertStaff = mutation({
       active: args.active ?? true,
     };
     if (args.id) {
+      const row = await ctx.db.get("formStaff", args.id);
+      if (!row || row.formId !== args.formId || row.userId !== args.userId) {
+        throw new Error("Staff row does not belong to this form and user");
+      }
       await ctx.db.patch(args.id, fields);
       return args.id;
     }
@@ -771,6 +918,66 @@ export const inviteOperator = mutation({
   },
 });
 
+export const listPendingInvites = query({
+  args: { formId: v.id("forms") },
+  returns: v.array(
+    v.object({
+      _id: v.id("invites"),
+      email: v.string(),
+      expiresAt: v.number(),
+      staffRole: v.union(v.literal("operator"), v.literal("lead")),
+    }),
+  ),
+  handler: async (ctx, { formId }) => {
+    await requireStaffManager(ctx, formId);
+    const rows = await ctx.db.query("invites").collect();
+    return rows
+      .filter(
+        (r) =>
+          r.operatorFormId === formId &&
+          r.acceptedAt === undefined &&
+          r.expiresAt > Date.now(),
+      )
+      .map((r) => ({
+        _id: r._id,
+        email: r.email,
+        expiresAt: r.expiresAt,
+        staffRole: r.operatorStaffRole ?? ("operator" as const),
+      }));
+  },
+});
+
+export const revokeOperatorInvite = mutation({
+  args: { id: v.id("invites") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    const inv = await ctx.db.get("invites", id);
+    if (inv === null) return null;
+    if (!inv.operatorFormId) throw new Error("Not an operator invite");
+    await requireStaffManager(ctx, inv.operatorFormId);
+    await ctx.db.delete(id);
+    return null;
+  },
+});
+
+export const resendOperatorInvite = mutation({
+  args: { id: v.id("invites") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    const inv = await ctx.db.get("invites", id);
+    if (inv === null) throw new Error("Invite not found");
+    if (!inv.operatorFormId) throw new Error("Not an operator invite");
+    const access = await requireStaffManager(ctx, inv.operatorFormId);
+    await ctx.db.patch(id, { expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    await ctx.scheduler.runAfter(0, internal.email.sendInviteEmail, {
+      to: inv.email,
+      role: "operator",
+      locale: access.profile.preferredLocale,
+    });
+    return null;
+  },
+});
+
 export const removeLocation = mutation({
   args: { id: v.id("formLocations") },
   returns: v.null(),
@@ -801,6 +1008,14 @@ export const removeLocation = mutation({
             currentLocationId: undefined,
             updatedAt: Date.now(),
           },
+        });
+      }
+    }
+    const pendingInvites = await ctx.db.query("invites").collect();
+    for (const inv of pendingInvites) {
+      if (inv.operatorAllowedLocationIds?.includes(id)) {
+        await ctx.db.patch(inv._id, {
+          operatorAllowedLocationIds: inv.operatorAllowedLocationIds.filter((l) => l !== id),
         });
       }
     }
@@ -840,9 +1055,10 @@ export const postBroadcast = mutation({
     if (!access.isLead) throw new ConvexError({ code: "FORBIDDEN", message: "Lead only" });
     const trimmed = message.trim();
     if (!trimmed) throw new Error("Message is required");
+    if (trimmed.length > 500) throw new Error("Broadcast message is too long (max 500 characters)");
     return await ctx.db.insert("broadcasts", {
       formId,
-      message: trimmed.slice(0, 500),
+      message: trimmed,
       createdBy: access.profile._id,
       createdAt: Date.now(),
       expiresAt: Date.now() + 24 * 60 * 60 * 1000,
@@ -868,7 +1084,10 @@ export const myStaff = query({
   args: { formId: v.id("forms") },
   returns: v.union(
     v.object({
+      userId: v.id("users"),
       isLead: v.boolean(),
+      isAdminScope: v.boolean(),
+      merchEnabled: v.boolean(),
       allowedActions: v.array(operatorActionValidator),
       allowedLocationIds: v.array(v.id("formLocations")),
     }),
@@ -877,7 +1096,11 @@ export const myStaff = query({
   handler: async (ctx, { formId }) => {
     const access = await staffForForm(ctx, formId);
     if (access === null) return null;
+    const form = await ctx.db.get("forms", formId);
     return {
+      userId: access.profile._id,
+      isAdminScope: access.staff === null,
+      merchEnabled: form?.settings.merchEnabled !== false,
       isLead: access.isLead,
       allowedActions: access.staff?.allowedActions ?? [
         "check_in",
@@ -891,6 +1114,71 @@ export const myStaff = query({
 });
 
 /** Upload URL for an OCR ID photo (staff only; blob deleted after OCR). */
+const OCR_INTENT_FRESH_MS = 30 * 60 * 1000;
+const OCR_INTENT_TTL_MS = 30 * 60 * 1000;
+const OCR_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Bind a staff OCR photo blob to this operator and form. Called right
+ * after the storage POST; extractIdText refuses blobs without a live
+ * intent, so a known storage ID cannot be used to burn AI quota or
+ * delete someone else's file.
+ */
+export const registerOcrIntent = mutation({
+  args: { formId: v.id("forms"), storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { formId, storageId }) => {
+    const access = await requireStaffForm(ctx, formId);
+    const meta = await ctx.db.system.get("_storage", storageId);
+    if (!meta) throw new Error("Uploaded photo not found");
+    if (meta._creationTime < Date.now() - OCR_INTENT_FRESH_MS) {
+      throw new ConvexError({ code: "VALIDATION", message: "Upload is too old; please take the photo again" });
+    }
+    const scopeKey = `ocr:${access.profile._id}:${formId}`;
+    const existing = await ctx.db
+      .query("uploadIntents")
+      .withIndex("by_storage", (q) => q.eq("storageId", storageId))
+      .collect();
+    if (existing.some((r) => r.scopeKey === scopeKey)) return null;
+    await ctx.db.insert("uploadIntents", {
+      storageId,
+      scopeKey,
+      formId,
+      purpose: "ocr",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + OCR_INTENT_TTL_MS,
+    });
+    return null;
+  },
+});
+
+/**
+ * Gate for extractIdText: verifies the OCR intent, spends one rate-limit
+ * token for this operator, and validates size/type before any AI call.
+ */
+export const consumeOcr = mutation({
+  args: { formId: v.id("forms"), storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { formId, storageId }) => {
+    const access = await requireStaffForm(ctx, formId);
+    const scopeKey = `ocr:${access.profile._id}:${formId}`;
+    const rows = await ctx.db
+      .query("uploadIntents")
+      .withIndex("by_storage", (q) => q.eq("storageId", storageId))
+      .collect();
+    const intent = rows.find((r) => r.scopeKey === scopeKey && r.expiresAt > Date.now());
+    if (!intent) {
+      throw new ConvexError({ code: "FORBIDDEN", message: "Upload was not registered for OCR" });
+    }
+    const meta = await getStorageMetadata(ctx, storageId);
+    if (meta && (meta.size > OCR_MAX_BYTES || (meta.contentType !== null && !meta.contentType.startsWith("image/")))) {
+      throw new ConvexError({ code: "VALIDATION", message: "Photo must be an image under 10 MB" });
+    }
+    await consume(ctx, "operatorOcr", String(access.profile._id));
+    return null;
+  },
+});
+
 export const generateOcrUploadUrl = mutation({
   args: { formId: v.id("forms") },
   returns: v.string(),
@@ -921,8 +1209,11 @@ export const importDeskNumbers = mutation({
   handler: async (ctx, { formId, rows }) => {
     const access = await requireStaffForm(ctx, formId);
     if (!access.isLead) throw new ConvexError({ code: "FORBIDDEN", message: "Lead only" });
+    if (rows.length > 5000) {
+      throw new Error("Too many rows in one import (max 5000)");
+    }
     let imported = 0;
-    for (const row of rows.slice(0, 5000)) {
+    for (const row of rows) {
       const normalizedName = normalizeDeskName(row.name);
       if (!normalizedName) continue;
       const existing = await ctx.db
@@ -931,9 +1222,13 @@ export const importDeskNumbers = mutation({
           q.eq("formId", formId).eq("normalizedName", normalizedName),
         )
         .unique();
+      // Blank cells on re-import preserve stored values instead of
+      // wiping desk assignments with a partial CSV.
       const fields = {
-        participantNumber: row.participantNumber.slice(0, 100),
-        deskNumber: row.deskNumber.slice(0, 100),
+        participantNumber:
+          row.participantNumber.slice(0, 100) || existing?.participantNumber || "",
+        deskNumber:
+          row.deskNumber.slice(0, 100) || existing?.deskNumber || "",
       };
       if (existing) {
         await ctx.db.patch(existing._id, fields);
@@ -982,7 +1277,7 @@ export const exportAttendees = query({
     }),
   ),
   handler: async (ctx, { formId }) => {
-    await requireStaffForm(ctx, formId);
+    await requireStaffManager(ctx, formId);
     const rows = await ctx.db
       .query("registrations")
       .withIndex("by_form_created", (q) => q.eq("formId", formId))
@@ -1027,7 +1322,7 @@ export const exportOperatorEvents = query({
     }),
   ),
   handler: async (ctx, { formId }) => {
-    await requireStaffForm(ctx, formId);
+    await requireStaffManager(ctx, formId);
     const events = await ctx.db
       .query("operatorEvents")
       .withIndex("by_form_created", (q) => q.eq("formId", formId))

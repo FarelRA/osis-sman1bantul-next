@@ -49,6 +49,8 @@ export function OrganizationsDashboard() {
   const [tab, setTab] = useState<"id" | "en">("id");
   const [kind, setKind] = useState<"club" | "community">("club");
   const [published, setPublished] = useState(true);
+  const [category, setCategory] = useState("");
+  const [memberCount, setMemberCount] = useState("");
   const [sortOrder, setSortOrder] = useState("1");
   const [socialsText, setSocialsText] = useState("");
   const [imageStorageId, setImageStorageId] = useState<Id<"_storage"> | undefined>(undefined);
@@ -64,6 +66,7 @@ export function OrganizationsDashboard() {
     setPrevSelectedId(selectedId);
     if (selectedId === "new") {
       setKind("club"); setPublished(true); setSortOrder("1"); setSocialsText("");
+      setCategory(""); setMemberCount("");
       setImageStorageId(undefined); setLogoStorageId(undefined);
       setTrId(emptyTr()); setTrEn(emptyTr());
       return;
@@ -71,6 +74,8 @@ export function OrganizationsDashboard() {
     else if (selected) {
       setKind(selected.kind);
     setPublished(selected.published);
+    setCategory(selected.category ?? "");
+    setMemberCount(selected.memberCount !== undefined ? String(selected.memberCount) : "");
     setSortOrder(String(selected.sortOrder));
     setSocialsText(selected.socials.map((s) => `${s.label}|${s.url}`).join("\n"));
     setImageStorageId(selected.imageStorageId);
@@ -124,6 +129,8 @@ export function OrganizationsDashboard() {
           socials: parseSocials(),
           published,
           sortOrder: Number(sortOrder) || 0,
+          category: category.trim() || undefined,
+          memberCount: memberCount.trim() === "" ? undefined : Number(memberCount) || undefined,
         },
         translations,
       });
@@ -186,6 +193,8 @@ export function OrganizationsDashboard() {
                   </Select>
                 </div>
                 <TextField id="org-sort" label={t("sortOrder")} type="number" value={sortOrder} onChange={setSortOrder} />
+              <TextField id="org-category" label={t("category")} value={category} onChange={setCategory} />
+              <TextField id="org-member-count" label={t("memberCount")} type="number" value={memberCount} onChange={setMemberCount} />
               </div>
               <TextareaField id="org-socials" label={t("socials")} value={socialsText} onChange={setSocialsText} rows={3} />
               <ImageUploadField id="org-image" label={t("image")} storageId={imageStorageId} onChange={setImageStorageId} />

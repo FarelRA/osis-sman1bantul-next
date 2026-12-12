@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -25,6 +25,11 @@ import {
   TextareaField,
 } from "@/features/dashboard/fields";
 import { ImageUploadField } from "@/features/dashboard/useMediaUpload";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { downloadCsv } from "@/lib/csv";
+import { formatDateTime } from "@/lib/format";
 import { Plus } from "lucide-react";
 
 type Tr = { slug: string; title: string; description: string; contentMarkdown: string };
@@ -36,12 +41,29 @@ function toLocalInput(ts: number) {
 }
 
 export function EventsDashboard() {
+  const locale = useLocale() as "id" | "en";
   const t = useTranslations("Admin");
   const rsvpT = useTranslations("Rsvp");
   const events = useQuery(api.content.events.listAdmin);
   const allForms = useQuery(api.forms.forms.listForms);
   const upsert = useMutation(api.content.events.upsert);
   const remove = useMutation(api.content.events.remove);
+  const createRsvp = useMutation(api.content.events.createRsvpAdmin);
+  const updateRsvp = useMutation(api.content.events.updateRsvpAdmin);
+  const deleteRsvp = useMutation(api.content.events.deleteRsvpAdmin);
+  const setRsvpAttendance = useMutation(api.content.events.setRsvpAttendance);
+  const [rsvpName, setRsvpName] = useState("");
+  const [rsvpAttendance, setRsvpAttendanceSel] = useState<"yes" | "maybe" | "no">("yes");
+  const [rsvpGuests, setRsvpGuests] = useState(1);
+  const [rsvpPhone, setRsvpPhone] = useState("");
+  const [rsvpGeneration, setRsvpGeneration] = useState("");
+  const [rsvpMessage, setRsvpMessage] = useState("");
+  const [editingRsvpId, setEditingRsvpId] = useState<string | null>(null);
+  const [editRsvp, setEditRsvp] = useState<{
+    name: string; attendance: "yes" | "maybe" | "no"; guests: number;
+    phone: string; generation: string; message: string;
+    checkedInAt: string; checkedOutAt: string;
+  } | null>(null);
 
   const [selectedId, setSelectedId] = useState<Id<"events"> | "new" | null>(null);
   const [tab, setTab] = useState<"id" | "en">("id");
@@ -218,19 +240,16 @@ export function EventsDashboard() {
                       disabled={!rsvps || rsvps.length === 0}
                       onClick={() => {
                         if (!rsvps) return;
-                        const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
-                        const csv = "\uFEFF" + [
-                          ["name", "attendance", "guests", "phone", "message", "createdAt"].map(esc).join(","),
-                          ...rsvps.map((r) =>
-                            [r.name, r.attendance, String(r.guests), r.phone ?? "", r.message ?? "", new Date(r.createdAt).toISOString()].map(esc).join(","),
-                          ),
-                        ].join("\n");
-                        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = "rsvps.csv";
-                        a.click();
-                        URL.revokeObjectURL(url);
+                        downloadCsv("rsvps.csv", [
+                          ["name", "attendance", "guests", "phone", "generation", "message", "checkedInAt", "checkedOutAt", "createdAt"],
+                          ...rsvps.map((r) => [
+                            r.name, r.attendance, String(r.guests), r.phone ?? "",
+                            r.generation ?? "", r.message ?? "",
+                            r.checkedInAt ? new Date(r.checkedInAt).toISOString() : "",
+                            r.checkedOutAt ? new Date(r.checkedOutAt).toISOString() : "",
+                            new Date(r.createdAt).toISOString(),
+                          ]),
+                        ]);
                       }}
                     >
                       {t("rsvpExport")}
@@ -255,21 +274,225 @@ export function EventsDashboard() {
                           {rsvps.filter((r) => r.attendance !== "no").reduce((sum, r) => sum + r.guests, 0)}
                         </Badge>
                       </div>
-                      <ul className="space-y-1 text-sm">
+                      <ul className="space-y-2 text-sm">
                         {rsvps.map((r) => (
-                          <li key={r._id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
-                            <span className="font-medium">{r.name}</span>
-                            <Badge variant="secondary">{rsvpT(r.attendance)}</Badge>
-                            <span className="text-muted-foreground">
-                              {rsvpT("guests")}: {r.guests}
-                            </span>
-                            {r.phone ? <span className="text-muted-foreground">{r.phone}</span> : null}
-                            {r.message ? <span className="text-muted-foreground">{r.message}</span> : null}
+                          <li key={r._id} className="space-y-2 rounded-lg border px-3 py-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{r.name}</span>
+                              <Badge variant="secondary">{rsvpT(r.attendance)}</Badge>
+                              <span className="text-muted-foreground">
+                                {rsvpT("guests")}: {r.guests}
+                              </span>
+                              {r.generation ? (
+                                <span className="text-muted-foreground">
+                                  {rsvpT("generation")}: {r.generation}
+                                </span>
+                              ) : null}
+                              {r.phone ? <span className="text-muted-foreground">{r.phone}</span> : null}
+                              <span className="ml-auto flex flex-wrap gap-1">
+                                <Button
+                                  type="button" variant="outline" size="sm"
+                                  onClick={async () => {
+                                    try {
+                                      await setRsvpAttendance({ id: r._id, checkedIn: !r.checkedInAt });
+                                    } catch (e) {
+                                      toast.error(e instanceof Error ? e.message : "Failed");
+                                    }
+                                  }}
+                                >
+                                  {r.checkedInAt ? `${rsvpT("checkedInAt")}: ${formatDateTime(r.checkedInAt, locale)}` : rsvpT("checkIn")}
+                                </Button>
+                                <Button
+                                  type="button" variant="outline" size="sm"
+                                  disabled={!r.checkedInAt}
+                                  onClick={async () => {
+                                    try {
+                                      await setRsvpAttendance({ id: r._id, checkedOut: !r.checkedOutAt });
+                                    } catch (e) {
+                                      toast.error(e instanceof Error ? e.message : "Failed");
+                                    }
+                                  }}
+                                >
+                                  {r.checkedOutAt ? `${rsvpT("checkedOutAt")}: ${formatDateTime(r.checkedOutAt, locale)}` : rsvpT("checkOut")}
+                                </Button>
+                                <Button
+                                  type="button" variant="outline" size="sm"
+                                  onClick={() => {
+                                    if (editingRsvpId === r._id) {
+                                      setEditingRsvpId(null);
+                                      setEditRsvp(null);
+                                      return;
+                                    }
+                                    setEditingRsvpId(r._id);
+                                    setEditRsvp({
+                                      name: r.name,
+                                      attendance: r.attendance,
+                                      guests: r.guests,
+                                      phone: r.phone ?? "",
+                                      generation: r.generation ?? "",
+                                      message: r.message ?? "",
+                                      checkedInAt: r.checkedInAt ? toLocalInput(r.checkedInAt) : "",
+                                      checkedOutAt: r.checkedOutAt ? toLocalInput(r.checkedOutAt) : "",
+                                    });
+                                  }}
+                                >
+                                  {rsvpT("edit")}
+                                </Button>
+                                <ConfirmDeleteButton
+                                  label={t("delete")}
+                                  confirmLabel={t("confirmDelete")}
+                                  onConfirm={async () => {
+                                    try {
+                                      await deleteRsvp({ id: r._id });
+                                      toast.success(t("saved"));
+                                    } catch (e) {
+                                      toast.error(e instanceof Error ? e.message : "Failed");
+                                    }
+                                  }}
+                                />
+                              </span>
+                            </div>
+                            {r.message ? <p className="text-muted-foreground">{r.message}</p> : null}
+                            {editingRsvpId === r._id && editRsvp ? (
+                              <form
+                                className="grid gap-2 border-t pt-2 sm:grid-cols-2"
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  try {
+                                    await updateRsvp({
+                                      id: r._id,
+                                      name: editRsvp.name,
+                                      attendance: editRsvp.attendance,
+                                      guests: editRsvp.guests,
+                                      phone: editRsvp.phone,
+                                      generation: editRsvp.generation,
+                                      message: editRsvp.message,
+                                      checkedInAt: editRsvp.checkedInAt ? new Date(editRsvp.checkedInAt).getTime() : null,
+                                      checkedOutAt: editRsvp.checkedOutAt ? new Date(editRsvp.checkedOutAt).getTime() : null,
+                                    });
+                                    setEditingRsvpId(null);
+                                    setEditRsvp(null);
+                                    toast.success(t("saved"));
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : "Failed");
+                                  }
+                                }}
+                              >
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-name-${r._id}`}>{rsvpT("name")}</Label>
+                                  <Input id={`rsvp-edit-name-${r._id}`} value={editRsvp.name} onChange={(e) => setEditRsvp({ ...editRsvp, name: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label>{rsvpT("attendance")}</Label>
+                                  <Select value={editRsvp.attendance} onValueChange={(v) => setEditRsvp({ ...editRsvp, attendance: v as "yes" | "maybe" | "no" })}>
+                                    <SelectTrigger aria-label={rsvpT("attendance")}><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="yes">{rsvpT("yes")}</SelectItem>
+                                      <SelectItem value="maybe">{rsvpT("maybe")}</SelectItem>
+                                      <SelectItem value="no">{rsvpT("no")}</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-guests-${r._id}`}>{rsvpT("guests")}</Label>
+                                  <Input id={`rsvp-edit-guests-${r._id}`} type="number" min={1} max={10} value={editRsvp.guests} onChange={(e) => setEditRsvp({ ...editRsvp, guests: Number(e.target.value) })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-phone-${r._id}`}>{rsvpT("phone")}</Label>
+                                  <Input id={`rsvp-edit-phone-${r._id}`} type="tel" value={editRsvp.phone} onChange={(e) => setEditRsvp({ ...editRsvp, phone: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-gen-${r._id}`}>{rsvpT("generation")}</Label>
+                                  <Input id={`rsvp-edit-gen-${r._id}`} value={editRsvp.generation} onChange={(e) => setEditRsvp({ ...editRsvp, generation: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-msg-${r._id}`}>{rsvpT("message")}</Label>
+                                  <Input id={`rsvp-edit-msg-${r._id}`} value={editRsvp.message} onChange={(e) => setEditRsvp({ ...editRsvp, message: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-in-${r._id}`}>{rsvpT("checkedInAt")}</Label>
+                                  <Input id={`rsvp-edit-in-${r._id}`} type="datetime-local" value={editRsvp.checkedInAt} onChange={(e) => setEditRsvp({ ...editRsvp, checkedInAt: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor={`rsvp-edit-out-${r._id}`}>{rsvpT("checkedOutAt")}</Label>
+                                  <Input id={`rsvp-edit-out-${r._id}`} type="datetime-local" value={editRsvp.checkedOutAt} onChange={(e) => setEditRsvp({ ...editRsvp, checkedOutAt: e.target.value })} />
+                                </div>
+                                <div className="flex gap-2 sm:col-span-2">
+                                  <Button type="submit" size="sm">{rsvpT("saveRsvp")}</Button>
+                                  <Button type="button" size="sm" variant="outline" onClick={() => { setEditingRsvpId(null); setEditRsvp(null); }}>
+                                    {t("cancel")}
+                                  </Button>
+                                </div>
+                              </form>
+                            ) : null}
                           </li>
                         ))}
                       </ul>
+
                     </>
                   )}
+                                      <form
+                        className="grid gap-2 border-t pt-3 sm:grid-cols-2"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!selectedId || selectedId === "new") return;
+                          try {
+                            await createRsvp({
+                              eventId: selectedId,
+                              name: rsvpName,
+                              attendance: rsvpAttendance,
+                              guests: rsvpGuests,
+                              phone: rsvpPhone.trim() || undefined,
+                              generation: rsvpGeneration.trim() || undefined,
+                              message: rsvpMessage.trim() || undefined,
+                            });
+                            setRsvpName("");
+                            setRsvpPhone("");
+                            setRsvpGeneration("");
+                            setRsvpMessage("");
+                            setRsvpGuests(1);
+                            toast.success(t("saved"));
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : "Failed");
+                          }
+                        }}
+                      >
+                        <p className="font-medium sm:col-span-2">{rsvpT("addRsvp")}</p>
+                        <div className="space-y-1">
+                          <Label htmlFor="rsvp-add-name">{rsvpT("name")}</Label>
+                          <Input id="rsvp-add-name" required value={rsvpName} onChange={(e) => setRsvpName(e.target.value)} />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>{rsvpT("attendance")}</Label>
+                          <Select value={rsvpAttendance} onValueChange={(v) => setRsvpAttendanceSel(v as "yes" | "maybe" | "no")}>
+                            <SelectTrigger aria-label={rsvpT("attendance")}><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="yes">{rsvpT("yes")}</SelectItem>
+                              <SelectItem value="maybe">{rsvpT("maybe")}</SelectItem>
+                              <SelectItem value="no">{rsvpT("no")}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="rsvp-add-guests">{rsvpT("guests")}</Label>
+                          <Input id="rsvp-add-guests" type="number" min={1} max={10} value={rsvpGuests} onChange={(e) => setRsvpGuests(Number(e.target.value))} />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="rsvp-add-phone">{rsvpT("phone")}</Label>
+                          <Input id="rsvp-add-phone" type="tel" value={rsvpPhone} onChange={(e) => setRsvpPhone(e.target.value)} />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="rsvp-add-gen">{rsvpT("generation")}</Label>
+                          <Input id="rsvp-add-gen" value={rsvpGeneration} onChange={(e) => setRsvpGeneration(e.target.value)} />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="rsvp-add-msg">{rsvpT("message")}</Label>
+                          <Textarea id="rsvp-add-msg" rows={2} value={rsvpMessage} onChange={(e) => setRsvpMessage(e.target.value)} />
+                        </div>
+                        <Button type="submit" size="sm" className="sm:col-span-2 sm:w-fit">
+                          {rsvpT("addRsvp")}
+                        </Button>
+                      </form>
                 </CardContent>
               </Card>
             ) : null}

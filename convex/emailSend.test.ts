@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { register } from "@convex-dev/rate-limiter/test";
 import {
   classifyEmail,
   extractLink,
@@ -132,6 +133,7 @@ describe("renderBrandedEmail edge cases", () => {
 describe("rememberEmailPreferences", () => {
   it("inserts then updates a single row per normalized email", async () => {
     const t = setupAuthTest();
+    register(t);
     await t.mutation(api.email.rememberEmailPreferences, {
       email: "User@Example.com",
       locale: "en",
@@ -151,6 +153,7 @@ describe("rememberEmailPreferences", () => {
 
   it("silently ignores emails without @", async () => {
     const t = setupAuthTest();
+    register(t);
     await t.mutation(api.email.rememberEmailPreferences, {
       email: "bukan-email",
       locale: "id",
@@ -171,6 +174,7 @@ describe("sendBrandedEmail end to end", () => {
 
   it("passes unknown email kinds through untouched", async () => {
     const t = setupAuthTest();
+    register(t);
     await t.mutation(internal.email.sendBrandedEmail, sendArgs({
       subject: "Halo dari OSIS",
       text: "plain body",
@@ -183,6 +187,7 @@ describe("sendBrandedEmail end to end", () => {
 
   it("personalizes a known recipient: profile locale wins, pref origin rewrites the link", async () => {
     const t = setupAuthTest();
+    register(t);
     await signInAsRole(t, "user@example.com", "pending");
     // Capture English + dark + school origin prefs, but the profile locale
     // is id, so the subject must be Indonesian while theme/origin follow prefs.
@@ -210,6 +215,7 @@ describe("sendBrandedEmail end to end", () => {
 describe("sendInviteEmail", () => {
   it("sends the branded invite with the localized role label and login link", async () => {
     const t = setupAuthTest();
+    register(t);
     await t.mutation(internal.email.sendInviteEmail, {
       to: "calon@example.com",
       role: "form_admin",

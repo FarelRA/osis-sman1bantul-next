@@ -5,6 +5,7 @@ import { VerifyEmail, VERIFY_SUBJECTS } from "./VerifyEmail";
 import { PasswordRecovery, RECOVERY_SUBJECTS } from "./PasswordRecovery";
 import { PasswordChangedNotice, PASSWORD_CHANGED_SUBJECTS } from "./PasswordChangedNotice";
 import { InviteEmail, INVITE_SUBJECTS } from "./InviteEmail";
+import { ChangeEmail, CHANGE_EMAIL_SUBJECTS } from "./ChangeEmail";
 
 describe("themed", () => {
   it("dark returns the dark classes untouched", () => {
@@ -38,9 +39,10 @@ describe("subject records", () => {
       ...Object.values(RECOVERY_SUBJECTS),
       ...Object.values(PASSWORD_CHANGED_SUBJECTS),
       ...Object.values(INVITE_SUBJECTS),
+      ...Object.values(CHANGE_EMAIL_SUBJECTS),
     ];
-    expect(all).toHaveLength(8);
-    expect(new Set(all).size).toBe(8);
+    expect(all).toHaveLength(10);
+    expect(new Set(all).size).toBe(10);
     for (const s of all) expect(s.trim().length).toBeGreaterThan(0);
   });
 
@@ -134,5 +136,21 @@ describe("InviteEmail rendering", () => {
     );
     expect(htmlEn).toContain("Form Admin");
     expect(htmlEn).not.toContain("{role}");
+  });
+});
+
+describe("ChangeEmail rendering", () => {
+  it("renders the email-change wording (not sign-up wording) in both locales", async () => {
+    const idHtml = await render(
+      <ChangeEmail link={LINK} ttl="1 jam" locale="id" theme="light" />,
+    );
+    expect(idHtml).toContain("Konfirmasi perubahan email");
+    expect(idHtml).not.toContain("menyelesaikan pendaftaran");
+    const enText = await render(
+      <ChangeEmail link={LINK} ttl="1 hour" locale="en" theme="dark" />,
+      { plainText: true },
+    );
+    expect(enText).toContain("confirm that your OSIS SMAN 1 Bantul account email is changed");
+    expect(enText).toContain(LINK);
   });
 });

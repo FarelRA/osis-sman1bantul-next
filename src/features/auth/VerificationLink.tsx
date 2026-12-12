@@ -18,15 +18,13 @@ import {
 import { Loader2 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 
-export const CHANGE_EMAIL_SECRET_KEY = "osis:change-email-secret";
+import {
+  CHANGE_EMAIL_SECRET_KEY,
+  clearChangeEmailSecret,
+  readChangeEmailSecret,
+} from "./changeEmailSecret";
 
-function readChangeEmailSecret(): string | null {
-  try {
-    return localStorage.getItem(CHANGE_EMAIL_SECRET_KEY);
-  } catch {
-    return null;
-  }
-}
+export { CHANGE_EMAIL_SECRET_KEY, clearChangeEmailSecret };
 
 /** Landing page for validation and email-change links (?code=…). */
 export function VerificationLink() {
@@ -44,11 +42,18 @@ function Inner() {
   if (emailCode === null) {
     return <ErrorCard title={t("linkIncomplete")} body={null} />;
   }
-  // A stored change-email secret means this code completes an email
-  // change for the signed-in account; otherwise it is a sign-up code.
-  const secret = readChangeEmailSecret();
-  if (secret) {
-    return <CompleteEmailChange emailCode={emailCode} browserSecret={secret} />;
+  // Email-change links carry purpose=change-email. Only then (or with a
+  // fresh tagged secret and no purpose marker) does a code complete an
+  // email change; a stale secret must never hijack sign-up verification.
+  const purpose = params.get("purpose");
+  const stored = readChangeEmailSecret();
+  if (purpose === "change-email" || stored) {
+    return (
+      <CompleteEmailChange
+        emailCode={emailCode}
+        browserSecret={stored?.secret ?? null}
+      />
+    );
   }
   return <CompleteWithCode emailCode={emailCode} />;
 }
@@ -58,30 +63,35 @@ function CompleteEmailChange({
   browserSecret,
 }: {
   emailCode: string;
-  browserSecret: string;
+  browserSecret: string | null;
 }) {
   const t = useTranslations("Auth");
   const completeChangeEmail = useMutation(api.auth.completeChangeEmail);
   const ranRef = useRef(false);
+  const [attempt, setAttempt] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const missingSecret = browserSecret === null;
 
   useEffect(() => {
-    if (ranRef.current) return;
+    if (missingSecret || ranRef.current) return;
     ranRef.current = true;
     void (async () => {
       try {
-        const res = await completeChangeEmail({ emailCode, browserSecret });
+        const res = await completeChangeEmail({
+          emailCode,
+          browserSecret: browserSecret as string,
+        });
         if (res.success) {
-          try {
-            localStorage.removeItem(CHANGE_EMAIL_SECRET_KEY);
-          } catch {
-            // Storage unavailable; secret is single-use server-side anyway.
-          }
+          clearChangeEmailSecret();
           setDone(true);
           return;
         }
         const err = res.userError.error;
+        // Terminal failures clear the stored secret so it cannot hijack
+        // a later sign-up verification in this browser. INCORRECT_CODE
+        // keeps the secret: the newest link may still work.
+        if (err !== "INCORRECT_CODE") clearChangeEmailSecret();
         setErrorMessage(
           err === "INVALID_CHALLENGE"
             ? t("linkInvalid")
@@ -97,7 +107,8 @@ function CompleteEmailChange({
         setErrorMessage(t("genericError"));
       }
     })();
-  }, [completeChangeEmail, emailCode, browserSecret, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [completeChangeEmail, emailCode, browserSecret, t, attempt]);
 
   if (done) {
     return (
@@ -114,8 +125,46 @@ function CompleteEmailChange({
       </Card>
     );
   }
+  if (missingSecret) {
+    return (
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle>{t("title")}</CardTitle>
+          <CardDescription>{t("linkWrongBrowser")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline">
+            <Link href="/dashboard/security">{t("backToSecurity")}</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
   if (errorMessage) {
-    return <ErrorCard title={t("title")} body={errorMessage} />;
+    return (
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle>{t("title")}</CardTitle>
+          <CardDescription>{errorMessage}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              ranRef.current = false;
+              setErrorMessage(null);
+              setAttempt((a) => a + 1);
+            }}
+          >
+            {t("retry")}
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/dashboard/security">{t("backToSecurity")}</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
   return (
     <Card className="w-full max-w-md">

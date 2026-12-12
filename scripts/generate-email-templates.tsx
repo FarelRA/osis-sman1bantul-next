@@ -24,6 +24,10 @@ import {
   InviteEmail,
   INVITE_SUBJECTS,
 } from "../src/lib/email-templates/InviteEmail";
+import {
+  ChangeEmail,
+  CHANGE_EMAIL_SUBJECTS,
+} from "../src/lib/email-templates/ChangeEmail";
 import type {
   EmailLocale,
   EmailTheme,
@@ -60,6 +64,13 @@ const KINDS = [
     subjects: PASSWORD_CHANGED_SUBJECTS,
     element: (locale: EmailLocale, theme: EmailTheme) => (
       <PasswordChangedNotice locale={locale} theme={theme} />
+    ),
+  },
+  {
+    key: "changeEmail",
+    subjects: CHANGE_EMAIL_SUBJECTS,
+    element: (locale: EmailLocale, theme: EmailTheme) => (
+      <ChangeEmail link={LINK_TOKEN} ttl={TTL_TOKEN} locale={locale} theme={theme} />
     ),
   },
   {

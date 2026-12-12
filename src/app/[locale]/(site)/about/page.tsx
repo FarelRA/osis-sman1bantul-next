@@ -44,6 +44,19 @@ export default async function AboutPage({
           </Card>
         ) : null}
       </div>
+      {settings?.activities && settings.activities.length > 0 ? (
+        <section className="mt-10">
+          <h2 className="mb-4 text-2xl font-bold">{t("activities")}</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {settings.activities.map((a) => (
+              <Card key={a.title}>
+                <CardHeader><CardTitle className="text-base">{a.title}</CardTitle></CardHeader>
+                <CardContent><p className="text-sm text-muted-foreground">{a.description}</p></CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {settings?.aboutMarkdown ? (
         <div className="mt-10">
           <Markdown>{settings.aboutMarkdown}</Markdown>

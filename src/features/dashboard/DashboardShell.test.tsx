@@ -105,10 +105,11 @@ describe("DashboardShell", () => {
     expect(screen.getByText(idMessages.Common.loading)).toBeInTheDocument();
   });
 
-  it("renders nothing when signed out", () => {
+  it("renders a signed-out explanation with a login link when signed out", () => {
     mocks.me.current = null;
-    const { container } = renderShell();
-    expect(container).toBeEmptyDOMElement();
+    renderShell();
+    expect(screen.getByText(idMessages.Admin.signedOutBody)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: idMessages.Nav.login })).toBeInTheDocument();
   });
 
   it("site_admin sees every nav item plus children and footer identity", () => {

@@ -6,15 +6,22 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Plus, Trash2 } from "lucide-react";
 import { FormSection, LocaleTabsList, TextField, TextareaField } from "@/features/dashboard/fields";
+
+type ActivityDraft = { title: string; description: string };
 
 type Form = {
   name: string; tagline: string; vision: string; mission: string; aboutMarkdown: string;
   address: string; email: string; instagram: string; tiktok: string; facebook: string; whatsapp: string;
+  activities: ActivityDraft[];
 };
 const empty = (): Form => ({
   name: "", tagline: "", vision: "", mission: "", aboutMarkdown: "",
   address: "", email: "", instagram: "", tiktok: "", facebook: "", whatsapp: "",
+  activities: [],
 });
 
 export function SiteDashboard() {
@@ -43,6 +50,7 @@ export function SiteDashboard() {
         tiktok: r.contact.tiktok ?? "",
         facebook: r.contact.facebook ?? "",
         whatsapp: r.contact.whatsapp ?? "",
+        activities: (r.activities ?? []).map((a) => ({ title: a.title, description: a.description })),
       };
     }
     setForms(next);
@@ -70,6 +78,9 @@ export function SiteDashboard() {
           facebook: form.facebook || undefined,
           whatsapp: form.whatsapp || undefined,
         },
+        activities: form.activities
+          .map((a) => ({ title: a.title.trim(), description: a.description.trim() }))
+          .filter((a) => a.title !== ""),
       });
       toast.success(t("saved"));
     } catch (e) {
@@ -87,6 +98,56 @@ export function SiteDashboard() {
         <TextareaField id="site-vision" label={t("vision")} value={form.vision} onChange={(v) => set({ vision: v })} />
         <TextareaField id="site-mission" label={t("mission")} value={form.mission} onChange={(v) => set({ mission: v })} />
         <TextareaField id="site-about" label={t("aboutMarkdown")} value={form.aboutMarkdown} onChange={(v) => set({ aboutMarkdown: v })} rows={8} />
+      </FormSection>
+      <FormSection title={t("activities")}>
+        <div className="space-y-3">
+          {form.activities.map((a, i) => (
+            <div key={i} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor={`site-activity-title-${i}`}>{t("activityTitle")}</Label>
+                <Input
+                  id={`site-activity-title-${i}`}
+                  value={a.title}
+                  onChange={(e) =>
+                    set({
+                      activities: form.activities.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)),
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`site-activity-desc-${i}`}>{t("activityDescription")}</Label>
+                <Input
+                  id={`site-activity-desc-${i}`}
+                  value={a.description}
+                  onChange={(e) =>
+                    set({
+                      activities: form.activities.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)),
+                    })
+                  }
+                />
+              </div>
+              <Button
+                type="button" variant="ghost" size="sm"
+                className="text-destructive sm:col-span-2 sm:justify-self-end"
+                aria-label={t("activityTitle")}
+                onClick={() =>
+                  set({ activities: form.activities.filter((_, j) => j !== i) })
+                }
+              >
+                <Trash2 className="mr-1 size-4" /> {t("delete")}
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button" variant="outline" size="sm"
+            onClick={() =>
+              set({ activities: [...form.activities, { title: "", description: "" }] })
+            }
+          >
+            <Plus className="mr-1 size-4" /> {t("addActivity")}
+          </Button>
+        </div>
       </FormSection>
       <FormSection title={t("contact")}>
         <div className="grid gap-4 sm:grid-cols-2">

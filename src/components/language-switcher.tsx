@@ -35,9 +35,22 @@ export function LanguageSwitcher() {
     restNow[1]
       ? restNow[1]
       : null;
+  const detailKind =
+    detailFirst === "acara" || detailFirst === "events"
+      ? "event"
+      : detailFirst === "ekskul" ||
+          detailFirst === "clubs" ||
+          detailFirst === "komunitas" ||
+          detailFirst === "communities"
+        ? "organization"
+        : detailFirst === "blog"
+          ? "post"
+          : detailFirst === "twibbon"
+            ? "twibbon"
+            : undefined;
   const resolvedSlugs = useQuery(
     api.content.site.resolveSlug,
-    detailSlug ? { slug: detailSlug } : "skip",
+    detailSlug ? { slug: detailSlug, kind: detailKind } : "skip",
   );
 
   const handleSwitch = () => {

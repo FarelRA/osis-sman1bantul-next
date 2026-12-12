@@ -25,6 +25,22 @@ export default defineSchema({
     lastSignInAt: v.optional(v.number()),
   }),
 
+  // Proof of ownership for an uploaded blob: bound at upload time to a
+  // registration claim (registrant uploads) or a staff operator (OCR).
+  // Attach/OCR paths require a matching unexpired intent before they may
+  // reference or delete the blob, so a known storage ID alone (public
+  // content images expose theirs in URLs) cannot hijack or delete it.
+  uploadIntents: defineTable({
+    storageId: v.id("_storage"),
+    scopeKey: v.string(),
+    formId: v.id("forms"),
+    purpose: v.union(v.literal("registration"), v.literal("ocr")),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_storage", ["storageId"])
+    .index("by_scope", ["scopeKey"]),
+
   // Personalization captured at register/login (and synced while signed
   // in) so auth emails speak the user's language, link back to the domain
   // they visited, and match their theme. Keyed by normalized email because
@@ -69,6 +85,9 @@ export default defineSchema({
     aboutMarkdown: v.optional(v.string()),
     contact: contactValidator,
     address: v.optional(v.string()),
+    activities: v.optional(
+      v.array(v.object({ title: v.string(), description: v.string() })),
+    ),
   }).index("by_locale", ["locale"]),
 
   divisions: defineTable({
@@ -122,14 +141,15 @@ export default defineSchema({
 
   organizations: defineTable({
     kind: v.union(v.literal("club"), v.literal("community")),
+    category: v.optional(v.string()),
+    memberCount: v.optional(v.number()),
     imageStorageId: v.optional(v.id("_storage")),
     logoStorageId: v.optional(v.id("_storage")),
     socials: v.array(socialLinkValidator),
     published: v.boolean(),
     sortOrder: v.number(),
   })
-    .index("by_kind_published", ["kind", "published", "sortOrder"])
-    .index("by_kind_slug_sort", ["kind", "sortOrder"]),
+    .index("by_kind_published", ["kind", "published", "sortOrder"]),
 
   organizationTranslations: defineTable({
     organizationId: v.id("organizations"),
@@ -236,6 +256,7 @@ export default defineSchema({
     formId: v.id("forms"),
     code: v.string(),
     claimTokenHash: v.string(),
+    attemptKey: v.optional(v.string()),
     status: registrationStatusValidator,
     currentStepIndex: v.number(),
     data: v.record(v.string(), registrationDataValueValidator),
@@ -275,7 +296,8 @@ export default defineSchema({
     .index("by_code", ["code"])
     .index("by_expiry", ["expiresAt"])
     .index("by_form_created", ["formId", "createdAt"])
-    .index("by_status_created", ["status", "createdAt"]),
+    .index("by_status_created", ["status", "createdAt"])
+    .index("by_form_attempt", ["formId", "attemptKey"]),
 
   restoreTokens: defineTable({
     tokenHash: v.string(),
@@ -413,6 +435,9 @@ export default defineSchema({
     guests: v.number(),
     phone: v.optional(v.string()),
     message: v.optional(v.string()),
+    generation: v.optional(v.string()),
+    checkedInAt: v.optional(v.number()),
+    checkedOutAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_event", ["eventId", "createdAt"]),
 
@@ -440,7 +465,6 @@ export default defineSchema({
     ),
     day: v.string(),
   })
-    .index("by_day", ["day"])
-    .index("by_path_day", ["path", "day"]),
+    .index("by_day", ["day"]),
 
 });

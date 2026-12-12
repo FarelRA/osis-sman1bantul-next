@@ -125,6 +125,6 @@ export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
 export const config = {
   // Everything except auth handlers (own cookies), api, Next internals, files.
   matcher: [
-    "/((?!auth(?:/|$)|api(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+    "/((?!auth(?:/|$)|api(?:/|$)|_next/static|_next/image|.*\\.(?:ico|png|jpe?g|webp|svg|css|js|txt|xml|json|woff2?|ttf|map|pdf)$).*)",
   ],
 };

@@ -25,7 +25,7 @@ export function BlogList({ posts, locale }: { posts: Post[]; locale: string }) {
     const needle = q.trim().toLowerCase();
     if (!needle) return posts;
     return posts.filter((p) =>
-      `${p.title} ${p.excerpt} ${p.category}`.toLowerCase().includes(needle),
+      `${p.title} ${p.excerpt} ${p.category} ${p.tags.join(" ")}`.toLowerCase().includes(needle),
     );
   }, [posts, q]);
 
@@ -41,8 +41,13 @@ export function BlogList({ posts, locale }: { posts: Post[]; locale: string }) {
           className="pl-9"
         />
       </div>
+      {q.trim() ? (
+        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+          {filtered.length}
+        </p>
+      ) : null}
       {filtered.length === 0 ? (
-        <p className="text-muted-foreground">{t("noPosts")}</p>
+        <p className="text-muted-foreground">{q.trim() ? t("noResults") : t("noPosts")}</p>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((p) => (

@@ -1,12 +1,11 @@
 import Image from "next/image";
 import { Link } from "@/i18n/navigation";
-import { getTranslations } from "next-intl/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CalendarDays, MapPin } from "lucide-react";
 import { formatDateLong } from "@/lib/format";
 
-export async function EventCard({
+export function EventCard({
   slug,
   title,
   description,
@@ -14,6 +13,7 @@ export async function EventCard({
   location,
   imageUrl,
   locale,
+  readMoreLabel,
 }: {
   slug: string;
   title: string;
@@ -22,8 +22,8 @@ export async function EventCard({
   location: string | null;
   imageUrl: string | null;
   locale: string;
+  readMoreLabel: string;
 }) {
-  const t = await getTranslations("Home2");
   return (
     <Card className="overflow-hidden">
       {imageUrl ? (
@@ -50,7 +50,7 @@ export async function EventCard({
           href={{ pathname: "/events/[slug]", params: { slug } }}
           className="text-sm font-medium text-navy-700 hover:underline dark:text-navy-300"
         >
-          {t("joinEvent")} →
+          {readMoreLabel} →
         </Link>
       </CardContent>
     </Card>
@@ -122,6 +122,9 @@ export function OrganizationCard({
   imageUrl,
   tagline,
   membersNote,
+  category,
+  memberCount,
+  membersLabel,
   readMoreLabel,
 }: {
   kind: "club" | "community";
@@ -131,6 +134,9 @@ export function OrganizationCard({
   imageUrl: string | null;
   tagline?: string | null;
   membersNote?: string | null;
+  category?: string | null;
+  memberCount?: number | null;
+  membersLabel?: string;
   readMoreLabel: string;
 }) {
   const pathname = kind === "club" ? "/clubs/[slug]" : "/communities/[slug]";
@@ -147,6 +153,12 @@ export function OrganizationCard({
       <CardContent className="space-y-3">
         {tagline ? <p className="text-xs font-medium text-navy-700 dark:text-navy-300">{tagline}</p> : null}
         <p className="line-clamp-3 text-sm text-muted-foreground">{description}</p>
+        {category ? <p className="text-xs font-medium text-navy-700 dark:text-navy-300">{category}</p> : null}
+        {memberCount !== null && memberCount !== undefined ? (
+          <p className="text-xs text-muted-foreground">
+            {membersLabel ? `${membersLabel}: ` : ""}{memberCount}
+          </p>
+        ) : null}
         {membersNote ? <p className="text-xs text-muted-foreground">{membersNote}</p> : null}
         <Link
           href={{ pathname, params: { slug } }}

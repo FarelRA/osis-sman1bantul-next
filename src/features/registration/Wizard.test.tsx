@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getMine: { current: undefined as unknown },
   startRegistration: vi.fn(),
+  registerUploadIntent: vi.fn(),
   saveStep: vi.fn(),
   attachDocument: vi.fn(),
   savePaymentMethod: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   const byName: Record<string, unknown> = {
     "registrations/public:startRegistration": mocks.startRegistration,
+    "registrations/public:registerUploadIntent": mocks.registerUploadIntent,
     "registrations/public:saveStep": mocks.saveStep,
     "registrations/public:attachDocument": mocks.attachDocument,
     "registrations/public:savePaymentMethod": mocks.savePaymentMethod,
@@ -179,6 +181,7 @@ beforeEach(() => {
   }
   mocks.getMine.current = undefined;
   mocks.startRegistration.mockResolvedValue({ code: claim.code, claimToken: claim.claimToken, slug: "form-uji" });
+  mocks.registerUploadIntent.mockResolvedValue(null);
   mocks.saveStep.mockResolvedValue({ status: "in_progress", currentStepIndex: 0, expiresAt: null });
   mocks.attachDocument.mockResolvedValue({ status: "awaiting_payment_online", currentStepIndex: 1, expiresAt: 1 });
   mocks.savePaymentMethod.mockResolvedValue({ status: "awaiting_payment_online", currentStepIndex: 2, expiresAt: 1 });
@@ -224,7 +227,7 @@ describe("Wizard closed and bootstrap states", () => {
   it("without a stored claim it starts registration and persists the claim", async () => {
     mocks.getMine.current = baseMine();
     renderWizard(baseForm());
-    await waitFor(() => expect(mocks.startRegistration).toHaveBeenCalledWith({ formSlug: "form-uji" }));
+    await waitFor(() => expect(mocks.startRegistration).toHaveBeenCalledWith(expect.objectContaining({ formSlug: "form-uji", attemptKey: expect.any(String), claimToken: expect.any(String) })));
     await waitFor(() =>
       expect(localStorage.getItem("osis:claim:form-uji")).toBe(JSON.stringify(claim)),
     );
@@ -301,7 +304,7 @@ describe("Wizard closed and bootstrap states", () => {
     renderWizard(baseForm());
     expect(screen.getByText(idMessages.Register.invalidLink)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: idMessages.Register.restart }));
-    await waitFor(() => expect(mocks.startRegistration).toHaveBeenCalledWith({ formSlug: "form-uji" }));
+    await waitFor(() => expect(mocks.startRegistration).toHaveBeenCalledWith(expect.objectContaining({ formSlug: "form-uji", attemptKey: expect.any(String), claimToken: expect.any(String) })));
     await waitFor(() =>
       expect(localStorage.getItem("osis:claim:form-uji")).toBe(JSON.stringify(claim)),
     );
@@ -339,7 +342,7 @@ describe("Wizard header", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(31_000);
       });
-      expect(screen.getByText(/0m/)).toBeInTheDocument();
+      expect(screen.getByText(/59s/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -448,7 +451,7 @@ describe("Wizard form stage", () => {
     );
   });
 
-  it("autosave failures are logged, not shown", async () => {
+  it("autosave failures are logged and shown as a status note", async () => {
     vi.useFakeTimers();
     seedClaim();
     mocks.getMine.current = baseMine();
@@ -460,6 +463,7 @@ describe("Wizard form stage", () => {
     });
     expect(console.warn).toHaveBeenCalledWith("Wizard autosave failed", expect.any(Error));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(idMessages.Register.autosaveFailed)).toBeInTheDocument();
   });
 
   it("file uploads compress images, post to storage, and submit the storage id", async () => {
@@ -822,5 +826,34 @@ describe("Wizard completion and terminal statuses", () => {
     renderWizard(baseForm());
     expect(screen.getByText(title)).toBeInTheDocument();
     if (note) expect(screen.getByText(note)).toBeInTheDocument();
+  });
+});
+
+describe("Wizard reaudit flows", () => {
+  it("terminal cards offer a restart that clears the stored claim", async () => {
+    seedClaim();
+    mocks.getMine.current = baseMine({
+      status: "rejected",
+      reviewerNote: "Bukti kurang jelas",
+      completedAt: Date.now(),
+    });
+    const user = userEvent.setup();
+    renderWizard(baseForm());
+    await user.click(
+      await screen.findByRole("button", { name: idMessages.Register.restart }),
+    );
+    await waitFor(() =>
+      expect(mocks.startRegistration).toHaveBeenCalledWith(
+        expect.objectContaining({ formSlug: "form-uji" }),
+      ),
+    );
+  });
+
+  it("a returning claim bypasses the closed-form gate", () => {
+    seedClaim();
+    mocks.getMine.current = baseMine();
+    renderWizard(baseForm({ isOpen: false, closedReason: "full" }));
+    expect(screen.queryByText(idMessages.Register.closedFull)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama/)).toBeInTheDocument();
   });
 });

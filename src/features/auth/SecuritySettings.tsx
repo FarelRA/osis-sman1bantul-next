@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { KeyRound, Mail, Trash2 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
+import { useTheme } from "next-themes";
+import { storeChangeEmailSecret } from "./changeEmailSecret";
 
 function bytesToArrayBuffer(bytes: ArrayBuffer): Uint8Array<ArrayBuffer> {
   return new Uint8Array(bytes);
@@ -32,9 +34,16 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
   const [newEmail, setNewEmail] = useState("");
   const [emailPw, setEmailPw] = useState("");
   const [emailSent, setEmailSent] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const rememberPrefs = useMutation(api.email.rememberEmailPreferences);
+  const { theme } = useTheme();
 
   async function submitChangePassword() {
+    if (pwBusy) return;
+    setPwBusy(true);
     if (newPw !== confirmPw) {
+      setPwBusy(false);
       toast.error(t("passwordMismatch"));
       return;
     }
@@ -59,21 +68,35 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
       else toast.error(t("genericError"));
     } catch {
       toast.error(t("genericError"));
+    } finally {
+      setPwBusy(false);
     }
   }
 
   async function submitChangeEmail() {
+    if (emailBusy) return;
+    setEmailBusy(true);
     try {
+      // Capture recipient preferences for the NEW address first, so the
+      // branded mail resolves this session's locale/theme/origin and the
+      // CTA lands back on the host the change was started from.
+      try {
+        await rememberPrefs({
+          email: newEmail,
+          locale: locale === "en" ? "en" : "id",
+          theme: theme === "light" || theme === "dark" ? theme : "system",
+          origin: window.location.origin,
+        });
+      } catch {
+        // Personalization is best-effort; the change itself still proceeds.
+      }
       const res = await startChangeEmail({ newEmail, currentPassword: emailPw });
       if (res.success) {
         // Completion happens from the emailed link in this same browser;
         // the library binds the challenge to this stored secret.
-        try {
-          localStorage.setItem("osis:change-email-secret", res.browserSecret);
-        } catch {
-          // Storage unavailable: completion will report the wrong browser.
-        }
+        storeChangeEmailSecret(res.browserSecret, newEmail);
         setEmailSent(true);
+        setEmailPw("");
         return;
       }
       const err = res.userError;
@@ -84,6 +107,8 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
       else toast.error(t("genericError"));
     } catch {
       toast.error(t("genericError"));
+    } finally {
+      setEmailBusy(false);
     }
   }
 
@@ -217,7 +242,14 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
             <KeyRound className="size-5" /> {t("changePasswordTitle")}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitChangePassword();
+            }}
+          >
           <div className="space-y-2">
             <Label htmlFor="chg-current">{t("currentPasswordLabel")}</Label>
             <Input
@@ -250,12 +282,12 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
           </div>
           <p className="text-xs text-muted-foreground">{t("passwordMinHint")}</p>
           <Button
-            type="button"
-            onClick={() => void submitChangePassword()}
-            disabled={!currentPw || !newPw || !confirmPw}
+            type="submit"
+            disabled={pwBusy || !currentPw || !newPw || !confirmPw}
           >
             {t("changePasswordButton")}
           </Button>
+          </form>
         </CardContent>
       </Card>
 
@@ -265,7 +297,14 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
             <Mail className="size-5" /> {t("changeEmailTitle")}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitChangeEmail();
+            }}
+          >
           <div className="space-y-2">
             <Label htmlFor="chg-email">{t("newEmailLabel")}</Label>
             <Input
@@ -292,12 +331,12 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
             </p>
           ) : null}
           <Button
-            type="button"
-            onClick={() => void submitChangeEmail()}
-            disabled={!newEmail || !emailPw}
+            type="submit"
+            disabled={emailBusy || !newEmail || !emailPw}
           >
             {t("changeEmailButton")}
           </Button>
+          </form>
         </CardContent>
       </Card>
     </main>

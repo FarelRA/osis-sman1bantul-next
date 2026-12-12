@@ -13,6 +13,8 @@ type Org = {
   description: string;
   tagline: string | null;
   membersNote: string | null;
+  category: string | null;
+  memberCount: number | null;
   imageUrl: string | null;
   logoUrl: string | null;
 };
@@ -35,7 +37,7 @@ export function OrgList({
     const needle = q.trim().toLowerCase();
     if (!needle) return orgs;
     return orgs.filter((o) =>
-      `${o.name} ${o.description} ${o.tagline ?? ""}`.toLowerCase().includes(needle),
+      `${o.name} ${o.description} ${o.tagline ?? ""} ${o.membersNote ?? ""} ${o.category ?? ""} ${o.memberCount ?? ""}`.toLowerCase().includes(needle),
     );
   }, [orgs, q]);
 
@@ -51,8 +53,13 @@ export function OrgList({
           className="pl-9"
         />
       </div>
+      {q.trim() ? (
+        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+          {filtered.length}
+        </p>
+      ) : null}
       {filtered.length === 0 ? (
-        <p className="text-muted-foreground">{emptyLabel}</p>
+        <p className="text-muted-foreground">{q.trim() ? t("noResults") : emptyLabel}</p>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((o) => (
@@ -65,6 +72,9 @@ export function OrgList({
               imageUrl={o.logoUrl ?? o.imageUrl}
               tagline={o.tagline}
               membersNote={o.membersNote}
+              category={o.category}
+              memberCount={o.memberCount}
+              membersLabel={t("membersLabel")}
               readMoreLabel={readMoreLabel}
             />
           ))}

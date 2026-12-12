@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -27,6 +27,7 @@ import {
   Users,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
+import { downloadCsv } from "@/lib/csv";
 import { useLocale } from "next-intl";
 
 const EVENT_TYPES = [
@@ -39,26 +40,16 @@ const EVENT_TYPES = [
 ] as const;
 type EventType = (typeof EVENT_TYPES)[number];
 
-function downloadCsv(filename: string, rows: string[][]) {
-  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  const csv = "\uFEFF" + rows.map((r) => r.map(escape).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-// Minimal CSV row parser: handles quoted cells with commas and doubled quotes.
-function parseCsvLine(line: string): string[] {
-  const cells: string[] = [];
+/** Full CSV parser: handles quoted cells, doubled quotes, embedded commas/newlines. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let cur = "";
   let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i] as string;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] as string;
     if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') {
+      if (ch === '"' && text[i + 1] === '"') {
         cur += '"';
         i += 1;
       } else if (ch === '"') {
@@ -69,14 +60,23 @@ function parseCsvLine(line: string): string[] {
     } else if (ch === '"') {
       quoted = true;
     } else if (ch === ",") {
-      cells.push(cur.trim());
+      row.push(cur.trim());
       cur = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i += 1;
+      row.push(cur.trim());
+      cur = "";
+      if (row.some((c) => c !== "")) rows.push(row);
+      row = [];
     } else {
       cur += ch;
     }
   }
-  cells.push(cur.trim());
-  return cells;
+  if (cur !== "" || row.length > 0) {
+    row.push(cur.trim());
+    if (row.some((c) => c !== "")) rows.push(row);
+  }
+  return rows;
 }
 
 export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
@@ -88,6 +88,9 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
 
   const [broadcastText, setBroadcastText] = useState("");
   const [feedType, setFeedType] = useState<EventType | "all">("all");
+  const [feedOperator, setFeedOperator] = useState("");
+  const [feedLocationId, setFeedLocationId] = useState<string | null>(null);
+  const convex = useConvex();
   const deskInputRef = useRef<HTMLInputElement>(null);
 
   const stats = useQuery(
@@ -105,14 +108,7 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
   const deleteBroadcast = useMutation(api.operator.operator.deleteBroadcast);
   const postBroadcast = useMutation(api.operator.operator.postBroadcast);
   const importDesk = useMutation(api.operator.operator.importDeskNumbers);
-  const attendees = useQuery(
-    api.operator.operator.exportAttendees,
-    staff ? { formId } : "skip",
-  );
-  const opEvents = useQuery(
-    api.operator.operator.exportOperatorEvents,
-    staff ? { formId } : "skip",
-  );
+  const [exportBusy, setExportBusy] = useState(false);
 
   if (staff === undefined) {
     return <p className="p-6 text-sm text-muted-foreground">{adminT("loading")}</p>;
@@ -142,25 +138,26 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
     if (!file) return;
     try {
       const text = await file.text();
-      const rows = text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .map(parseCsvLine)
+      const isHeader = (cells: string[]) =>
+        /(nama|name)/i.test(cells[1] ?? "") ||
+        /(nomor|number|participant)/i.test(cells[0] ?? "");
+      const rows = parseCsv(text)
         .filter((cells) => cells.length >= 2)
+        .filter((cells, idx) => idx > 0 || !isHeader(cells))
         .filter((cells) => !/^(nama|name)$/i.test(cells[1] ?? ""))
         .map((cells) => ({
           participantNumber: cells[0] ?? "",
           name: cells[1] ?? "",
-          deskNumber: cells[4] ?? cells[2] ?? "",
+          // Blank column 5 falls back to column 3 (not nullish-only).
+          deskNumber: cells[4]?.trim() || cells[2]?.trim() || "",
         }))
         .filter((r) => r.name.trim() !== "");
       if (rows.length === 0) {
         toast.error(t("notFound"));
         return;
       }
-      await importDesk({ formId, rows });
-      toast.success(t("deskImported"));
+      const res = await importDesk({ formId, rows });
+      toast.success(`${t("deskImported")} (${res.imported})`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");
     }
@@ -176,16 +173,20 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
               <QrCode className="mr-1 size-4" /> {t("openScanner")}
             </Link>
           </Button>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href={{ pathname: "/dashboard/forms/[formId]/operator/accounts", params: { formId } }}>
-              <Users className="mr-1 size-4" /> {t("teamPage")}
-            </Link>
-          </Button>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href={{ pathname: "/dashboard/forms/[formId]/registrations", params: { formId } }}>
-              <ClipboardList className="mr-1 size-4" /> {adminT("registrationsTitle")}
-            </Link>
-          </Button>
+          {staff.isLead ? (
+            <Button type="button" size="sm" variant="outline" asChild>
+              <Link href={{ pathname: "/dashboard/forms/[formId]/operator/accounts", params: { formId } }}>
+                <Users className="mr-1 size-4" /> {t("teamPage")}
+              </Link>
+            </Button>
+          ) : null}
+          {staff.isAdminScope ? (
+            <Button type="button" size="sm" variant="outline" asChild>
+              <Link href={{ pathname: "/dashboard/forms/[formId]/registrations", params: { formId } }}>
+                <ClipboardList className="mr-1 size-4" /> {adminT("registrationsTitle")}
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -237,7 +238,11 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
             onChange={(e) => setBroadcastText(e.target.value)}
             placeholder={t("broadcastPlaceholder")}
             aria-label={t("broadcasts")}
+            maxLength={500}
           />
+          <span className="self-center text-xs text-muted-foreground">
+            {broadcastText.length}/500
+          </span>
           <Button type="submit" size="sm">
             <Megaphone className="mr-1 size-4" /> {t("postBroadcast")}
           </Button>
@@ -248,8 +253,9 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
         <Card>
           <CardHeader><CardTitle>{t("stats")}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
               <Stat label={t("total")} value={stats.total} />
+              <Stat label={t("verifiedCount")} value={stats.byStatus["verified"] ?? 0} />
               <Stat label={t("checkedIn")} value={stats.checkedIn} />
               <Stat label={t("merchGiven")} value={stats.merchGiven} />
             </div>
@@ -258,14 +264,34 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
                 <p className="text-sm font-medium">{t("occupancy")}</p>
                 <ul className="space-y-1 text-sm">
                   {stats.locations.map((l) => (
-                    <li key={l.locationId} className="flex justify-between">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="size-3.5" /> {l.name}
-                      </span>
-                      <span className="font-medium">{l.count}</span>
+                    <li key={l.locationId}>
+                      <button
+                        type="button"
+                        className="flex w-full justify-between rounded px-1 py-0.5 hover:bg-muted"
+                        aria-pressed={feedLocationId === l.locationId}
+                        onClick={() =>
+                          setFeedLocationId(
+                            feedLocationId === l.locationId ? null : l.locationId,
+                          )
+                        }
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="size-3.5" /> {l.name}
+                        </span>
+                        <span className="font-medium">{l.count}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
+                {feedLocationId ? (
+                  <button
+                    type="button"
+                    className="text-xs underline"
+                    onClick={() => setFeedLocationId(null)}
+                  >
+                    {t("clearFilter")}
+                  </button>
+                ) : null}
               </div>
             ) : null}
             <div className="space-y-2">
@@ -288,8 +314,24 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
                   </SelectContent>
                 </Select>
               </div>
+              <Input
+                value={feedOperator}
+                onChange={(e) => setFeedOperator(e.target.value)}
+                placeholder={t("feedOperatorPlaceholder")}
+                aria-label={t("feedOperatorPlaceholder")}
+                className="max-w-xs"
+              />
               <ul className="space-y-1 text-sm">
-                {stats.recentEvents.map((e) => (
+                {stats.recentEvents
+                  .filter(
+                    (e) =>
+                      (!feedLocationId || e.locationId === feedLocationId) &&
+                      (!feedOperator.trim() ||
+                        (e.operatorName ?? "")
+                          .toLowerCase()
+                          .includes(feedOperator.trim().toLowerCase())),
+                  )
+                  .map((e) => (
                   <li key={e._id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
                     <Badge variant="secondary">{typeLabel(e.type)}</Badge>
                     <span className="font-medium">{e.name}</span>
@@ -302,42 +344,66 @@ export function OperatorConsole({ formId }: { formId: Id<"forms"> }) {
                 ))}
               </ul>
             </div>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button
-                type="button" variant="outline" size="sm"
-                disabled={!attendees}
-                onClick={() =>
-                  attendees &&
-                  downloadCsv("attendees.csv", [
-                    ["code", "name", "studentNumber", "phone", "status", "assignedClass", "assignedGate", "paymentMethod", "checkedInAt", "merchGivenAt", "deskNumber", "externalParticipantNumber"],
-                    ...attendees.map((a) => [
-                      a.code, a.name, a.studentNumber ?? "", a.phone ?? "", a.status,
-                      a.assignedClass ?? "", a.assignedGate ?? "", a.paymentMethod ?? "",
-                      a.checkedInAt ? new Date(a.checkedInAt).toISOString() : "",
-                      a.merchGivenAt ? new Date(a.merchGivenAt).toISOString() : "",
-                      a.deskNumber ?? "", a.externalParticipantNumber ?? "",
-                    ]),
-                  ])
-                }
-              >
-                {t("exportAttendees")}
-              </Button>
-              <Button
-                type="button" variant="outline" size="sm"
-                disabled={!opEvents}
-                onClick={() =>
-                  opEvents &&
-                  downloadCsv("operator-events.csv", [
-                    ["timestamp", "type", "code", "name", "operator", "location", "note"],
-                    ...opEvents.map((e) => [
-                      new Date(e.timestamp).toISOString(), e.type, e.code, e.name, e.operator, e.location, e.note,
-                    ]),
-                  ])
-                }
-              >
-                {t("exportEvents")}
-              </Button>
-            </div>
+            {isLead ? (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  type="button" variant="outline" size="sm"
+                  disabled={exportBusy}
+                  onClick={async () => {
+                    setExportBusy(true);
+                    try {
+                      const attendees = await convex.query(
+                        api.operator.operator.exportAttendees,
+                        { formId },
+                      );
+                      if (attendees.length >= 5000) toast.warning(t("exportTruncated"));
+                      downloadCsv("attendees.csv", [
+                        ["code", "name", "studentNumber", "phone", "status", "assignedClass", "assignedGate", "paymentMethod", "checkedInAt", "merchGivenAt", "deskNumber", "externalParticipantNumber"],
+                        ...attendees.map((a) => [
+                          a.code, a.name, a.studentNumber ?? "", a.phone ?? "", a.status,
+                          a.assignedClass ?? "", a.assignedGate ?? "", a.paymentMethod ?? "",
+                          a.checkedInAt ? new Date(a.checkedInAt).toISOString() : "",
+                          a.merchGivenAt ? new Date(a.merchGivenAt).toISOString() : "",
+                          a.deskNumber ?? "", a.externalParticipantNumber ?? "",
+                        ]),
+                      ]);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Failed");
+                    } finally {
+                      setExportBusy(false);
+                    }
+                  }}
+                >
+                  {t("exportAttendees")}
+                </Button>
+                <Button
+                  type="button" variant="outline" size="sm"
+                  disabled={exportBusy}
+                  onClick={async () => {
+                    setExportBusy(true);
+                    try {
+                      const opEvents = await convex.query(
+                        api.operator.operator.exportOperatorEvents,
+                        { formId },
+                      );
+                      if (opEvents.length >= 5000) toast.warning(t("exportTruncated"));
+                      downloadCsv("operator-events.csv", [
+                        ["timestamp", "type", "code", "name", "operator", "location", "note"],
+                        ...opEvents.map((e) => [
+                          new Date(e.timestamp).toISOString(), e.type, e.code, e.name, e.operator, e.location, e.note,
+                        ]),
+                      ]);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Failed");
+                    } finally {
+                      setExportBusy(false);
+                    }
+                  }}
+                >
+                  {t("exportEvents")}
+                </Button>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

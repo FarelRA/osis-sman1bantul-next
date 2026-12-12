@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -35,7 +36,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { SwitchField } from "@/features/dashboard/fields";
+import { ConfirmDeleteButton, SwitchField } from "@/features/dashboard/fields";
+import { Checkbox } from "@/components/ui/checkbox";
+import { downloadCsv } from "@/lib/csv";
 import { formatDateTime } from "@/lib/format";
 import { Download, Eye, Link2, Plus, QrCode } from "lucide-react";
 import { Link } from "@/i18n/navigation";
@@ -52,7 +55,7 @@ const STATUSES = [
   "failed",
 ] as const;
 
-const SORTS = ["newest", "oldest", "name", "status", "class"] as const;
+const SORTS = ["newest", "oldest", "name", "name_desc", "status", "class"] as const;
 type SortMode = (typeof SORTS)[number];
 
 function useStatusLabel() {
@@ -111,6 +114,9 @@ export function RegistrationsDashboard({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Id<"registrations"> | null>(null);
   const [adding, setAdding] = useState(false);
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const convex = useConvex();
 
   const { results, status: pageStatus, loadMore } = usePaginatedQuery(
     api.registrations.dashboard.listRegistrations,
@@ -119,14 +125,11 @@ export function RegistrationsDashboard({
       status: status === "all" ? undefined : status,
       search: search.trim() || undefined,
       sort,
+      duplicatesOnly: duplicatesOnly || undefined,
     },
     { initialNumItems: 25 },
   );
 
-  const exportRows = useQuery(api.registrations.dashboard.exportRows, {
-    formId,
-    status: status === "all" ? undefined : status,
-  });
   const stats = useQuery(api.registrations.dashboard.getInboxStats, { formId });
 
   const sortLabel = (s: SortMode) =>
@@ -136,24 +139,29 @@ export function RegistrationsDashboard({
         ? admin("sortOldest")
         : s === "name"
           ? admin("sortName")
-          : s === "status"
+          : s === "name_desc"
+            ? admin("sortNameDesc")
+            : s === "status"
             ? admin("sortStatus")
             : admin("sortClass");
 
-  function downloadCsv() {
-    if (!exportRows) return;
-    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const csv =
-      "\uFEFF" +
-      [exportRows.headers, ...exportRows.rows]
-        .map((r) => r.map(escape).join(","))
-        .join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `registrations-${formId}-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function downloadExport() {
+    setExportBusy(true);
+    try {
+      const data = await convex.query(api.registrations.dashboard.exportRows, {
+        formId,
+        status: status === "all" ? undefined : status,
+      });
+      if (data.truncated) toast.warning(admin("exportTruncated"));
+      downloadCsv(
+        `registrations-${formId}-${new Date().toISOString().slice(0, 10)}.csv`,
+        [data.headers, ...data.rows],
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setExportBusy(false);
+    }
   }
 
   return (
@@ -172,12 +180,12 @@ export function RegistrationsDashboard({
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="REG-… / nama / WA"
+            placeholder={admin("searchHint")}
             className="w-56"
             aria-label={common("search")}
           />
           <Select value={sort} onValueChange={(v) => setSort(v as SortMode)}>
-            <SelectTrigger className="w-40" aria-label={admin("sortNewest")}><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-40" aria-label={admin("sortBy")}><SelectValue /></SelectTrigger>
             <SelectContent>
               {SORTS.map((s) => (
                 <SelectItem key={s} value={s}>{sortLabel(s)}</SelectItem>
@@ -185,7 +193,7 @@ export function RegistrationsDashboard({
             </SelectContent>
           </Select>
           <Select value={status} onValueChange={(v) => setStatus(v as (typeof STATUSES)[number])}>
-            <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-52" aria-label={admin("status")}><SelectValue /></SelectTrigger>
             <SelectContent>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>
@@ -194,20 +202,47 @@ export function RegistrationsDashboard({
               ))}
             </SelectContent>
           </Select>
-          <Button type="button" variant="outline" size="sm" onClick={downloadCsv} disabled={!exportRows}>
+          <Button type="button" variant="outline" size="sm" onClick={() => void downloadExport()} disabled={exportBusy}>
             <Download className="mr-1 size-4" /> CSV
           </Button>
         </span>
       </div>
 
       {stats ? (
-        <div className="flex flex-wrap gap-2">
-          <Badge variant="secondary">
-            {admin("inboxTotal")}: {stats.total}
-          </Badge>
-          <Badge variant={stats.duplicates > 0 ? "destructive" : "secondary"}>
-            {admin("inboxDuplicates")}: {stats.duplicates}
-          </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={status === "all"}
+            onClick={() => setStatus("all")}
+            className="rounded-full"
+          >
+            <Badge variant={status === "all" ? "default" : "secondary"}>
+              {admin("inboxTotal")}: {stats.total}
+            </Badge>
+          </button>
+          {Object.entries(stats.byStatus).map(([s, count]) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={status === s}
+              onClick={() => setStatus(s as (typeof STATUSES)[number])}
+              className="rounded-full"
+            >
+              <Badge variant={status === s ? "default" : "secondary"}>
+                {statusLabel(s)}: {count}
+              </Badge>
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={duplicatesOnly}
+            onClick={() => setDuplicatesOnly((v) => !v)}
+            className="rounded-full"
+          >
+            <Badge variant={duplicatesOnly ? "default" : stats.duplicates > 0 ? "destructive" : "secondary"}>
+              {admin("inboxDuplicates")} ({admin("duplicatesHint")}): {stats.duplicates}
+            </Badge>
+          </button>
         </div>
       ) : null}
 
@@ -313,8 +348,10 @@ function DetailBody({
   const mintShare = useMutation(api.registrations.dashboard.mintShareLink);
   const editValues = useMutation(api.registrations.dashboard.editRegistrationValues);
   const [note, setNote] = useState("");
-  const [cls, setCls] = useState("");
-  const [gate, setGate] = useState("");
+  const [cls, setCls] = useState(detail.registration.assignedClass ?? "");
+  const [gate, setGate] = useState(detail.registration.assignedGate ?? "");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       detail.values.map((v) => [
@@ -329,13 +366,28 @@ function DetailBody({
   async function saveValues() {
     const values: Record<string, EditableValue> = {};
     for (const v of editable) {
-      values[v.key] = toEditableValue(v.type, draft[v.key] ?? "");
+      const original = Array.isArray(v.value) ? v.value.join(", ") : String(v.value ?? "");
+      const current = draft[v.key] ?? "";
+      if (current !== original) {
+        values[v.key] = toEditableValue(v.type, current);
+      }
     }
+    setFieldErrors({});
     try {
       await editValues({ registrationId, values });
       toast.success(admin("saved"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      const payload =
+        e instanceof ConvexError && e.data && typeof e.data === "object"
+          ? ((e.data as { data?: unknown }).data ?? e.data)
+          : null;
+      if (payload && typeof payload === "object" && "fieldErrors" in payload) {
+        setFieldErrors(
+          (payload as { fieldErrors: Record<string, string> }).fieldErrors,
+        );
+      } else {
+        toast.error(e instanceof Error ? e.message : "Failed");
+      }
     }
   }
 
@@ -343,6 +395,7 @@ function DetailBody({
     try {
       const { token } = await mintShare({ registrationId });
       const url = `${window.location.origin}${locale === "en" ? "/en" : ""}/restore/${token}`;
+      setShareUrl(url);
       await navigator.clipboard.writeText(url).catch(() => {});
       toast.success(t("copied"));
     } catch (e) {
@@ -382,13 +435,99 @@ function DetailBody({
                     ) : (
                       <span className="font-medium">{v.display}</span>
                     )
+                  ) : v.type === "select" || v.type === "radio" ? (
+                    <span className="flex flex-col items-end gap-1">
+                      <Select
+                        value={draft[v.key] ?? ""}
+                        onValueChange={(val) => setDraft((d) => ({ ...d, [v.key]: val }))}
+                      >
+                        <SelectTrigger className="w-56" aria-label={pickLocalized(v.label, locale)}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {v.options.map((o) => (
+                            <SelectItem key={o.value} value={o.value}>
+                              {pickLocalized(o.label, locale)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {fieldErrors[v.key] ? (
+                        <span role="alert" className="text-xs text-destructive">
+                          {fieldErrors[v.key]}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : v.type === "checkbox" ? (
+                    <span className="flex flex-col items-end gap-1">
+                      <span className="flex flex-wrap justify-end gap-3">
+                        {v.options.map((o) => {
+                          const selected = (draft[v.key] ?? "")
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                            .includes(o.value);
+                          return (
+                            <label
+                              key={o.value}
+                              className="flex items-center gap-1.5 text-sm"
+                              htmlFor={`edit-${v.key}-${o.value}`}
+                            >
+                              <Checkbox
+                                id={`edit-${v.key}-${o.value}`}
+                                checked={selected}
+                                onCheckedChange={(checked) => {
+                                  const parts = (draft[v.key] ?? "")
+                                    .split(",")
+                                    .map((s) => s.trim())
+                                    .filter(Boolean);
+                                  const next = checked
+                                    ? [...parts, o.value]
+                                    : parts.filter((x) => x !== o.value);
+                                  setDraft((d) => ({ ...d, [v.key]: next.join(", ") }));
+                                }}
+                              />
+                              {pickLocalized(o.label, locale)}
+                            </label>
+                          );
+                        })}
+                      </span>
+                      {fieldErrors[v.key] ? (
+                        <span role="alert" className="text-xs text-destructive">
+                          {fieldErrors[v.key]}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : v.type === "textarea" ? (
+                    <span className="flex flex-col items-end gap-1">
+                      <Textarea
+                        aria-label={pickLocalized(v.label, locale)}
+                        className="w-56"
+                        rows={3}
+                        value={draft[v.key] ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, [v.key]: e.target.value }))}
+                      />
+                      {fieldErrors[v.key] ? (
+                        <span role="alert" className="text-xs text-destructive">
+                          {fieldErrors[v.key]}
+                        </span>
+                      ) : null}
+                    </span>
                   ) : (
-                    <Input
-                      aria-label={pickLocalized(v.label, locale)}
-                      className="w-56"
-                      value={draft[v.key] ?? ""}
-                      onChange={(e) => setDraft((d) => ({ ...d, [v.key]: e.target.value }))}
-                    />
+                    <span className="flex flex-col items-end gap-1">
+                      <Input
+                        aria-label={pickLocalized(v.label, locale)}
+                        className="w-56"
+                        type={v.type === "number" ? "number" : v.type === "date" ? "date" : v.type === "email" ? "email" : v.type === "phone" ? "tel" : "text"}
+                        value={draft[v.key] ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, [v.key]: e.target.value }))}
+                      />
+                      {fieldErrors[v.key] ? (
+                        <span role="alert" className="text-xs text-destructive">
+                          {fieldErrors[v.key]}
+                        </span>
+                      ) : null}
+                    </span>
                   )}
                 </div>
               ))}
@@ -478,8 +617,23 @@ function DetailBody({
             >
               <Link2 className="mr-1 size-4" /> {admin("shareLink")}
             </Button>
+            {shareUrl ? (
+              <Input
+                readOnly
+                value={shareUrl}
+                aria-label={admin("shareLink")}
+                className="w-full select-all font-mono text-xs sm:w-auto sm:flex-1"
+                onFocus={(e) => e.target.select()}
+              />
+            ) : null}
             <Button
               type="button"
+              disabled={
+                reg.status === "verified" ||
+                reg.status === "rejected" ||
+                reg.status === "expired" ||
+                reg.status === "failed"
+              }
               onClick={async () => {
                 try {
                   await approve({ registrationId });
@@ -494,7 +648,13 @@ function DetailBody({
             <Button
               type="button"
               variant="destructive"
+              disabled={
+                reg.status === "rejected" ||
+                reg.status === "expired" ||
+                reg.status === "failed"
+              }
               onClick={async () => {
+                if (!window.confirm(admin("confirmReject"))) return;
                 try {
                   await reject({ registrationId, note: note || undefined });
                   toast.success(t("rejectDone"));
@@ -506,12 +666,10 @@ function DetailBody({
               {t("reject")}
             </Button>
             {me?.role === "site_admin" ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="text-destructive"
-                onClick={async () => {
-                  if (!window.confirm(admin("confirmDelete"))) return;
+              <ConfirmDeleteButton
+                label={admin("delete")}
+                confirmLabel={admin("confirmDelete")}
+                onConfirm={async () => {
                   try {
                     await remove({ registrationId });
                     onClose();
@@ -519,9 +677,7 @@ function DetailBody({
                     toast.error(e instanceof Error ? e.message : "Failed");
                   }
                 }}
-              >
-                {admin("delete")}
-              </Button>
+              />
             ) : null}
           </div>
 
@@ -559,6 +715,7 @@ function ManualAddDialog({
   const addRegistration = useMutation(api.registrations.dashboard.addRegistration);
   const [values, setValues] = useState<Record<string, string>>({});
   const [verified, setVerified] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const fields = (form?.steps ?? []).flatMap((s) => s.fields);
 
@@ -570,12 +727,23 @@ function ManualAddDialog({
       if (raw === "") continue;
       converted[f.key] = toEditableValue(f.type, raw);
     }
+    setFieldErrors({});
     try {
       await addRegistration({ formId, values: converted, verified });
       toast.success(admin("saved"));
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      const payload =
+        e instanceof ConvexError && e.data && typeof e.data === "object"
+          ? ((e.data as { data?: unknown }).data ?? e.data)
+          : null;
+      if (payload && typeof payload === "object" && "fieldErrors" in payload) {
+        setFieldErrors(
+          (payload as { fieldErrors: Record<string, string> }).fieldErrors,
+        );
+      } else {
+        toast.error(e instanceof Error ? e.message : "Failed");
+      }
     }
   }
 
@@ -634,6 +802,12 @@ function ManualAddDialog({
                 </div>
               );
             })}
+            <p className="text-xs text-muted-foreground">{admin("manualPartialHint")}</p>
+            {Object.entries(fieldErrors).map(([k, err]) => (
+              <p key={k} role="alert" className="text-sm text-destructive">
+                {k}: {err}
+              </p>
+            ))}
             <SwitchField
               id="add-verified"
               label={admin("verifiedNow")}

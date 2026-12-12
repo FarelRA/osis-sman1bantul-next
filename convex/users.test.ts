@@ -55,6 +55,52 @@ describe("email registration auth + roles", () => {
     expect(await asOp.mutation(api.users.claimRole, {})).toBe("form_admin");
   });
 
+  test("operator invite adds a form assignment to an existing operator account", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const adminMe = await asAdmin.query(api.users.getMe, {});
+
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "invite-form",
+        title: { id: "Invite Form" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+
+    const asGuest = await signInAs(t, "multiop@example.com");
+    await asGuest.mutation(api.users.claimRole, {});
+    const guestMe = await asGuest.query(api.users.getMe, {});
+    await asAdmin.mutation(api.users.setUserRole, {
+      userId: guestMe!._id,
+      role: "operator",
+    });
+
+    await asAdmin.mutation(api.users.createInvite, {
+      email: "multiop@example.com",
+      role: "operator",
+      operatorFormId: formId,
+      operatorStaffRole: "lead",
+      operatorAllowedActions: ["check_in"],
+      operatorAllowedLocationIds: [],
+    });
+    expect(await asGuest.mutation(api.users.claimRole, {})).toBe("operator");
+    const staff = await asGuest.query(api.operator.operator.myStaff, { formId });
+    expect(staff?.isLead).toBe(true);
+    expect(staff?.allowedActions).toEqual(["check_in"]);
+  });
+
   test("site admin cannot demote themselves; setPreferredLocale is per-user", async () => {
     const t = setup();
     const asAdmin = await signInAs(t, ADMIN_EMAIL);

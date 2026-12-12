@@ -15,6 +15,12 @@ const ocrSchema = z.object({ text: z.string() });
  * registration code / student number so the console can look the
  * participant up. Staff-only; the uploaded photo is deleted after the
  * call either way (it is never attached to a registration).
+ *
+ * Ownership: the caller must first register an OCR upload intent for the
+ * blob (freshness-checked, operator-scoped). consumeOcr verifies that
+ * intent, rate-limits per operator, and validates size/type before any
+ * AI spend. Only after that gate passes does the finally block delete
+ * the blob, so an unverified storage ID is never deleted here.
  */
 export const extractIdText = action({
   args: { formId: v.id("forms"), storageId: v.id("_storage") },
@@ -35,6 +41,7 @@ export const extractIdText = action({
     if (staff === null) {
       throw new Error("Not staff for this form");
     }
+    await ctx.runMutation(api.operator.operator.consumeOcr, { formId, storageId });
     try {
       const url = await ctx.storage.getUrl(storageId as Id<"_storage">);
       if (!url) throw new Error("Uploaded photo URL missing");
@@ -51,12 +58,33 @@ export const extractIdText = action({
         mime,
       );
       const text = parsed.text.slice(0, 2000);
-      const code =
+      let code =
         text.match(/REG-[A-Z0-9]{6,}/i)?.[0]?.toUpperCase() ?? null;
-      const studentNumber =
+      let studentNumber =
         text.match(/NISN?\s*[:#]?\s*(\d{6,})/i)?.[1] ??
         text.match(/\b\d{10}\b/)?.[0] ??
         null;
+      if (!code && !studentNumber) {
+        // Name fallback (old scanner behavior): cards often show only a
+        // name and a short number, so search participant names from the
+        // transcribed text before giving up.
+        const words = text
+          .split(/[^A-Za-z ]+/)
+          .map((w) => w.trim())
+          .filter((w) => w.length >= 3);
+        for (const word of words.slice(0, 6)) {
+          const hits = await ctx.runQuery(api.operator.operator.searchParticipants, {
+            formId,
+            query: word,
+          });
+          const first = hits[0];
+          if (first) {
+            code = first.code;
+            studentNumber = first.studentNumber;
+            break;
+          }
+        }
+      }
       return { code, studentNumber, text };
     } finally {
       await ctx.storage.delete(storageId as Id<"_storage">).catch(() => undefined);

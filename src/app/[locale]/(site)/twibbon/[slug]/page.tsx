@@ -27,7 +27,7 @@ export async function generateMetadata({
   );
   const byLocale: Partial<Record<(typeof routing.locales)[number], string>> = {};
   routing.locales.forEach((l, i) => {
-    const hit = lists[i]?.find((x) => x.id === tw.id);
+    const hit = lists[i]?.find((x) => x.id === tw.id && x.resolvedLocale === l);
     if (hit) byLocale[l] = getPathname({ href: { pathname: "/twibbon/[slug]", params: { slug: hit.slug } }, locale: l });
   });
   const description = tw.captionTemplate.replace(/\{(\w+)\}/g, "").replace(/\s+/g, " ").trim() || tw.name;
@@ -63,6 +63,7 @@ export default async function TwibbonDetailPage({
         <Link href="/twibbon"><ArrowLeft className="mr-1 size-4" /> {t("title")}</Link>
       </Button>
       <TwibbonStudio
+        key={tw.id}
         name={tw.name}
         frameUrl={tw.frameUrl}
         captionTemplate={tw.captionTemplate}

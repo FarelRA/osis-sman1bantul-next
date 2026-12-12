@@ -30,6 +30,8 @@ const orgs = [
     description: "Tim teknologi",
     tagline: "Technology & Academics",
     membersNote: "Anggota: 45 siswa",
+    category: "Sports & Wellness",
+    memberCount: 45,
     imageUrl: null,
     logoUrl: "https://files.example/logo.webp",
   },
@@ -40,6 +42,8 @@ const orgs = [
     description: "Baris berbaris",
     tagline: "Sports & Wellness",
     membersNote: "Anggota: 26 siswa",
+    category: "Sports & Wellness",
+    memberCount: 26,
     imageUrl: null,
     logoUrl: null,
   },
@@ -61,6 +65,6 @@ describe("OrgList", () => {
     expect(screen.getByText("Tonti")).toBeInTheDocument();
     await user.clear(screen.getByLabelText(idMessages.Common.search));
     await user.type(screen.getByLabelText(idMessages.Common.search), "tidakada");
-    expect(screen.getByText("Kosong")).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Organizations.noResults)).toBeInTheDocument();
   });
 });

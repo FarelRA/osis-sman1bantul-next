@@ -72,6 +72,55 @@ function readClaim(slug: string): Claim | null {
   }
 }
 
+function attemptStorageKey(slug: string) {
+  return `osis:attempt:${slug}`;
+}
+
+type StoredAttempt = { key: string; claimToken: string };
+
+function readAttempt(slug: string): StoredAttempt | null {
+  try {
+    const raw = localStorage.getItem(attemptStorageKey(slug));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredAttempt;
+    if (parsed.key && parsed.claimToken) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function ensureAttempt(slug: string): StoredAttempt {
+  const existing = readAttempt(slug);
+  if (existing) return existing;
+  const fresh: StoredAttempt = {
+    key:
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `attempt-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    claimToken:
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `claim-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  };
+  try {
+    localStorage.setItem(attemptStorageKey(slug), JSON.stringify(fresh));
+  } catch {
+    // In-memory fallback only (private-mode storage failures).
+  }
+  return fresh;
+}
+
+function formatRemaining(totalSec: number): string {
+  if (totalSec >= 3600) {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  if (totalSec >= 60) return `${Math.floor(totalSec / 60)}m`;
+  return `${totalSec}s`;
+}
+
 export function Wizard({
   form,
   locale,
@@ -91,7 +140,12 @@ export function Wizard({
   useEffect(() => {
     if (claim !== null || startedRef.current || !form.isOpen || startFailed) return;
     startedRef.current = true;
-    startRegistration({ formSlug: form.slug })
+    const attempt = ensureAttempt(form.slug);
+    startRegistration({
+      formSlug: form.slug,
+      attemptKey: attempt.key,
+      claimToken: attempt.claimToken,
+    })
       .then((res) => {
         const next = { code: res.code, claimToken: res.claimToken };
         localStorage.setItem(storageKey(form.slug), JSON.stringify(next));
@@ -107,7 +161,9 @@ export function Wizard({
       });
   }, [claim, form.isOpen, form.slug, startRegistration, startAttempt, startFailed]);
 
-  if (!form.isOpen) {
+  // A returning registrant with a saved claim may continue even if the
+  // form has since closed or filled; getMine decides their eligibility.
+  if (!form.isOpen && claim === null) {
     const reason =
       form.closedReason === "paused"
         ? t("closedPaused")
@@ -221,13 +277,21 @@ function WizardInner({
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3.5" />
               {t("expiresIn")}{" "}
-              {Math.floor(tickingRemainingSec / 60)}m
+              {formatRemaining(tickingRemainingSec)}
             </span>
           ) : null}
         </div>
       </div>
 
-      <StageBody form={form} locale={locale} code={claim.code} claimToken={claim.claimToken} mine={mine} />
+      <StageBody
+        form={form}
+        locale={locale}
+        code={claim.code}
+        claimToken={claim.claimToken}
+        mine={mine}
+        remainingSec={tickingRemainingSec}
+        onReset={onReset}
+      />
     </div>
   );
 }
@@ -278,16 +342,24 @@ function StageBody({
   code,
   claimToken,
   mine,
+  remainingSec,
+  onReset,
 }: {
   form: PublicForm;
   locale: "id" | "en";
   code: string;
   claimToken: string;
   mine: Mine;
+  remainingSec: number;
+  onReset: () => void;
 }) {
   const t = useTranslations("Register");
 
   if (mine.status === "rejected" || mine.status === "expired" || mine.status === "failed") {
+    const aiIssues = [
+      ...(mine.latestAi.document?.status === "failed" ? mine.latestAi.document.issues : []),
+      ...(mine.latestAi.payment?.status === "failed" ? mine.latestAi.payment.issues : []),
+    ];
     return (
       <Card>
         <CardHeader>
@@ -299,9 +371,22 @@ function StageBody({
                 : t("failed")}
           </CardTitle>
         </CardHeader>
-        {mine.reviewerNote ? (
-          <CardContent><p className="text-muted-foreground">{mine.reviewerNote}</p></CardContent>
-        ) : null}
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            {t("yourCode")}: <strong>{mine.code}</strong>
+          </p>
+          {aiIssues.length > 0 ? (
+            <p role="alert" className="text-sm text-destructive">
+              {aiIssues.join("; ")}
+            </p>
+          ) : null}
+          {mine.reviewerNote ? (
+            <p className="text-muted-foreground">{mine.reviewerNote}</p>
+          ) : null}
+          <Button type="button" onClick={onReset}>
+            {t("restart")}
+          </Button>
+        </CardContent>
       </Card>
     );
   }
@@ -318,11 +403,23 @@ function StageBody({
     return <DocumentStage form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
   }
 
-  return <PaymentStage form={form} locale={locale} code={code} claimToken={claimToken} mine={mine} />;
+  return (
+    <PaymentStage
+      form={form}
+      locale={locale}
+      code={code}
+      claimToken={claimToken}
+      mine={mine}
+      remainingSec={remainingSec}
+    />
+  );
 }
 
 function useClaimUpload(code: string, claimToken: string) {
   const generateUploadUrl = useMutation(api.registrations.public.generateUploadUrl);
+  const registerUploadIntent = useMutation(
+    api.registrations.public.registerUploadIntent,
+  );
   return async function uploadFile(file: File): Promise<Id<"_storage">> {
     let toUpload: File | Blob = file;
     if (file.type.startsWith("image/")) {
@@ -341,6 +438,11 @@ function useClaimUpload(code: string, claimToken: string) {
     });
     if (!res.ok) throw new Error(`Upload failed (${res.status})`);
     const { storageId } = (await res.json()) as { storageId: string };
+    await registerUploadIntent({
+      code,
+      claimToken,
+      storageId: storageId as Id<"_storage">,
+    });
     return storageId as Id<"_storage">;
   };
 }
@@ -362,10 +464,16 @@ function FormStage({
   const saveStep = useMutation(api.registrations.public.saveStep);
   const uploadFile = useClaimUpload(code, claimToken);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [fileIds, setFileIds] = useState<Record<string, Id<"_storage">>>({});
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepIndex = mine.stage.formStepIndex ?? 0;
   const step = form.steps[stepIndex];
+  useEffect(() => {
+    return () => {
+      if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    };
+  }, []);
   if (!step) return null;
 
   async function handleSubmit(values: FormValues) {
@@ -384,8 +492,18 @@ function FormStage({
         fileStorageIds: fileIds,
       });
     } catch (e) {
-      if (e instanceof ConvexError && e.data && typeof e.data === "object" && "fieldErrors" in e.data) {
-        setServerErrors(e.data.fieldErrors as Record<string, string>);
+      const payload =
+        e instanceof ConvexError && e.data && typeof e.data === "object"
+          ? ((e.data as { data?: unknown }).data ?? e.data)
+          : null;
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "fieldErrors" in payload
+      ) {
+        setServerErrors(
+          (payload as { fieldErrors: Record<string, string> }).fieldErrors,
+        );
       } else {
         setServerErrors({ _form: e instanceof Error ? e.message : t("uploading") });
       }
@@ -406,11 +524,15 @@ function FormStage({
         values: clean,
         fileStorageIds: fileIds,
         autosave: true,
-      }).catch((err) => {
-        // Autosave is best-effort (the next field change retries, and a
-        // stage mismatch after advancing is expected), but never silent.
-        console.warn("Wizard autosave failed", err);
-      });
+      })
+        .then(() => setAutosaveFailed(false))
+        .catch((err) => {
+          // Autosave is best-effort (the next field change retries, and a
+          // stage mismatch after advancing is expected), but a failure
+          // stays visible until a later autosave succeeds.
+          console.warn("Wizard autosave failed", err);
+          setAutosaveFailed(true);
+        });
     }, 1500);
   }
 
@@ -433,6 +555,11 @@ function FormStage({
           submitLabel={t("continue")}
           serverErrors={serverErrors}
         />
+        {autosaveFailed ? (
+          <p role="status" className="mt-4 text-sm text-destructive">
+            {t("autosaveFailed")}
+          </p>
+        ) : null}
         {serverErrors._form ? (
           <p role="alert" className="mt-4 text-sm text-destructive">
             {serverErrors._form}
@@ -450,6 +577,7 @@ function AiVerdictNote({
   maxAttempts,
   aiEnabled,
   hasFile,
+  ignoreBefore = 0,
 }: {
   kind: "document" | "payment";
   verdict: Mine["latestAi"]["document"];
@@ -457,9 +585,13 @@ function AiVerdictNote({
   maxAttempts?: number;
   aiEnabled: boolean;
   hasFile: boolean;
+  ignoreBefore?: number;
 }) {
   const t = useTranslations("Register");
   if (!hasFile) return null;
+  // A verdict from before the current file was uploaded is stale: show
+  // the processing state instead of the previous file's outcome.
+  if (verdict && verdict.createdAt < ignoreBefore) verdict = null;
   if (verdict?.status === "failed") {
     const left =
       maxAttempts !== undefined ? Math.max(0, maxAttempts - attemptsUsed) : null;
@@ -513,6 +645,7 @@ function DocumentStage({
   const uploadFile = useClaimUpload(code, claimToken);
   const [busy, setBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [replacedAt, setReplacedAt] = useState(0);
   const title = form.documentVerification
     ? pickLocalized(form.documentVerification.title, locale)
     : t("documentStage");
@@ -536,6 +669,7 @@ function DocumentStage({
               maxAttempts={form.documentVerification?.maxAttempts}
               aiEnabled={form.documentVerification?.aiVerify ?? false}
               hasFile={mine.hasDocument}
+              ignoreBefore={replacedAt}
             />
           </div>
         ) : null}
@@ -551,6 +685,7 @@ function DocumentStage({
             setBusy(true);
             setUploadError(null);
             try {
+              setReplacedAt(Date.now());
               const storageId = await uploadFile(file);
               await attach({ code, claimToken, storageId });
             } catch (e) {
@@ -571,12 +706,14 @@ function PaymentStage({
   code,
   claimToken,
   mine,
+  remainingSec,
 }: {
   form: PublicForm;
   locale: "id" | "en";
   code: string;
   claimToken: string;
   mine: Mine;
+  remainingSec: number;
 }) {
   const t = useTranslations("Register");
   const saveMethod = useMutation(api.registrations.public.savePaymentMethod);
@@ -585,13 +722,12 @@ function PaymentStage({
   const [busy, setBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [replacedAt, setReplacedAt] = useState(0);
   const payment = form.payment;
   if (!payment) return null;
 
   const offlineExpired =
-    payment.offline !== null &&
-    mine.expiresAt !== null &&
-    mine.remainingSec === 0;
+    payment.offline !== null && mine.expiresAt !== null && remainingSec === 0;
 
   return (
     <Card>
@@ -653,6 +789,7 @@ function PaymentStage({
               maxAttempts={payment.maxAttempts}
               aiEnabled={payment.aiVerify}
               hasFile={mine.hasPaymentProof}
+              ignoreBefore={replacedAt}
             />
             {uploadError ? (
               <p role="alert" className="text-sm text-destructive">
@@ -666,6 +803,7 @@ function PaymentStage({
                 setBusy(true);
                 setUploadError(null);
                 try {
+                  setReplacedAt(Date.now());
                   const storageId = await uploadFile(file);
                   await attachProof({ code, claimToken, storageId });
                 } catch (e) {
@@ -734,6 +872,7 @@ function Completion({
   const t = useTranslations("Register");
   const mintRestore = useMutation(api.registrations.public.mintRestoreToken);
   const [restoreUrl, setRestoreUrl] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const qrRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -747,9 +886,14 @@ function Completion({
   }
 
   async function makeRestoreLink() {
-    const { token } = await mintRestore({ code, claimToken });
-    const prefix = locale === "en" ? "/en" : "";
-    setRestoreUrl(`${window.location.origin}${prefix}/restore/${token}`);
+    setRestoreError(null);
+    try {
+      const { token } = await mintRestore({ code, claimToken });
+      const prefix = locale === "en" ? "/en" : "";
+      setRestoreUrl(`${window.location.origin}${prefix}/restore/${token}`);
+    } catch (e) {
+      setRestoreError(e instanceof Error ? e.message : t("uploading"));
+    }
   }
 
   const completionMessage: LocalizedString | undefined =
@@ -813,6 +957,11 @@ function Completion({
           <Button type="button" variant="outline" onClick={makeRestoreLink}>
             {t("copyRestoreLink")}
           </Button>
+          {restoreError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {restoreError}
+            </p>
+          ) : null}
           {restoreUrl ? (
             <Button
               type="button"

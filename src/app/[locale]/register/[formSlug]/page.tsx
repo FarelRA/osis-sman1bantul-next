@@ -1,3 +1,7 @@
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
 import { notFound } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { api } from "@/convex/_generated/api";

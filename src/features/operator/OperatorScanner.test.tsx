@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   verifyPayment: vi.fn(),
   denyPayment: vi.fn(),
   generateOcrUrl: vi.fn(),
+  registerOcrIntent: vi.fn(),
   extractIdText: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("convex/react", async () => {
     "operator/operator:verifyPaymentManually": mocks.verifyPayment,
     "operator/operator:denyPayment": mocks.denyPayment,
     "operator/operator:generateOcrUploadUrl": mocks.generateOcrUrl,
+    "operator/operator:registerOcrIntent": mocks.registerOcrIntent,
   };
   return {
     useQuery: (ref: unknown) => {
@@ -38,6 +40,9 @@ vi.mock("convex/react", async () => {
       if (name === "operator/operator:listLocations") return mocks.locations.current;
       if (name === "operator/operator:lookup") return mocks.lookup.current;
       if (name === "operator/operator:searchParticipants") return mocks.search.current;
+      if (name === "operator/operator:getParticipantInfo") {
+        return { operatorEvents: [], registrationEvents: [] };
+      }
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
@@ -77,12 +82,16 @@ const participant = {
   merchGivenAt: null,
   currentLocationId: null,
   currentLocationName: null,
+  values: [] as Array<{ key: string; label: string; value: string; hasFile: boolean }>,
   deskNumber: "A7",
   externalParticipantNumber: "P-001",
   updatedAt: 1,
 };
 
 const leadStaff = {
+  userId: "op1",
+  merchEnabled: true,
+  isAdminScope: true,
   isLead: true,
   allowedActions: ["check_in", "payment", "merch", "location"],
   allowedLocationIds: [] as string[],
@@ -96,7 +105,7 @@ beforeEach(() => {
   mocks.search.current = undefined;
   for (const fn of [
     mocks.checkIn, mocks.giveMerch, mocks.setLocation, mocks.verifyPayment,
-    mocks.denyPayment, mocks.generateOcrUrl, mocks.extractIdText,
+    mocks.denyPayment, mocks.generateOcrUrl, mocks.registerOcrIntent, mocks.extractIdText,
     mocks.toastSuccess, mocks.toastError,
   ]) {
     fn.mockReset();
@@ -107,6 +116,7 @@ beforeEach(() => {
   mocks.denyPayment.mockResolvedValue({ ...participant, hasPaymentProof: false });
   mocks.setLocation.mockResolvedValue({ ...participant, currentLocationId: "loc1", currentLocationName: "Gerbang 1" });
   mocks.generateOcrUrl.mockResolvedValue("https://upload.example/put");
+  mocks.registerOcrIntent.mockResolvedValue(null);
   mocks.extractIdText.mockResolvedValue({ code: "REG-AAA0000001", studentNumber: null, text: "REG-AAA0000001" });
   vi.stubGlobal(
     "fetch",
@@ -150,7 +160,7 @@ describe("OperatorScanner", () => {
     await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[0] as HTMLElement);
     await waitFor(() => expect(screen.getByText("Budi Santoso")).toBeInTheDocument());
     expect(screen.getByText(new RegExp(idMessages.Operator.deskNumber))).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.checkIn) }));
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.checkIn }));
     await waitFor(() =>
       expect(mocks.checkIn).toHaveBeenCalledWith({ registrationId: "reg1", stationId: "loc1" }),
     );
@@ -165,7 +175,7 @@ describe("OperatorScanner", () => {
     await user.type(screen.getByLabelText(idMessages.Operator.codeLabel), "REG-AAA0000001");
     await user.click(screen.getAllByRole("button", { name: idMessages.Operator.lookup })[0] as HTMLElement);
     await waitFor(() => expect(screen.getByText("Budi Santoso")).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Operator.checkIn) }));
+    await user.click(screen.getByRole("button", { name: idMessages.Operator.checkIn }));
     expect(mocks.toastError).toHaveBeenCalledWith(idMessages.Operator.chooseStation);
     expect(mocks.checkIn).not.toHaveBeenCalled();
   });
@@ -175,7 +185,7 @@ describe("OperatorScanner", () => {
     mocks.locations.current = [];
     mocks.lookup.current = participant;
     renderScanner();
-    expect(screen.getByRole("button", { name: new RegExp(idMessages.Operator.checkIn) })).toBeDisabled();
+    expect(screen.getByRole("button", { name: idMessages.Operator.checkIn })).toBeDisabled();
     expect(screen.getByRole("button", { name: new RegExp(idMessages.Operator.merch) })).toBeEnabled();
     expect(screen.getByRole("button", { name: new RegExp(idMessages.Operator.verifyPayment) })).toBeDisabled();
   });
@@ -264,5 +274,62 @@ describe("OperatorScanner actions and search", () => {
     await waitFor(() =>
       expect(mocks.setLocation).toHaveBeenCalledWith({ registrationId: "reg1", locationId: "loc1" }),
     );
+  });
+});
+
+describe("OperatorScanner reaudit", () => {
+  it("shows payment actions for offline participants without an uploaded proof", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    mocks.lookup.current = {
+      ...participant,
+      status: "awaiting_payment_offline",
+      paymentMethod: "offline",
+      hasPaymentProof: false,
+      paymentProofUrl: null,
+    };
+    renderScanner();
+    expect(
+      await screen.findByRole("button", { name: new RegExp(idMessages.Operator.verifyPayment) }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: new RegExp(idMessages.Operator.denyPayment) }),
+    ).toBeInTheDocument();
+  });
+
+  it("records recent actions after a successful check-in", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    mocks.lookup.current = participant;
+    const user = userEvent.setup();
+    renderScanner();
+    await user.click(
+      await screen.findByRole("button", { name: idMessages.Operator.checkIn }),
+    );
+    expect(
+      await screen.findByText(idMessages.Operator.recentScans),
+    ).toBeInTheDocument();
+  });
+
+  it("hints leads where to add stations when none exist", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    renderScanner();
+    expect(await screen.findByText(new RegExp(idMessages.Operator.noStationsHint))).toBeInTheDocument();
+  });
+});
+
+describe("OperatorScanner combined action", () => {
+  it("combined button checks in and gives merch in one tap", async () => {
+    mocks.staff.current = leadStaff;
+    mocks.locations.current = [];
+    mocks.lookup.current = participant;
+    const user = userEvent.setup();
+    renderScanner();
+    await user.click(
+      await screen.findByRole("button", { name: idMessages.Operator.checkInAndMerch }),
+    );
+    await waitFor(() => expect(mocks.checkIn).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.giveMerch).toHaveBeenCalledTimes(1));
   });
 });

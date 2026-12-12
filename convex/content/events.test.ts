@@ -223,3 +223,56 @@ describe("content/events submitRsvp", () => {
     expect(rows[1]?.guests).toBe(2);
   });
 });
+
+describe("content/events RSVP admin", () => {
+  it("admin can create, edit, check in/out, and delete RSVPs", async () => {
+    const t = setupAuthTest();
+    const { admin, id: eventId } = await seedEvent(t);
+    const rsvpId = await admin.mutation(api.content.events.createRsvpAdmin, {
+      eventId,
+      name: "Walk In",
+      attendance: "yes",
+      guests: 2,
+      phone: "0812",
+      generation: "2024",
+    });
+    let rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId });
+    expect(rows[0]?.generation).toBe("2024");
+
+    await admin.mutation(api.content.events.setRsvpAttendance, { id: rsvpId, checkedIn: true });
+    rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId });
+    expect(rows[0]?.checkedInAt).toBeTypeOf("number");
+
+    await admin.mutation(api.content.events.updateRsvpAdmin, {
+      id: rsvpId,
+      name: "Walk In Fixed",
+      checkedInAt: rows[0]?.checkedInAt ?? null,
+      checkedOutAt: null,
+    });
+    rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId });
+    expect(rows[0]?.name).toBe("Walk In Fixed");
+
+    await admin.mutation(api.content.events.setRsvpAttendance, { id: rsvpId, checkedOut: true });
+    rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId });
+    expect(rows[0]?.checkedOutAt).toBeTypeOf("number");
+
+    await admin.mutation(api.content.events.deleteRsvpAdmin, { id: rsvpId });
+    rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId });
+    expect(rows).toHaveLength(0);
+  });
+
+  it("public submit persists the optional generation field", async () => {
+    const t = setupAuthTest();
+    const { id: eventId } = await seedEvent(t);
+    const rsvpId = await t.mutation(api.content.events.submitRsvp, {
+      eventId,
+      name: "Budi",
+      attendance: "yes",
+      guests: 1,
+      phone: "0812",
+      generation: "2023",
+    });
+    const row = await t.run(async (ctx) => ctx.db.get("eventRsvps", rsvpId));
+    expect(row?.generation).toBe("2023");
+  });
+});

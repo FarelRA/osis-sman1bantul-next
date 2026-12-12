@@ -46,6 +46,7 @@ export function AnalyticsDashboard() {
               <SelectItem value="7">{t("range7Days")}</SelectItem>
               <SelectItem value="30">{t("range30Days")}</SelectItem>
               <SelectItem value="90">{t("range90Days")}</SelectItem>
+              <SelectItem value="365">{t("range365Days")}</SelectItem>
             </SelectContent>
           </Select>
           <ConfirmDeleteButton
@@ -53,8 +54,15 @@ export function AnalyticsDashboard() {
             confirmLabel={t("confirmDelete")}
             onConfirm={async () => {
               try {
-                await clearViews({});
-                toast.success(t("saved"));
+                // Each call deletes at most 20,000 rows; loop until a
+                // short batch proves the table is empty.
+                let total = 0;
+                for (let i = 0; i < 10; i += 1) {
+                  const res = await clearViews({});
+                  total += res.deleted;
+                  if (res.deleted < 20000) break;
+                }
+                toast.success(`${t("saved")} (${total})`);
               } catch (e) {
                 toast.error(e instanceof Error ? e.message : "Failed");
               }

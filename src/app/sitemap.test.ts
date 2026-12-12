@@ -36,7 +36,6 @@ vi.mock("@/i18n/navigation", async () => {
 
 import sitemap from "./sitemap";
 
-const HOSTS = ["https://osis.farel.is-a.dev", "https://osis.sman1bantul.sch.id"];
 
 function entityFixtures(name: string) {
   switch (name) {
@@ -102,7 +101,7 @@ describe("sitemap", () => {
     expect(statics.map((e) => e.url)).toContain("https://osis.farel.is-a.dev/sekbid");
   });
 
-  it("adds entity detail pages on the canonical host only, in resolved locales", async () => {
+  it("adds entity detail pages on both hosts, in resolved locales", async () => {
     const entries = await sitemap();
     const entities = entries.filter((e) => e.priority === 0.6);
     expect(entities.map((e) => e.url).sort()).toEqual([
@@ -111,9 +110,13 @@ describe("sitemap", () => {
       "https://osis.farel.is-a.dev/en/clubs/paskibra",
       "https://osis.farel.is-a.dev/komunitas/robotik",
       "https://osis.farel.is-a.dev/twibbon/twibbon-2026",
+      "https://osis.sman1bantul.sch.id/acara/puncak-2026",
+      "https://osis.sman1bantul.sch.id/en/blog/berita-baru",
+      "https://osis.sman1bantul.sch.id/en/clubs/paskibra",
+      "https://osis.sman1bantul.sch.id/komunitas/robotik",
+      "https://osis.sman1bantul.sch.id/twibbon/twibbon-2026",
     ]);
     for (const e of entities) {
-      expect(e.url.startsWith(HOSTS[0])).toBe(true);
       expect(e.changeFrequency).toBe("monthly");
     }
     // Entity queries run once per locale so entries can merge alternates.
@@ -126,11 +129,9 @@ describe("sitemap", () => {
     expect(firstCallArgs.locale).toBe("id");
   });
 
-  it("falls back to static entries only when entity queries fail", async () => {
+  it("fails loudly when every entity query fails", async () => {
     mocks.serverQuery.mockRejectedValue(new Error("convex down"));
-    const entries = await sitemap();
-    expect(entries).toHaveLength(36);
-    expect(entries.every((e) => e.priority === 1 || e.priority === 0.7)).toBe(true);
+    await expect(sitemap()).rejects.toThrow(/all entity queries failed/);
   });
 
   it("empty entity results add no detail entries", async () => {
