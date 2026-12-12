@@ -67,35 +67,61 @@ export const recordPageView = mutation({
 });
 
 export const getDashboardStats = query({
-  args: {},
+  args: { rangeDays: v.optional(v.number()) },
   returns: v.object({
     viewsToday: v.number(),
-    last7Days: v.array(v.object({ day: v.string(), count: v.number() })),
+    series: v.array(v.object({ day: v.string(), count: v.number() })),
     topPaths: v.array(v.object({ path: v.string(), count: v.number() })),
     registrationsToday: v.number(),
     pendingVerification: v.number(),
     upcomingEvents: v.number(),
     totalForms: v.number(),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, { rangeDays }) => {
     await requireSiteAdmin(ctx);
     const now = Date.now();
+    const days = Math.min(365, Math.max(1, Math.floor(rangeDays ?? 7) || 7));
     const today = jakartaDay(now);
-    const last7: string[] = [];
-    for (let i = 6; i >= 0; i--) last7.push(jakartaDay(now - i * 86400000));
+    const rangeDaysList: string[] = [];
+    for (let i = days - 1; i >= 0; i--) rangeDaysList.push(jakartaDay(now - i * 86400000));
 
-    const last7Counts = new Map<string, number>();
+    const dayCounts = new Map<string, number>();
     const pathCounts = new Map<string, number>();
-    for (const day of last7) {
+    const bucket = (day: string, path: string) => {
+      dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+      pathCounts.set(path, (pathCounts.get(path) ?? 0) + 1);
+    };
+    if (days <= 31) {
+      for (const day of rangeDaysList) {
+        const rows = await ctx.db
+          .query("pageViews")
+          .withIndex("by_day", (q) => q.eq("day", day))
+          .take(5000);
+        for (const r of rows) bucket(day, r.path);
+      }
+    } else {
+      const startDay = rangeDaysList[0] as string;
       const rows = await ctx.db
         .query("pageViews")
-        .withIndex("by_day", (q) => q.eq("day", day))
-        .take(5000);
-      last7Counts.set(day, rows.length);
-      for (const r of rows) {
-        pathCounts.set(r.path, (pathCounts.get(r.path) ?? 0) + 1);
-      }
+        .withIndex("by_day", (q) => q.gte("day", startDay).lt("day", jakartaDay(now + 86400000)))
+        .take(20000);
+      for (const r of rows) bucket(r.day, r.path);
     }
+
+    const series =
+      days <= 31
+        ? rangeDaysList.map((day) => ({ day, count: dayCounts.get(day) ?? 0 }))
+        : (() => {
+            const weeks: Array<{ day: string; count: number }> = [];
+            for (let i = 0; i < rangeDaysList.length; i += 7) {
+              const slice = rangeDaysList.slice(i, i + 7);
+              weeks.push({
+                day: slice[0] as string,
+                count: slice.reduce((sum, d) => sum + (dayCounts.get(d) ?? 0), 0),
+              });
+            }
+            return weeks;
+          })();
 
     const dayStart = Date.parse(`${today}T00:00:00+07:00`);
     const recentRegs = await ctx.db
@@ -132,14 +158,32 @@ export const getDashboardStats = query({
       .slice(0, 10);
 
     return {
-      viewsToday: last7Counts.get(today) ?? 0,
-      last7Days: last7.map((day) => ({ day, count: last7Counts.get(day) ?? 0 })),
+      viewsToday: dayCounts.get(today) ?? 0,
+      series,
       topPaths,
       registrationsToday,
       pendingVerification,
       upcomingEvents,
       totalForms: forms.length,
     };
+  },
+});
+
+/** Admin clear: wipe all retained page views (batched). */
+export const clearPageViews = mutation({
+  args: {},
+  returns: v.object({ deleted: v.number() }),
+  handler: async (ctx) => {
+    await requireSiteAdmin(ctx);
+    let deleted = 0;
+    for (let batch = 0; batch < 40; batch++) {
+      const rows = await ctx.db.query("pageViews").take(500);
+      if (rows.length === 0) break;
+      for (const r of rows) await ctx.db.delete(r._id);
+      deleted += rows.length;
+      if (rows.length < 500) break;
+    }
+    return { deleted };
   },
 });
 

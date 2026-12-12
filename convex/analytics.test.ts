@@ -154,14 +154,25 @@ describe("getDashboardStats", () => {
 
     const stats = await admin.query(api.analytics.getDashboardStats, {});
     expect(stats.viewsToday).toBe(3);
-    expect(stats.last7Days).toHaveLength(7);
-    expect(stats.last7Days[6]).toEqual({ day: today, count: 3 });
-    expect(stats.last7Days[5]).toEqual({ day: yesterday, count: 1 });
+    expect(stats.series).toHaveLength(7);
+    expect(stats.series[6]).toEqual({ day: today, count: 3 });
+    expect(stats.series[5]).toEqual({ day: yesterday, count: 1 });
     expect(stats.topPaths[0]).toEqual({ path: "/acara", count: 2 });
     expect(stats.registrationsToday).toBeGreaterThanOrEqual(2);
     expect(stats.pendingVerification).toBe(2);
     expect(stats.upcomingEvents).toBe(1);
     expect(stats.totalForms).toBe(1);
+
+    // Range beyond a month buckets weekly; clear wipes retained rows.
+    const wide = await admin.query(api.analytics.getDashboardStats, { rangeDays: 90 });
+    expect(wide.series).toHaveLength(13);
+    expect(wide.series.at(-1)?.count).toBe(4);
+    const cleared = await admin.mutation(api.analytics.clearPageViews, {});
+    expect(cleared.deleted).toBe(4);
+    const afterClear = await admin.query(api.analytics.getDashboardStats, {});
+    expect(afterClear.viewsToday).toBe(0);
+    expect(afterClear.topPaths).toEqual([]);
+    await expect(admin.mutation(api.analytics.clearPageViews, {})).resolves.toEqual({ deleted: 0 });
   });
 });
 

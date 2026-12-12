@@ -6,18 +6,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   stats: { current: undefined as unknown },
+  clearViews: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: () => mocks.stats.current,
-  useMutation: vi.fn(),
+  useMutation: () => mocks.clearViews,
 }));
+vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
+vi.mock("@/components/ui/select", async () => await import("@/test/selectMock"));
 
 import { AnalyticsDashboard } from "./AnalyticsDashboard";
 import idMessages from "../../../messages/id.json";
 
 beforeEach(() => {
   mocks.stats.current = undefined;
+  mocks.clearViews.mockReset();
+  mocks.clearViews.mockResolvedValue({ deleted: 3 });
+  mocks.toastSuccess.mockReset();
+  mocks.toastError.mockReset();
 });
 
 afterEach(cleanup);
@@ -32,7 +41,7 @@ function renderAnalytics() {
 
 const stats = {
   viewsToday: 42,
-  last7Days: [
+  series: [
     { day: "2026-12-06", count: 10 },
     { day: "2026-12-07", count: 20 },
     { day: "2026-12-08", count: 5 },
@@ -65,7 +74,7 @@ describe("AnalyticsDashboard", () => {
     expect(screen.getByText(idMessages.Admin.registrationsToday)).toBeInTheDocument();
     expect(screen.getByText(idMessages.Admin.pendingVerification)).toBeInTheDocument();
     expect(screen.getByText(idMessages.Admin.upcomingEvents)).toBeInTheDocument();
-    expect(screen.getByText(idMessages.Admin.last7Days)).toBeInTheDocument();
+    expect(screen.getByText(idMessages.Admin.viewsSeries)).toBeInTheDocument();
     expect(screen.getByText(idMessages.Admin.topPaths)).toBeInTheDocument();
     expect(screen.getByText("/acara")).toBeInTheDocument();
     expect(screen.getByText(`${idMessages.Admin.totalForms}: 9 · ${idMessages.Admin.analyticsRetention}`)).toBeInTheDocument();
@@ -87,10 +96,23 @@ describe("AnalyticsDashboard", () => {
     mocks.stats.current = {
       ...stats,
       viewsToday: 0,
-      last7Days: stats.last7Days.map((d) => ({ ...d, count: 0 })),
+      series: stats.series.map((d) => ({ ...d, count: 0 })),
     };
     const { container } = renderAnalytics();
     const bars = container.querySelectorAll<HTMLElement>("[style*='width']");
     for (const bar of bars) expect(bar.style.width).toBe("0%");
+  });
+});
+
+describe("AnalyticsDashboard range and clear", () => {
+  it("clear button asks for confirmation then wipes views", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const { waitFor } = await import("@testing-library/react");
+    mocks.stats.current = stats;
+    const user = userEvent.setup();
+    renderAnalytics();
+    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.clearViews) }));
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.confirmDelete }));
+    await waitFor(() => expect(mocks.clearViews).toHaveBeenCalledWith({}));
   });
 });
