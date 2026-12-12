@@ -211,7 +211,13 @@
     "copyCaption": "Salin caption",
     "copied": "Caption disalin!",
     "yourName": "Nama",
-    "generate": "Buat caption"
+    "generate": "Buat caption",
+    "zoom": "Zoom",
+    "caption": "Caption",
+    "composeFailed": "Gagal membuat gambar. Coba lagi.",
+    "openExternalTitle": "Buka di browser",
+    "openExternalBody": "Unduhan tidak berfungsi di peramban aplikasi ini. Salin tautan lalu buka di Chrome atau Safari.",
+    "copyUrl": "Salin tautan"
   },
   "Operator": {
     "title": "Konsol Operator",

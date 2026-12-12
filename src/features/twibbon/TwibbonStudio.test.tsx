@@ -266,3 +266,27 @@ describe("TwibbonStudio compose flow", () => {
     );
   });
 });
+
+describe("TwibbonStudio in-app browser gate", () => {
+  it("shows the open-externally card with a copy-link action inside webviews", async () => {
+    const original = Object.getOwnPropertyDescriptor(window.navigator, "userAgent");
+    Object.defineProperty(window.navigator, "userAgent", {
+      value: "Mozilla/5.0 Instagram 300.0",
+      configurable: true,
+    });
+    try {
+      const user = userEvent.setup();
+      installClipboard();
+      renderStudio();
+      expect(screen.getByText(idMessages.Twibbon.openExternalTitle)).toBeInTheDocument();
+      expect(screen.getByText(idMessages.Twibbon.openExternalBody)).toBeInTheDocument();
+      expect(screen.queryByText(idMessages.Twibbon.uploadPhoto)).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Twibbon.copyUrl) }));
+      await waitFor(() =>
+        expect(mocks.clipboardWrite).toHaveBeenCalledWith(window.location.href),
+      );
+    } finally {
+      if (original) Object.defineProperty(window.navigator, "userAgent", original);
+    }
+  });
+});

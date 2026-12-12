@@ -32,6 +32,11 @@ export function TwibbonStudio({
   const [copied, setCopied] = useState(false);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
+  const [isWebview] = useState(
+    () =>
+      typeof navigator !== "undefined" &&
+      /Instagram|Facebook|FBAN|FBAV|TikTok|Twitter|LinkedIn/i.test(navigator.userAgent),
+  );
   const fileRef = useRef<HTMLInputElement>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -61,7 +66,7 @@ export function TwibbonStudio({
       canvas.height = frame.naturalHeight;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
-        setComposeError("Canvas is not available in this browser.");
+        setComposeError(t("composeFailed"));
         return;
       }
       // Draw the cropped region of the source photo scaled to the full frame.
@@ -77,12 +82,45 @@ export function TwibbonStudio({
         canvas.height,
       );
       ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
-      setResultUrl(canvas.toDataURL("image/png"));
-    } catch (e) {
-      setComposeError(
-        e instanceof Error ? e.message : "Failed to compose the twibbon image.",
-      );
+      const url = canvas.toDataURL("image/png");
+      setResultUrl(url);
+      // One-click download on compose (preview below stays for re-download).
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "twibbon.png";
+      a.click();
+    } catch {
+      setComposeError(t("composeFailed"));
     }
+  }
+
+  if (isWebview) {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardHeader>
+          <CardTitle>{t("openExternalTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">{t("openExternalBody")}</p>
+          <Button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(window.location.href);
+                setCopied(true);
+                if (copiedTimer.current) clearTimeout(copiedTimer.current);
+                copiedTimer.current = setTimeout(() => setCopied(false), 2000);
+              } catch {
+                setCopied(false);
+              }
+            }}
+          >
+            {copied ? <Check className="mr-2 size-4" /> : <Copy className="mr-2 size-4" />}
+            {copied ? t("copied") : t("copyUrl")}
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
@@ -124,9 +162,15 @@ export function TwibbonStudio({
                   onZoomChange={setZoom}
                   onCropComplete={onCropComplete}
                 />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={frameUrl}
+                  alt=""
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="twb-zoom">Zoom</Label>
+                <Label htmlFor="twb-zoom">{t("zoom")}</Label>
                 <Input
                   id="twb-zoom"
                   type="range"
@@ -186,7 +230,7 @@ export function TwibbonStudio({
             </div>
           ))}
           <div className="space-y-2">
-            <span className="text-sm font-medium">Caption</span>
+            <span className="text-sm font-medium">{t("caption")}</span>
             <p className="rounded-lg bg-muted p-3 text-sm whitespace-pre-wrap">
               {caption}
             </p>

@@ -211,7 +211,13 @@
     "copyCaption": "Copy caption",
     "copied": "Caption copied!",
     "yourName": "Name",
-    "generate": "Generate caption"
+    "generate": "Generate caption",
+    "zoom": "Zoom",
+    "caption": "Caption",
+    "composeFailed": "Could not compose the image. Try again.",
+    "openExternalTitle": "Open in your browser",
+    "openExternalBody": "Downloads do not work in this in-app browser. Copy the link and open it in Chrome or Safari.",
+    "copyUrl": "Copy link"
   },
   "Operator": {
     "title": "Operator Console",
