@@ -46,7 +46,17 @@ Passkeys are multi-origin: the server derives the RP ID from an exact origin all
 ## Deleting users and unused files
 
 - **Users** (`/dashboard/users`, site admins only, never your own row): revokes every session of the deleted user, deletes their verified emails and passkeys through the auth components' own `deleteUser`, removes their email preferences and their own invites, reassigns forms, media uploads, and invites they created to the acting admin, and clears them as the actor on registration audit events. Deletion goes through `convex/users.ts:deleteUser`; never bulk-delete `users` rows with imports, because that bypass skips this cleanup and orphans component data (this is how the residuals below were created).
-- **Library limit:** `@convex-dev/auth` 2.1.0 exposes no delete for the password component or for the core `createdUserIds` registry (passwords can only be set and verified; `createdUserIds` can only be recorded). After a user deletion their password hash and registry row stay behind, keyed by an opaque userId that can no longer sign in anywhere (verified-email and passkey lookups are gone). These rows are inert tombstones. The only removal path is operational, via the CLI (`pnpm convex import --component authPassword --table passwords --replace ...`, likewise `--component auth --table createdUserIds`), never from app code. The unmounted `authUsername` component left the same kind of inert table (`usernames`) behind when username sign-in was removed; it is CLI-only for the same reason.
+- **Library limit, and the mandatory second half of every deletion:** `@convex-dev/auth` 2.1.0 (latest published; upstream main is the same) exposes no delete for the password component or for the core `createdUserIds` registry (passwords can only be set and verified; `createdUserIds` can only be recorded; app code cannot reach component tables at all). A dashboard deletion therefore leaves that user's password hash and registry row behind. Every deletion must be finished with the purge procedure below, which rewrites both tables keeping only rows whose `userId` still exists in `users` (add `--prod` for prod). The deployment is only clean once both halves ran. The unmounted `authUsername` component is purged the same way (empty replace; username sign-in no longer exists).
+
+```bash
+# 1. Live user ids, one per line:
+pnpm convex data users --format jsonArray   # keep the _id values
+# 2. Export each component table, delete rows whose userId is not live,
+#    then import the filtered file back:
+pnpm convex import --component authPassword --table passwords --replace --yes filtered.json
+pnpm convex import --component auth --table createdUserIds --replace --yes filtered.json
+# (an empty filtered file is correct when no live user has a row)
+```
 - **Unused files** (`/dashboard/media`): the sweep button previews and then deletes stored blobs that no app row references and that are at least one hour old. The grace hour guarantees a fresh upload (registered or attached by the same user action seconds later) can never be swept mid-flow. Replacing a registration file field, document, or payment proof deletes the previous blob in the same mutation, and deleting a registration from the dashboard removes all of its blobs.
 
 ## Content on a fresh deployment

@@ -200,11 +200,12 @@ export const setUserRole = mutation({
  * reassigned to the acting admin; the target's invites and email
  * preferences are deleted, and audit events lose their actor.
  *
- * Known library limit: @convex-dev/auth 2.1.0 has no delete for the
- * password component or the core `createdUserIds` registry, so those two
- * rows stay behind keyed by an opaque userId nobody can sign in with any
- * more (verified-email and passkey lookups are gone). They are inert;
- * see docs/RUNBOOK.md.
+ * Known library limit: @convex-dev/auth 2.1.0 (latest published, and
+ * main) has no delete for the password component or the core
+ * `createdUserIds` registry. Finishing a deletion therefore has a
+ * mandatory second half outside the app: purge those two tables down to
+ * rows whose userId still exists in `users`, with the CLI procedure in
+ * docs/RUNBOOK.md. The deployment is only clean once both halves ran.
  */
 export const deleteUser = mutation({
   args: { userId: v.id("users") },

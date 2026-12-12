@@ -258,8 +258,9 @@ generation-freshness check instead.
 Known library limits (not testable because no API exists):
 `@convex-dev/auth` 2.1.0 cannot delete a password row or a
 `createdUserIds` registry row, so `deleteUser` tests assert the reachable
-cleanup (sessions revoked, verified email and passkeys gone) rather than
-those two inert tombstones; see docs/RUNBOOK.md.
+cleanup (sessions revoked, verified email and passkeys gone); removing
+the remaining two rows is the documented CLI purge that finishes every
+deletion, see docs/RUNBOOK.md.
 
 Known intentionally-uncovered areas: `src/app` async pages (E2E-covered),
 the dnd-kit pointer drag itself (the pure reorder logic is extracted as
