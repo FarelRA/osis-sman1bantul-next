@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Link } from "@/i18n/navigation";
+import { getPathname, Link } from "@/i18n/navigation";
+import { buildAlternates } from "@/lib/metadata";
 import { api } from "@/convex/_generated/api";
 import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
@@ -22,6 +23,18 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return {
     title: data.post.title,
     description: data.post.excerpt,
+    alternates: await buildAlternates(
+      Object.fromEntries(
+        data.translations.map((tr) => [
+          tr.locale,
+          getPathname({
+            href: { pathname: "/blog/[slug]", params: { slug: tr.slug } },
+            locale: tr.locale,
+          }),
+        ]),
+      ),
+      data.post.resolvedLocale,
+    ),
     openGraph: {
       title: data.post.title,
       description: data.post.excerpt,

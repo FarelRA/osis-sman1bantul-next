@@ -116,8 +116,12 @@ describe("sitemap", () => {
       expect(e.url.startsWith(HOSTS[0])).toBe(true);
       expect(e.changeFrequency).toBe("monthly");
     }
-    // Entity queries run in a single pass (first locale only).
-    expect(mocks.serverQuery).toHaveBeenCalledTimes(5);
+    // Entity queries run once per locale so entries can merge alternates.
+    expect(mocks.serverQuery).toHaveBeenCalledTimes(10);
+    const puncak = entities.find((e) => e.url.endsWith("/acara/puncak-2026"));
+    expect(puncak?.alternates?.languages).toEqual({
+      id: "https://osis.farel.is-a.dev/acara/puncak-2026",
+    });
     const firstCallArgs = mocks.serverQuery.mock.calls[0]?.[1] as { locale: string };
     expect(firstCallArgs.locale).toBe("id");
   });

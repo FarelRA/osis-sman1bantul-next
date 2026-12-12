@@ -7,6 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Mail, MessageCircle, Music2, MapPin } from "lucide-react";
 import { FacebookIcon, InstagramIcon } from "@/components/icons";
 
+import type { Metadata } from "next";
+import { staticPageMetadata } from "@/lib/metadata";
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale: rawLocale } = await params;
+  const locale = toLocale(rawLocale);
+  const t = await getTranslations({ locale, namespace: "Contact" });
+  return staticPageMetadata({ locale, href: "/contact", title: t("title") });
+}
+
 export default async function ContactPage({
   params,
 }: {

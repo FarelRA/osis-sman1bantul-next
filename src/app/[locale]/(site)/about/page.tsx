@@ -7,6 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 
+import type { Metadata } from "next";
+import { staticPageMetadata } from "@/lib/metadata";
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale: rawLocale } = await params;
+  const locale = toLocale(rawLocale);
+  const t = await getTranslations({ locale, namespace: "About" });
+  return staticPageMetadata({ locale, href: "/about", title: t("title") });
+}
+
 export default async function AboutPage({
   params,
 }: {

@@ -4,6 +4,15 @@ import { serverQuery } from "@/lib/serverFetch";
 import { toLocale } from "@/i18n/routing";
 import { EventsList } from "@/features/events/EventsList";
 
+import type { Metadata } from "next";
+import { staticPageMetadata } from "@/lib/metadata";
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale: rawLocale } = await params;
+  const locale = toLocale(rawLocale);
+  const t = await getTranslations({ locale, namespace: "Events" });
+  return staticPageMetadata({ locale, href: "/events", title: t("title") });
+}
+
 export default async function EventsPage({
   params,
 }: {

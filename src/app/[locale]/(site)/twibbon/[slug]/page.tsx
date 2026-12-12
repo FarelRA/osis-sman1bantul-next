@@ -1,3 +1,8 @@
+import type { Metadata } from "next";
+import { getPathname } from "@/i18n/navigation";
+import { buildAlternates, detailMetadata } from "@/lib/metadata";
+import { routing } from "@/i18n/routing";
+
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
@@ -7,6 +12,32 @@ import { toLocale } from "@/i18n/routing";
 import { TwibbonStudio } from "@/features/twibbon/TwibbonStudioLazy";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string; slug: string }>;
+}): Promise<Metadata> {
+  const { locale: rawLocale, slug } = await params;
+  const locale = toLocale(rawLocale);
+  const tw = await serverQuery(api.content.twibbons.getPublic, { locale, slug }).catch(() => null);
+  if (!tw) return {};
+  const lists = await Promise.all(
+    routing.locales.map((l) => serverQuery(api.content.twibbons.listPublic, { locale: l }).catch(() => [])),
+  );
+  const byLocale: Partial<Record<(typeof routing.locales)[number], string>> = {};
+  routing.locales.forEach((l, i) => {
+    const hit = lists[i]?.find((x) => x.id === tw.id);
+    if (hit) byLocale[l] = getPathname({ href: { pathname: "/twibbon/[slug]", params: { slug: hit.slug } }, locale: l });
+  });
+  const description = tw.captionTemplate.replace(/\{(\w+)\}/g, "").replace(/\s+/g, " ").trim() || tw.name;
+  return detailMetadata({
+    title: tw.name,
+    description,
+    image: tw.frameUrl,
+    alternates: await buildAlternates(byLocale, tw.resolvedLocale),
+  });
+}
 
 export default async function TwibbonDetailPage({
   params,
