@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { setupAuthTest, signInAsRole, TEST_ADMIN_EMAIL } from "@/test/convexAuthHarness";
-import { api, internal } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 describe("users admin surface", () => {
@@ -136,6 +136,156 @@ describe("users admin surface", () => {
     await a.mutation(api.users.setPreferredLocale, { locale: "en" });
     expect((await a.query(api.users.getMe, {}))?.preferredLocale).toBe("en");
     expect((await b.query(api.users.getMe, {}))?.preferredLocale).toBe("id");
+  });
+
+  it("deleteUser requires site_admin, refuses self-delete, and is idempotent", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, TEST_ADMIN_EMAIL, "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    if (!me) throw new Error("no admin");
+    const target = await signInAsRole(t, "korban@example.com", "pending");
+    const targetMe = await target.query(api.users.getMe, {});
+    if (!targetMe) throw new Error("no target");
+
+    await expect(t.mutation(api.users.deleteUser, { userId: targetMe._id })).rejects.toThrow(
+      /Sign in required/,
+    );
+    const formAdmin = await signInAsRole(t, "fa@example.com", "form_admin");
+    await expect(
+      formAdmin.mutation(api.users.deleteUser, { userId: targetMe._id }),
+    ).rejects.toThrow(/Requires role/);
+    await expect(admin.mutation(api.users.deleteUser, { userId: me._id })).rejects.toThrow(
+      /cannot delete yourself/i,
+    );
+
+    await admin.mutation(api.users.deleteUser, { userId: targetMe._id });
+    expect(await t.run(async (ctx) => ctx.db.get("users", targetMe._id))).toBeNull();
+    await expect(
+      admin.mutation(api.users.deleteUser, { userId: targetMe._id }),
+    ).resolves.toBeNull();
+  });
+
+  it("deleteUser cleans auth components, prefs and invites, and reassigns created content", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, TEST_ADMIN_EMAIL, "site_admin");
+    const me = await admin.query(api.users.getMe, {});
+    if (!me) throw new Error("no admin");
+    const target = await signInAsRole(t, "korban@example.com", "form_admin");
+    const targetMe = await target.query(api.users.getMe, {});
+    if (!targetMe) throw new Error("no target");
+    const targetId = targetMe._id as Id<"users">;
+
+    const seeded = await t.run(async (ctx) => {
+      const formId = await ctx.db.insert("forms", {
+        slug: "milik-korban",
+        title: { id: "Form Korban" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        } as never,
+        createdBy: targetId,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const storageId = await ctx.storage.store(new Blob(["x"], { type: "image/png" }));
+      const assetId = await ctx.db.insert("mediaAssets", {
+        storageId,
+        name: "korban.png",
+        mimeType: "image/png",
+        size: 1,
+        uploadedBy: targetId,
+        createdAt: 1,
+      });
+      const regId = await ctx.db.insert("registrations", {
+        formId,
+        code: "REG-DELUSER001",
+        claimTokenHash: "x",
+        status: "verified",
+        currentStepIndex: 0,
+        data: {},
+        identity: { name: "Budi" },
+        aiAttempts: { document: 0, payment: 0 },
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const eventId = await ctx.db.insert("registrationEvents", {
+        registrationId: regId,
+        formId,
+        type: "approved",
+        actorKind: "admin",
+        actorId: targetId,
+        createdAt: 1,
+      });
+      const ownInvite = await ctx.db.insert("invites", {
+        email: "lain@example.com",
+        role: "form_admin",
+        createdBy: targetId,
+        expiresAt: Date.now() + 60_000,
+      });
+      await ctx.db.insert("invites", {
+        email: "korban@example.com",
+        role: "form_admin",
+        createdBy: me._id as Id<"users">,
+        expiresAt: Date.now() + 60_000,
+        acceptedAt: 1,
+        acceptedUserId: targetId,
+      });
+      await ctx.db.insert("emailPreferences", {
+        email: "korban@example.com",
+        locale: "en",
+        theme: "dark",
+        origin: "http://localhost:3000",
+        updatedAt: 1,
+      });
+      return { formId, assetId, eventId, ownInvite };
+    });
+
+    await admin.mutation(api.users.deleteUser, { userId: targetId });
+
+    const after = await t.run(async (ctx) => ({
+      user: await ctx.db.get("users", targetId),
+      form: await ctx.db.get("forms", seeded.formId),
+      asset: await ctx.db.get("mediaAssets", seeded.assetId),
+      event: await ctx.db.get("registrationEvents", seeded.eventId),
+      ownInvite: await ctx.db.get("invites", seeded.ownInvite),
+      targetInvites: await ctx.db
+        .query("invites")
+        .withIndex("by_email", (q) => q.eq("email", "korban@example.com"))
+        .collect(),
+      prefs: await ctx.db
+        .query("emailPreferences")
+        .withIndex("by_email", (q) => q.eq("email", "korban@example.com"))
+        .collect(),
+      primaryEmail: await ctx.runQuery(components.authEmail.verifiedEmails.getPrimaryEmail, {
+        userId: String(targetId),
+      }),
+      sessions: await ctx.runQuery(components.auth.public.listSessions, {
+        userId: String(targetId),
+      }),
+    }));
+    expect(after.user).toBeNull();
+    expect(after.form?.createdBy).toBe(me._id);
+    expect(after.asset?.uploadedBy).toBe(me._id);
+    expect(after.event?.actorId).toBeUndefined();
+    expect(after.ownInvite?.createdBy).toBe(me._id);
+    expect(after.targetInvites).toEqual([]);
+    expect(after.prefs).toEqual([]);
+    expect(after.primaryEmail).toBeNull();
+    expect(after.sessions).toEqual([]);
+  });
+
+  it("deleteUser can remove another site_admin", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, TEST_ADMIN_EMAIL, "site_admin");
+    const otherAdmin = await signInAsRole(t, "admin2@example.com", "site_admin");
+    const otherMe = await otherAdmin.query(api.users.getMe, {});
+    if (!otherMe) throw new Error("no other admin");
+    await admin.mutation(api.users.deleteUser, { userId: otherMe._id });
+    expect(await t.run(async (ctx) => ctx.db.get("users", otherMe._id))).toBeNull();
   });
 
   it("createUser and onSignIn internal callbacks behave directly", async () => {

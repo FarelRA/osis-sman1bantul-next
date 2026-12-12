@@ -26,6 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDeleteButton } from "@/features/dashboard/fields";
 import { formatDateTime } from "@/lib/format";
 
 const ROLES = ["pending", "form_admin", "site_admin"] as const;
@@ -36,9 +37,11 @@ export function UsersDashboard() {
   const locale = useLocale();
   const users = useQuery(api.users.listUsers);
   const invites = useQuery(api.users.listInvites);
+  const me = useQuery(api.users.getMe);
   const setRole = useMutation(api.users.setUserRole);
   const createInvite = useMutation(api.users.createInvite);
   const revokeInvite = useMutation(api.users.revokeInvite);
+  const deleteUser = useMutation(api.users.deleteUser);
 
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"site_admin" | "form_admin">("form_admin");
@@ -125,6 +128,7 @@ export function UsersDashboard() {
               <TableHead>{t("email")}</TableHead>
               <TableHead>{t("role")}</TableHead>
               <TableHead>{t("lastSignIn")}</TableHead>
+              <TableHead>{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -158,6 +162,22 @@ export function UsersDashboard() {
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
                   {u.lastSignInAt ? formatDateTime(u.lastSignInAt, locale) : ""}
+                </TableCell>
+                <TableCell>
+                  {me && u._id !== me._id ? (
+                    <ConfirmDeleteButton
+                      label={t("deleteUser")}
+                      confirmLabel={t("deleteUserConfirm")}
+                      onConfirm={async () => {
+                        try {
+                          await deleteUser({ userId: u._id as Id<"users"> });
+                          toast.success(t("saved"));
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Failed");
+                        }
+                      }}
+                    />
+                  ) : null}
                 </TableCell>
               </TableRow>
             ))}

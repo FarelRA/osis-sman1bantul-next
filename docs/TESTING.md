@@ -1,7 +1,7 @@
 # Testing
 
 Comprehensive test suite for the OSIS SMAN 1 Bantul platform, built
-category by category. Current state: **82 Vitest files / 775 tests** plus
+category by category. Current state: **82 Vitest files / 789 tests** plus
 **22 Playwright E2E tests**, all passing in CI together with typecheck,
 lint, and the production build.
 
@@ -76,7 +76,9 @@ convex-test runs the real Convex functions with the real auth, email,
 - Auth and roles (`convex/users.test.ts`, `convex/usersAdmin.test.ts`):
   register/verify/login happy path, ADMIN_EMAIL bootstrap, invite claim
   (including expired-invite skipping), self-demote refusal, invite
-  pruning, internal createUser/onSignIn callbacks.
+  pruning, internal createUser/onSignIn callbacks, and deleteUser
+  (site-admin gating, self-delete refusal, session revocation, component
+  and preference cleanup, creator reassignment).
 - Passkeys (`convex/passkeyMultiOrigin.test.ts`,
   `convex/passkeyEnroll.test.ts`): per-origin RP derivation, unknown-email
   rejection without ceremony creation, enrolment password step-up (wrong
@@ -98,7 +100,10 @@ convex-test runs the real Convex functions with the real auth, email,
   twibbons. Drafts never leak publicly; absent-translation deletion and
   duplicate-locale rejection are asserted per module.
 - Media (`convex/media.test.ts`): site-admin gating, registration,
-  case-insensitive search, delete cascade. Mime/size rejection cannot be
+  case-insensitive search, delete cascade, and the unused-storage sweep
+  (referenced-set computation across every table, one-hour grace period
+  tested with fake timers anchored at real now because convex-test
+  clamps `_creationTime` monotonically). Mime/size rejection cannot be
   triggered under convex-test because `storageGetMetadata` falls back to
   jpeg/0 there (see `convex/lib/storage.ts`); that path is exercised
   against the real deployment.
@@ -232,8 +237,8 @@ convex-test and component tests with mocked transports.
 
 Measured 2026-12-12 with `pnpm test:coverage` (v8):
 
-- All included files: **87.6% statements / 88.8% lines / 81.6% functions /
-  80.4% branches**.
+- All included files: **87.8% statements / 89.0% lines / 81.9% functions /
+  80.6% branches**.
 - Excluding async React Server Component pages under `src/app` (covered
   by Playwright E2E instead, per the Next.js testing guide: Vitest does
   not support async Server Components) and the deploy-time Convex config
@@ -244,11 +249,17 @@ Measured 2026-12-12 with `pnpm test:coverage` (v8):
 
 Thresholds in `vitest.config.ts` sit a few points below the measured
 values (global 85 statements / 86 lines / 78 functions / 75 branches;
-`convex/**` 94/95/90/85; `src/lib/**` 90/90) so CI fails on regressions
+`convex/**` 92/95/90/85; `src/lib/**` 90/90) so CI fails on regressions
 without flaking on the excluded server pages. `src/components/ui/**`
 (shadcn vendor wrappers) and generated files are excluded from coverage
 by config; the generated email templates are guarded by the CI
 generation-freshness check instead.
+
+Known library limits (not testable because no API exists):
+`@convex-dev/auth` 2.1.0 cannot delete a password row or a
+`createdUserIds` registry row, so `deleteUser` tests assert the reachable
+cleanup (sessions revoked, verified email and passkeys gone) rather than
+those two inert tombstones; see docs/RUNBOOK.md.
 
 Known intentionally-uncovered areas: `src/app` async pages (E2E-covered),
 the dnd-kit pointer drag itself (the pure reorder logic is extracted as

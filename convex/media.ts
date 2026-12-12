@@ -1,7 +1,9 @@
 import { v } from "convex/values";
+import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import { mutation, query } from "./_generated/server";
+import type { DataModel, Id } from "./_generated/dataModel";
 import { requireSiteAdmin } from "./lib/authz";
-import { getStorageMetadata } from "./lib/storage";
+import { findUnusedStorageIds, getStorageMetadata, referencedStorageIds } from "./lib/storage";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "application/pdf"];
@@ -85,6 +87,47 @@ export const listAssets = query({
       out.push({ ...r, url: await ctx.storage.getUrl(r.storageId) });
     }
     return out;
+  },
+});
+
+type StorageCtx = GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>;
+
+async function unusedStorageFiles(ctx: StorageCtx) {
+  const files = await ctx.db.system.query("_storage").order("asc").collect();
+  const referenced = await referencedStorageIds(ctx);
+  const unused = new Set(findUnusedStorageIds(files, referenced, Date.now()));
+  return files.filter((f) => unused.has(f._id as Id<"_storage">));
+}
+
+/** Preview for the media library sweep: old blobs no app row references. */
+export const listUnusedStorage = query({
+  args: {},
+  returns: v.object({ count: v.number(), totalBytes: v.number() }),
+  handler: async (ctx) => {
+    await requireSiteAdmin(ctx);
+    const files = await unusedStorageFiles(ctx);
+    return {
+      count: files.length,
+      totalBytes: files.reduce((sum, f) => sum + (f.size ?? 0), 0),
+    };
+  },
+});
+
+/**
+ * Delete blobs no app row references (abandoned uploads). Recomputes the
+ * set server-side and honors the same grace period as the preview, so a
+ * fresh in-flight upload is never removed.
+ */
+export const deleteUnusedStorage = mutation({
+  args: {},
+  returns: v.object({ deleted: v.number() }),
+  handler: async (ctx) => {
+    await requireSiteAdmin(ctx);
+    const files = await unusedStorageFiles(ctx);
+    for (const f of files) {
+      await ctx.storage.delete(f._id as Id<"_storage">);
+    }
+    return { deleted: files.length };
   },
 });
 

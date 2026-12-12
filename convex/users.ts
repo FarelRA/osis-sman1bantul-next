@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { env } from "./_generated/server";
@@ -186,6 +186,101 @@ export const setUserRole = mutation({
       throw new Error("You cannot demote yourself");
     }
     await ctx.db.patch(userId, { role });
+    return null;
+  },
+});
+
+/**
+ * Permanently delete a user (site admins only, never yourself).
+ *
+ * Order matters: resolve the email first (the email component is the
+ * identity lookup), revoke sessions so every device signs out at once,
+ * then delete each component's data through its own deleteUser (verified
+ * emails and passkeys). Content rows that require a creator are
+ * reassigned to the acting admin; the target's invites and email
+ * preferences are deleted, and audit events lose their actor.
+ *
+ * Known library limit: @convex-dev/auth 2.1.0 has no delete for the
+ * password component or the core `createdUserIds` registry, so those two
+ * rows stay behind keyed by an opaque userId nobody can sign in with any
+ * more (verified-email and passkey lookups are gone). They are inert;
+ * see docs/RUNBOOK.md.
+ */
+export const deleteUser = mutation({
+  args: { userId: v.id("users") },
+  returns: v.null(),
+  handler: async (ctx, { userId }) => {
+    const me = await requireSiteAdmin(ctx);
+    if (userId === me._id) {
+      throw new ConvexError({
+        code: "FORBIDDEN",
+        message: "You cannot delete yourself",
+      });
+    }
+    const target = await ctx.db.get("users", userId);
+    if (target === null) return null;
+    const userIdString = String(userId);
+
+    const emailRaw = await primaryEmail(ctx, userId);
+    const email = emailRaw === null ? null : normalizeEmail(emailRaw);
+
+    const sessions = await ctx.runQuery(components.auth.public.listSessions, {
+      userId: userIdString,
+    });
+    if (sessions.length > 0) {
+      await ctx.runMutation(components.auth.public.revokeSessions, {
+        sessionIds: sessions.map((s) => s.sessionId),
+      });
+    }
+    await ctx.runMutation(components.authEmail.verifiedEmails.deleteUser, {
+      userId: userIdString,
+    });
+    await ctx.runMutation(components.authPasskey.registration.deleteUser, {
+      userId: userIdString,
+    });
+
+    if (email !== null) {
+      const prefs = await ctx.db
+        .query("emailPreferences")
+        .withIndex("by_email", (q) => q.eq("email", email))
+        .collect();
+      for (const row of prefs) await ctx.db.delete(row._id);
+      const ownInvites = await ctx.db
+        .query("invites")
+        .withIndex("by_email", (q) => q.eq("email", email))
+        .collect();
+      for (const row of ownInvites) await ctx.db.delete(row._id);
+    }
+    const acceptedInvites = await ctx.db
+      .query("invites")
+      .withIndex("by_accepted_user", (q) => q.eq("acceptedUserId", userId))
+      .collect();
+    for (const row of acceptedInvites) await ctx.db.delete(row._id);
+    const createdInvites = await ctx.db
+      .query("invites")
+      .withIndex("by_created_by", (q) => q.eq("createdBy", userId))
+      .collect();
+    for (const row of createdInvites) await ctx.db.patch(row._id, { createdBy: me._id });
+
+    const forms = await ctx.db
+      .query("forms")
+      .withIndex("by_created_by", (q) => q.eq("createdBy", userId))
+      .collect();
+    for (const row of forms) await ctx.db.patch(row._id, { createdBy: me._id });
+
+    const assets = await ctx.db
+      .query("mediaAssets")
+      .withIndex("by_uploaded_by", (q) => q.eq("uploadedBy", userId))
+      .collect();
+    for (const row of assets) await ctx.db.patch(row._id, { uploadedBy: me._id });
+
+    const events = await ctx.db
+      .query("registrationEvents")
+      .withIndex("by_actor", (q) => q.eq("actorId", userId))
+      .collect();
+    for (const row of events) await ctx.db.patch(row._id, { actorId: undefined });
+
+    await ctx.db.delete(userId);
     return null;
   },
 });

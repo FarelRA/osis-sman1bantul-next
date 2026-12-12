@@ -13,7 +13,7 @@
 | Mail | Resend, **only** from `noreply@osis.farelra.my.id` (send-only key; domain `osis.farelra.my.id`) |
 | AI | Owner OpenAI-compatible gateway (`AI_API_URL` env), model from `AI_MODEL` env |
 
-Secrets live in: machine `.env.local` (dev), Convex deployment envs (per deployment), Vercel project envs (production: `NEXT_PUBLIC_CONVEX_URL`, `TRACKING_SECRET`, `AI_*` for the AI proxy route; preview/development carry only `NEXT_PUBLIC_CONVEX_URL` pointing at the dev deployment). `.env.production` (gitignored) holds the prod Convex deploy key (`CONVEX_DEPLOY_KEY`). **Never print or commit secret values.**
+Secrets live in: machine `.env.local` (dev), Convex deployment envs (per deployment), Vercel project envs (every environment carries only `NEXT_PUBLIC_CONVEX_URL`, pointing at the respective Convex deployment). `.env.production` (gitignored) holds the prod Convex deploy key (`CONVEX_DEPLOY_KEY`). **Never print or commit secret values.**
 
 ## Day-to-day deploy
 
@@ -42,6 +42,12 @@ Auth path (single): **email + password** (register → email validation link →
 ## Passkeys (all hosts, per-origin RP)
 
 Passkeys are multi-origin: the server derives the RP ID from an exact origin allowlist (`https://osis.farel.is-a.dev` -> RP `farel.is-a.dev`, `https://osis.sman1bantul.sch.id` -> RP `sman1bantul.sch.id`, `http://localhost:3000` -> RP `localhost`; see `convex/passkeyMultiOrigin.ts`). One account can hold one passkey per origin, enrol separately on each host you sign in from (`/dashboard/security`). Sign-in only, there is no passkey registration: create the account by email+password first (the email verification link completes registration; login itself never needs a link), log in, then enrol at `/dashboard/security`. Verified: convex-test start-ceremony checks per origin (`convex/passkeyMultiOrigin.test.ts`), headed browser round trip on localhost, e2e `tests/e2e/passkey.spec.ts`. Manual check still owed: one hardware-authenticator enrol + sign-in per host on your real devices.
+
+## Deleting users and unused files
+
+- **Users** (`/dashboard/users`, site admins only, never your own row): revokes every session of the deleted user, deletes their verified emails and passkeys through the auth components' own `deleteUser`, removes their email preferences and their own invites, reassigns forms, media uploads, and invites they created to the acting admin, and clears them as the actor on registration audit events. Deletion goes through `convex/users.ts:deleteUser`; never bulk-delete `users` rows with imports, because that bypass skips this cleanup and orphans component data (this is how the residuals below were created).
+- **Library limit:** `@convex-dev/auth` 2.1.0 exposes no delete for the password component or for the core `createdUserIds` registry (passwords can only be set and verified; `createdUserIds` can only be recorded). After a user deletion their password hash and registry row stay behind, keyed by an opaque userId that can no longer sign in anywhere (verified-email and passkey lookups are gone). These rows are inert tombstones. The only removal path is operational, via the CLI (`pnpm convex import --component authPassword --table passwords --replace ...`, likewise `--component auth --table createdUserIds`), never from app code. The unmounted `authUsername` component left the same kind of inert table (`usernames`) behind when username sign-in was removed; it is CLI-only for the same reason.
+- **Unused files** (`/dashboard/media`): the sweep button previews and then deletes stored blobs that no app row references and that are at least one hour old. The grace hour guarantees a fresh upload (registered or attached by the same user action seconds later) can never be swept mid-flow. Replacing a registration file field, document, or payment proof deletes the previous blob in the same mutation, and deleting a registration from the dashboard removes all of its blobs.
 
 ## Content on a fresh deployment
 

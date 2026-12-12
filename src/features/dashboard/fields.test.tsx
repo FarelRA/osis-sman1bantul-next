@@ -90,6 +90,19 @@ describe("dashboard fields", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
   });
 
+  it("ConfirmDeleteButton disabled renders a disabled trigger and never opens", async () => {
+    const onConfirm = vi.fn();
+    const user = userEvent.setup();
+    renderWithIntl(
+      <ConfirmDeleteButton label="Hapus" confirmLabel="Hapus item ini secara permanen?" onConfirm={onConfirm} disabled />,
+    );
+    const trigger = screen.getByRole("button", { name: "Hapus" });
+    expect(trigger).toBeDisabled();
+    await user.click(trigger);
+    expect(screen.queryByText("Hapus item ini secara permanen?")).not.toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it("ConfirmDeleteButton cancel does not invoke the callback", async () => {
     const onConfirm = vi.fn();
     const user = userEvent.setup();

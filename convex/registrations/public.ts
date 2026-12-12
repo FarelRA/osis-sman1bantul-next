@@ -292,6 +292,23 @@ export const saveStep = mutation({
     });
     await rewriteValues(ctx, reg, form, merged);
 
+    // A replaced or cleared file field leaves the previous blob behind
+    // unless it is deleted with the save. Compare against the merged
+    // record so partial autosaves that omit the field keep its file.
+    for (const field of step.fields) {
+      if (field.type !== "file") continue;
+      const previous = reg.data[field.key];
+      if (
+        typeof previous === "string" &&
+        previous !== "" &&
+        merged[field.key] !== previous
+      ) {
+        await ctx.storage
+          .delete(previous as Id<"_storage">)
+          .catch((e) => console.error("Failed to delete replaced registration file", e));
+      }
+    }
+
     const fresh = await ctx.db.get("registrations", reg._id);
     if (!fresh) throw new Error("Registration vanished");
 
@@ -391,6 +408,9 @@ export const attachDocument = mutation({
       documentStorageId: args.storageId,
       updatedAt: Date.now(),
     });
+    if (reg.documentStorageId && reg.documentStorageId !== args.storageId) {
+      await ctx.storage.delete(reg.documentStorageId);
+    }
     const fresh = await ctx.db.get("registrations", reg._id);
     if (!fresh) throw new Error("Registration vanished");
     await appendRegistrationEvent(ctx, fresh, {
@@ -494,6 +514,9 @@ export const attachPaymentProof = mutation({
       paymentProofStorageId: args.storageId,
       updatedAt: Date.now(),
     });
+    if (reg.paymentProofStorageId && reg.paymentProofStorageId !== args.storageId) {
+      await ctx.storage.delete(reg.paymentProofStorageId);
+    }
     await appendRegistrationEvent(ctx, reg, {
       type: "payment_uploaded",
       actorKind: "public",

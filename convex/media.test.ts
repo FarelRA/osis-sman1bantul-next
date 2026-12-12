@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupAuthTest, signInAsRole } from "@/test/convexAuthHarness";
 import { api } from "./_generated/api";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function blobUrl(t: ReturnType<typeof setupAuthTest>, storageId: string) {
+  return await t.run(async (ctx) => ctx.storage.getUrl(storageId as never));
+}
 
 /**
  * Note on mime/size rejection: convex-test lacks the storageGetMetadata
@@ -78,6 +86,88 @@ describe("media library", () => {
     const urlAfter = await admin.query(api.media.getUrl, { storageId });
     expect(urlAfter).toBeNull();
     await expect(admin.mutation(api.media.deleteAsset, { id: assetId })).resolves.toBeNull();
+  });
+
+  it("unused storage sweep requires site_admin for preview and delete", async () => {
+    const t = setupAuthTest();
+    await expect(t.query(api.media.listUnusedStorage, {})).rejects.toThrow(/Sign in required/);
+    await expect(t.mutation(api.media.deleteUnusedStorage, {})).rejects.toThrow(/Sign in required/);
+    const formAdmin = await signInAsRole(t, "fa@example.com", "form_admin");
+    await expect(formAdmin.query(api.media.listUnusedStorage, {})).rejects.toThrow(/Requires role/);
+    await expect(formAdmin.mutation(api.media.deleteUnusedStorage, {})).rejects.toThrow(/Requires role/);
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    expect(await admin.query(api.media.listUnusedStorage, {})).toEqual({ count: 0, totalBytes: 0 });
+    expect(await admin.mutation(api.media.deleteUnusedStorage, {})).toEqual({ deleted: 0 });
+  });
+
+  it("sweep deletes only old unreferenced blobs and keeps referenced and fresh ones", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    // Anchor at real now: convex-test clamps _creationTime monotonically,
+    // so backdating storage rows is not possible, only ageing forward.
+    const t0 = Date.now();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(t0);
+      const store = async () =>
+        await t.run(async (ctx) => ctx.storage.store(new Blob(["img"], { type: "image/png" })));
+      const oldUnused = await store();
+      const oldRegistered = await store();
+      await admin.mutation(api.media.registerAsset, { storageId: oldRegistered, name: "kept.png" });
+      const oldCover = await store();
+      const oldRegFile = await store();
+      await t.run(async (ctx) => {
+        await ctx.db.insert("posts", {
+          category: "berita",
+          authorName: "Redaksi",
+          coverStorageId: oldCover,
+          tags: [],
+        });
+        const formId = await ctx.db.insert("forms", {
+          slug: "sweep-uji",
+          title: { id: "Form Uji" },
+          status: "active",
+          quota: 0,
+          steps: [],
+          settings: {
+            uniqueFieldKeys: [],
+            identityFieldKeys: { name: "full_name" },
+            stepTimeoutSec: 900,
+          } as never,
+          createdBy: (await ctx.db.query("users").first())!._id,
+          createdAt: t0,
+          updatedAt: t0,
+        });
+        await ctx.db.insert("registrations", {
+          formId,
+          code: "REG-SWEEP00001",
+          claimTokenHash: "x",
+          status: "in_progress",
+          currentStepIndex: 0,
+          data: { berkas: oldRegFile },
+          identity: { name: "Budi" },
+          aiAttempts: { document: 0, payment: 0 },
+          createdAt: t0,
+          updatedAt: t0,
+        });
+      });
+      vi.setSystemTime(t0 + 2 * 60 * 60 * 1000);
+      const freshUnused = await store();
+
+      const preview = await admin.query(api.media.listUnusedStorage, {});
+      expect(preview.count).toBe(1);
+      expect(preview.totalBytes).toBeGreaterThan(0);
+
+      expect(await admin.mutation(api.media.deleteUnusedStorage, {})).toEqual({ deleted: 1 });
+      expect(await blobUrl(t, oldUnused)).toBeNull();
+      expect(await blobUrl(t, oldRegistered)).not.toBeNull();
+      expect(await blobUrl(t, oldCover)).not.toBeNull();
+      expect(await blobUrl(t, oldRegFile)).not.toBeNull();
+      expect(await blobUrl(t, freshUnused)).not.toBeNull();
+      expect(await admin.query(api.media.listUnusedStorage, {})).toEqual({ count: 0, totalBytes: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("registerAsset rejects form_admin callers before touching storage", async () => {

@@ -383,8 +383,22 @@ export const deleteRegistration = mutation({
     for (const tok of tokens) {
       await ctx.db.delete(tok._id);
     }
-    if (reg.documentStorageId) await ctx.storage.delete(reg.documentStorageId);
-    if (reg.paymentProofStorageId) await ctx.storage.delete(reg.paymentProofStorageId);
+    const blobIds = new Set<string>();
+    if (reg.documentStorageId) blobIds.add(reg.documentStorageId);
+    if (reg.paymentProofStorageId) blobIds.add(reg.paymentProofStorageId);
+    const form = await ctx.db.get("forms", reg.formId);
+    if (form) {
+      for (const field of form.steps.flatMap((s) => s.fields)) {
+        if (field.type !== "file") continue;
+        const value = reg.data[field.key];
+        if (typeof value === "string" && value !== "") blobIds.add(value);
+      }
+    }
+    for (const storageId of blobIds) {
+      await ctx.storage
+        .delete(storageId as never)
+        .catch((e) => console.error("Failed to delete registration file", e));
+    }
     await ctx.db.delete(reg._id);
     return null;
   },

@@ -42,16 +42,18 @@ export function ConfirmDeleteButton({
   label,
   confirmLabel,
   onConfirm,
+  disabled,
 }: {
   label: string;
   confirmLabel: string;
   onConfirm: () => void;
+  disabled?: boolean;
 }) {
   const common = useTranslations("Common");
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="destructive" size="sm">
+        <Button type="button" variant="destructive" size="sm" disabled={disabled}>
           <Trash2 className="mr-1 size-4" /> {label}
         </Button>
       </AlertDialogTrigger>

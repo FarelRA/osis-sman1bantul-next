@@ -8,9 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   users: { current: undefined as unknown },
   invites: { current: undefined as unknown },
+  me: { current: undefined as unknown },
   setRole: vi.fn(),
   createInvite: vi.fn(),
   revokeInvite: vi.fn(),
+  deleteUser: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -21,12 +23,14 @@ vi.mock("convex/react", async () => {
     "users:setUserRole": mocks.setRole,
     "users:createInvite": mocks.createInvite,
     "users:revokeInvite": mocks.revokeInvite,
+    "users:deleteUser": mocks.deleteUser,
   };
   return {
     useQuery: (ref: unknown) => {
       const name = getFunctionName(ref as never);
       if (name === "users:listUsers") return mocks.users.current;
       if (name === "users:listInvites") return mocks.invites.current;
+      if (name === "users:getMe") return mocks.me.current;
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => byName[getFunctionName(ref as never)],
@@ -52,12 +56,14 @@ const invites = [
 beforeEach(() => {
   mocks.users.current = undefined;
   mocks.invites.current = undefined;
-  for (const fn of [mocks.setRole, mocks.createInvite, mocks.revokeInvite, mocks.toastSuccess, mocks.toastError]) {
+  mocks.me.current = { _id: "u1", name: "Admin", role: "site_admin", preferredLocale: "id", email: "admin@example.com" };
+  for (const fn of [mocks.setRole, mocks.createInvite, mocks.revokeInvite, mocks.deleteUser, mocks.toastSuccess, mocks.toastError]) {
     fn.mockReset();
   }
   mocks.setRole.mockResolvedValue(null);
   mocks.createInvite.mockResolvedValue("invite-1");
   mocks.revokeInvite.mockResolvedValue(null);
+  mocks.deleteUser.mockResolvedValue(null);
 });
 
 afterEach(cleanup);
@@ -163,6 +169,32 @@ describe("UsersDashboard", () => {
       expect(mocks.setRole).toHaveBeenCalledWith({ userId: "u1", role: "form_admin" }),
     );
     expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Admin.saved);
+  });
+
+  it("delete user asks for confirmation, calls the mutation, and hides the button on the signed-in row", async () => {
+    mocks.users.current = users;
+    mocks.invites.current = [];
+    const user = userEvent.setup();
+    renderUsers();
+    // Only the other user (u2) gets a delete button, never your own row.
+    const triggers = screen.getAllByRole("button", { name: idMessages.Admin.deleteUser });
+    expect(triggers).toHaveLength(1);
+    await user.click(triggers[0] as HTMLElement);
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.deleteUserConfirm }));
+    await waitFor(() => expect(mocks.deleteUser).toHaveBeenCalledWith({ userId: "u2" }));
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Admin.saved);
+  });
+
+  it("delete user failure toasts instead of rejecting", async () => {
+    mocks.users.current = users;
+    mocks.invites.current = [];
+    mocks.deleteUser.mockRejectedValue(new Error("You cannot delete yourself"));
+    const user = userEvent.setup();
+    renderUsers();
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.deleteUser }));
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.deleteUserConfirm }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("You cannot delete yourself"));
   });
 
   it("self-demotion failure from the server toasts its message", async () => {

@@ -1,4 +1,4 @@
-import type { GenericMutationCtx } from "convex/server";
+import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "../_generated/dataModel";
 
 type MutationCtx = GenericMutationCtx<DataModel>;
@@ -25,4 +25,62 @@ export async function getStorageMetadata(
     }
     throw e;
   }
+}
+
+// Uploads are attached or registered within the same user action, so a blob
+// that stays unreferenced for this long is an abandoned upload (closed tab,
+// failed save), never an in-flight one. The media sweep uses it as a grace
+// period so a fresh upload can never be deleted mid-flow.
+export const UNUSED_STORAGE_GRACE_MS = 60 * 60 * 1000;
+
+export type StorageFileMeta = { _id: Id<"_storage">; _creationTime: number };
+
+/**
+ * Files eligible for deletion: not referenced by any app row and at least
+ * UNUSED_STORAGE_GRACE_MS old at `now`.
+ */
+export function findUnusedStorageIds(
+  files: readonly StorageFileMeta[],
+  referenced: ReadonlySet<string>,
+  now: number,
+): Array<Id<"_storage">> {
+  return files
+    .filter(
+      (f) =>
+        !referenced.has(f._id) &&
+        f._creationTime <= now - UNUSED_STORAGE_GRACE_MS,
+    )
+    .map((f) => f._id);
+}
+
+/** Every storage id referenced from app tables (media library and content). */
+export async function referencedStorageIds(
+  ctx: GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>,
+): Promise<Set<string>> {
+  const referenced = new Set<string>();
+  const add = (id: string | undefined) => {
+    if (id) referenced.add(id);
+  };
+  for (const r of await ctx.db.query("mediaAssets").collect()) add(r.storageId);
+  for (const r of await ctx.db.query("divisions").collect()) {
+    add(r.imageStorageId);
+    add(r.teamPhotoStorageId);
+  }
+  for (const r of await ctx.db.query("members").collect()) add(r.photoStorageId);
+  for (const r of await ctx.db.query("organizations").collect()) {
+    add(r.imageStorageId);
+    add(r.logoStorageId);
+  }
+  for (const r of await ctx.db.query("events").collect()) add(r.imageStorageId);
+  for (const r of await ctx.db.query("posts").collect()) add(r.coverStorageId);
+  for (const r of await ctx.db.query("twibbons").collect()) add(r.frameStorageId);
+  for (const r of await ctx.db.query("registrations").collect()) {
+    add(r.documentStorageId);
+    add(r.paymentProofStorageId);
+    // File fields store the storage id directly as the field value.
+    for (const value of Object.values(r.data)) {
+      if (typeof value === "string") referenced.add(value);
+    }
+  }
+  return referenced;
 }

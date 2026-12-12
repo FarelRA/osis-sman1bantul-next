@@ -9,6 +9,7 @@ import { useMediaUpload } from "@/features/dashboard/useMediaUpload";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDeleteButton } from "@/features/dashboard/fields";
 import { Upload, Trash2, FileText } from "lucide-react";
 
 export function MediaDashboard() {
@@ -16,7 +17,9 @@ export function MediaDashboard() {
   const common = useTranslations("Common");
   const [search, setSearch] = useState("");
   const assets = useQuery(api.media.listAssets, { search: search.trim() || undefined });
+  const unused = useQuery(api.media.listUnusedStorage);
   const remove = useMutation(api.media.deleteAsset);
+  const deleteUnused = useMutation(api.media.deleteUnusedStorage);
   const { upload } = useMediaUpload();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -55,6 +58,19 @@ export function MediaDashboard() {
             multiple
             className="hidden"
             onChange={(e) => void onFiles(e.target.files)}
+          />
+          <ConfirmDeleteButton
+            label={t("deleteUnusedFiles")}
+            confirmLabel={t("deleteUnusedConfirm", { count: unused?.count ?? 0 })}
+            disabled={unused === undefined || unused.count === 0}
+            onConfirm={async () => {
+              try {
+                await deleteUnused({});
+                toast.success(t("saved"));
+              } catch (e) {
+                toast.error(e instanceof Error ? e.message : "Failed");
+              }
+            }}
           />
           <Button disabled={busy} onClick={() => inputRef.current?.click()}>
             <Upload className="mr-1 size-4" /> {t("upload")}

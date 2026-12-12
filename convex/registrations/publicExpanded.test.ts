@@ -86,6 +86,10 @@ async function storeFile(t: T) {
   return await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
 }
 
+async function blobUrl(t: T, storageId: string) {
+  return await t.run(async (ctx) => ctx.storage.getUrl(storageId as never));
+}
+
 async function reachPayment(t: T) {
   await insertForm(t, { slug: "bayar-uji", settings: paymentSettings, steps: simpleSteps });
   const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "bayar-uji" });
@@ -355,6 +359,67 @@ describe("document and payment stages", () => {
       claimToken: started.claimToken,
     });
     expect(mine?.hasPaymentProof).toBe(true);
+  });
+
+  it("replacing a file field, document, or payment proof deletes the previous blob", async () => {
+    const t = setup();
+    // File field replacement via autosave on the form step.
+    await insertForm(t);
+    const started = await t.mutation(api.registrations.public.startRegistration, { formSlug: "uji-expanded" });
+    const first = await storeFile(t);
+    await t.mutation(api.registrations.public.saveStep, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      values: { full_name: "Budi", whatsapp: "081234567890" },
+      fileStorageIds: { berkas: first },
+      autosave: true,
+    });
+    const second = await storeFile(t);
+    await t.mutation(api.registrations.public.saveStep, {
+      code: started.code, claimToken: started.claimToken, stepIndex: 0,
+      values: { full_name: "Budi", whatsapp: "081234567890" },
+      fileStorageIds: { berkas: second },
+      autosave: true,
+    });
+    expect(await blobUrl(t, first)).toBeNull();
+    expect(await blobUrl(t, second)).not.toBeNull();
+
+    // Document replacement while AI verification keeps the document stage open.
+    const aiSettings: typeof paymentSettings = {
+      ...paymentSettings,
+      documentVerification: { ...paymentSettings.documentVerification, aiVerify: true },
+    };
+    await insertForm(t, { slug: "dokumen-uji", settings: aiSettings, steps: simpleSteps });
+    const docReg = await t.mutation(api.registrations.public.startRegistration, { formSlug: "dokumen-uji" });
+    await t.mutation(api.registrations.public.saveStep, {
+      code: docReg.code, claimToken: docReg.claimToken, stepIndex: 0,
+      values: { full_name: "Sari", whatsapp: "081234567891" },
+    });
+    const docFirst = await storeFile(t);
+    await t.mutation(api.registrations.public.attachDocument, {
+      code: docReg.code, claimToken: docReg.claimToken, storageId: docFirst,
+    });
+    const docSecond = await storeFile(t);
+    await t.mutation(api.registrations.public.attachDocument, {
+      code: docReg.code, claimToken: docReg.claimToken, storageId: docSecond,
+    });
+    expect(await blobUrl(t, docFirst)).toBeNull();
+    expect(await blobUrl(t, docSecond)).not.toBeNull();
+
+    // Payment proof replacement while awaiting online payment.
+    const paid = await reachPayment(t);
+    await t.mutation(api.registrations.public.savePaymentMethod, {
+      code: paid.code, claimToken: paid.claimToken, method: "online",
+    });
+    const proofFirst = await storeFile(t);
+    await t.mutation(api.registrations.public.attachPaymentProof, {
+      code: paid.code, claimToken: paid.claimToken, storageId: proofFirst,
+    });
+    const proofSecond = await storeFile(t);
+    await t.mutation(api.registrations.public.attachPaymentProof, {
+      code: paid.code, claimToken: paid.claimToken, storageId: proofSecond,
+    });
+    expect(await blobUrl(t, proofFirst)).toBeNull();
+    expect(await blobUrl(t, proofSecond)).not.toBeNull();
   });
 
   it("payment method can be re-chosen, moving status and expiry to the offline deadline", async () => {

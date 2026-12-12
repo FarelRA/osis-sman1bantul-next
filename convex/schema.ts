@@ -43,7 +43,10 @@ export default defineSchema({
     expiresAt: v.number(),
     acceptedAt: v.optional(v.number()),
     acceptedUserId: v.optional(v.id("users")),
-  }).index("by_email", ["email"]),
+  })
+    .index("by_email", ["email"])
+    .index("by_created_by", ["createdBy"])
+    .index("by_accepted_user", ["acceptedUserId"]),
 
   // --- site content (Pattern A translations, plan §6.1) ---------------------
   siteSettings: defineTable({
@@ -228,7 +231,7 @@ export default defineSchema({
     createdBy: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_slug", ["slug"]),
+  }).index("by_slug", ["slug"]).index("by_created_by", ["createdBy"]),
 
   registrations: defineTable({
     formId: v.id("forms"),
@@ -313,7 +316,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_registration", ["registrationId", "createdAt"])
-    .index("by_form_created", ["formId", "createdAt"]),
+    .index("by_form_created", ["formId", "createdAt"])
+    .index("by_actor", ["actorId"]),
 
   aiVerifications: defineTable({
     registrationId: v.id("registrations"),
@@ -354,7 +358,9 @@ export default defineSchema({
     uploadedBy: v.id("users"),
     createdAt: v.number(),
     alt: v.optional(v.string()),
-  }).index("by_created", ["createdAt"]),
+  })
+    .index("by_created", ["createdAt"])
+    .index("by_uploaded_by", ["uploadedBy"]),
 
   pageViews: defineTable({
     path: v.string(),

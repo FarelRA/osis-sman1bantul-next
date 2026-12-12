@@ -394,6 +394,32 @@ describe("registrations dashboard detail and review actions", () => {
     ).resolves.toBeNull();
   });
 
+  it("deleteRegistration also deletes document, payment proof, and file field blobs", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    const blobs = await t.run(async (ctx) => ({
+      document: await ctx.storage.store(new Blob(["d"], { type: "image/jpeg" })),
+      payment: await ctx.storage.store(new Blob(["p"], { type: "image/jpeg" })),
+      field: await ctx.storage.store(new Blob(["f"], { type: "image/jpeg" })),
+    }));
+    const regId = await seedReg(t, formId, {
+      code: "REG-DELBLOB001",
+      status: "awaiting_payment_online",
+      paymentMethod: "online",
+      data: { full_name: "Budi", berkas: blobs.field as never },
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, {
+        documentStorageId: blobs.document,
+        paymentProofStorageId: blobs.payment,
+      });
+    });
+    await admin.mutation(api.registrations.dashboard.deleteRegistration, { registrationId: regId });
+    for (const sid of [blobs.document, blobs.payment, blobs.field]) {
+      expect(await t.run(async (ctx) => ctx.storage.getUrl(sid))).toBeNull();
+    }
+  });
+
   it("exportRows returns headers and ascending rows with array joining, filters by status", async () => {
     const t = setup();
     const { admin, formId } = await seedForm(t);

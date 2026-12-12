@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   assets: { current: undefined as unknown },
+  unused: { current: { count: 0, totalBytes: 0 } as unknown },
   queryArgs: [] as Array<Record<string, unknown>>,
   remove: vi.fn(),
+  deleteUnused: vi.fn(),
   upload: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -18,11 +20,18 @@ vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
     useQuery: (ref: unknown, args: Record<string, unknown>) => {
-      if (getFunctionName(ref as never) === "media:listAssets") mocks.queryArgs.push(args);
-      return mocks.assets.current;
+      const name = getFunctionName(ref as never);
+      if (name === "media:listAssets") {
+        mocks.queryArgs.push(args);
+        return mocks.assets.current;
+      }
+      if (name === "media:listUnusedStorage") return mocks.unused.current;
+      throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => {
-      if (getFunctionName(ref as never) === "media:deleteAsset") return mocks.remove;
+      const name = getFunctionName(ref as never);
+      if (name === "media:deleteAsset") return mocks.remove;
+      if (name === "media:deleteUnusedStorage") return mocks.deleteUnused;
       throw new Error("unexpected mutation");
     },
   };
@@ -46,12 +55,15 @@ const pdfAsset = {
 
 beforeEach(() => {
   mocks.assets.current = undefined;
+  mocks.unused.current = { count: 0, totalBytes: 0 };
   mocks.queryArgs = [];
   mocks.remove.mockReset();
+  mocks.deleteUnused.mockReset();
   mocks.upload.mockReset();
   mocks.toastSuccess.mockReset();
   mocks.toastError.mockReset();
   mocks.remove.mockResolvedValue(null);
+  mocks.deleteUnused.mockResolvedValue({ deleted: 3 });
   mocks.upload.mockResolvedValue("storage-x");
 });
 
@@ -136,13 +148,45 @@ describe("MediaDashboard", () => {
     vi.stubGlobal("confirm", confirmFn);
     const user = userEvent.setup();
     renderMedia();
-    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.delete) }));
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
     expect(confirmFn).toHaveBeenCalledWith(idMessages.Admin.confirmDelete);
     expect(mocks.remove).not.toHaveBeenCalled();
 
     confirmFn.mockReturnValue(true);
-    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.delete) }));
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith({ id: "a1" }));
+  });
+
+  it("unused files button is disabled at zero and sweeps after confirmation", async () => {
+    mocks.assets.current = [imageAsset];
+    const user = userEvent.setup();
+    renderMedia();
+    const trigger = screen.getByRole("button", { name: idMessages.Admin.deleteUnusedFiles });
+    expect(trigger).toBeDisabled();
+
+    cleanup();
+    mocks.unused.current = { count: 3, totalBytes: 4096 };
+    renderMedia();
+    const enabled = screen.getByRole("button", { name: idMessages.Admin.deleteUnusedFiles });
+    expect(enabled).toBeEnabled();
+    await user.click(enabled);
+    expect(mocks.deleteUnused).not.toHaveBeenCalled();
+    const confirmName = idMessages.Admin.deleteUnusedConfirm.replace("{count}", "3");
+    await user.click(screen.getByRole("button", { name: confirmName }));
+    await waitFor(() => expect(mocks.deleteUnused).toHaveBeenCalledWith({}));
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Admin.saved);
+  });
+
+  it("unused files sweep failure toasts instead of rejecting", async () => {
+    mocks.assets.current = [imageAsset];
+    mocks.unused.current = { count: 1, totalBytes: 10 };
+    mocks.deleteUnused.mockRejectedValue(new Error("sweep failed"));
+    const user = userEvent.setup();
+    renderMedia();
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.deleteUnusedFiles }));
+    const confirmName = idMessages.Admin.deleteUnusedConfirm.replace("{count}", "1");
+    await user.click(screen.getByRole("button", { name: confirmName }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("sweep failed"));
   });
 
   it("delete failure toasts instead of rejecting", async () => {
@@ -151,7 +195,7 @@ describe("MediaDashboard", () => {
     mocks.remove.mockRejectedValue(new Error("storage backend down"));
     const user = userEvent.setup();
     renderMedia();
-    await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.delete) }));
+    await user.click(screen.getByRole("button", { name: idMessages.Admin.delete }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("storage backend down"));
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getStorageMetadata } from "./storage";
+import { findUnusedStorageIds, getStorageMetadata, UNUSED_STORAGE_GRACE_MS } from "./storage";
 import type { Id } from "../_generated/dataModel";
 
 type FakeCtx = Parameters<typeof getStorageMetadata>[0];
@@ -46,5 +46,30 @@ describe("getStorageMetadata", () => {
       throw "plain string failure";
     });
     await expect(getStorageMetadata(ctx, id)).rejects.toBe("plain string failure");
+  });
+});
+
+describe("findUnusedStorageIds", () => {
+  const now = 1_800_000_000_000;
+  const file = (name: string, ageMs: number) =>
+    ({ _id: name as Id<"_storage">, _creationTime: now - ageMs });
+
+  it("returns unreferenced files older than the grace period only", () => {
+    const files = [
+      file("old-unused", UNUSED_STORAGE_GRACE_MS + 1),
+      file("fresh-unused", UNUSED_STORAGE_GRACE_MS - 1),
+      file("old-used", UNUSED_STORAGE_GRACE_MS + 1000),
+      file("edge-unused", UNUSED_STORAGE_GRACE_MS),
+    ];
+    expect(findUnusedStorageIds(files, new Set(["old-used"]), now)).toEqual([
+      "old-unused",
+      "edge-unused",
+    ]);
+  });
+
+  it("returns empty when everything is referenced or fresh", () => {
+    const files = [file("a", UNUSED_STORAGE_GRACE_MS + 1), file("b", 0)];
+    expect(findUnusedStorageIds(files, new Set(["a", "b"]), now)).toEqual([]);
+    expect(findUnusedStorageIds([], new Set(), now)).toEqual([]);
   });
 });
