@@ -64,7 +64,12 @@ const publicForm = v.object({
   isOpen: v.boolean(),
   closedReason: v.union(v.literal("paused"), v.literal("window"), v.literal("full"), v.null()),
   documentVerification: v.union(
-    v.object({ title: localizedStringValidator, timeoutSec: v.number() }),
+    v.object({
+      title: localizedStringValidator,
+      timeoutSec: v.number(),
+      aiVerify: v.boolean(),
+      maxAttempts: v.number(),
+    }),
     v.null(),
   ),
   payment: v.union(
@@ -84,6 +89,8 @@ const publicForm = v.object({
         v.null(),
       ),
       timeoutSec: v.number(),
+      aiVerify: v.boolean(),
+      maxAttempts: v.number(),
       whatsappGroupLink: v.union(v.string(), v.null()),
       completionMessage: localizedStringValidator,
       eventPdfUrl: v.union(v.string(), v.null()),
@@ -95,8 +102,10 @@ const publicForm = v.object({
 
 /**
  * Public projection for the wizard. Admin-only settings are stripped
- * (unique/identity keys, timeouts, AI verification flags and attempt caps);
- * step and field definitions pass through because the wizard renders them.
+ * (unique/identity keys, timeouts); AI on/off flags and attempt caps are
+ * exposed because wizard copy must distinguish processing, awaiting
+ * human review, and failed attempts. Step and field definitions pass
+ * through because the wizard renders them.
  */
 export const getPublicForm = query({
   args: { slug: v.string() },
@@ -133,7 +142,12 @@ export const getPublicForm = query({
       isOpen: closedReason === null,
       closedReason,
       documentVerification: s.documentVerification
-        ? { title: s.documentVerification.title, timeoutSec: s.documentVerification.timeoutSec }
+        ? {
+            title: s.documentVerification.title,
+            timeoutSec: s.documentVerification.timeoutSec,
+            aiVerify: s.documentVerification.aiVerify,
+            maxAttempts: s.documentVerification.maxAttempts,
+          }
         : null,
       payment: s.payment
         ? {
@@ -143,6 +157,8 @@ export const getPublicForm = query({
             accounts: s.payment.accounts,
             offline: s.payment.offline ?? null,
             timeoutSec: s.payment.timeoutSec,
+            aiVerify: s.payment.aiVerify,
+            maxAttempts: s.payment.maxAttempts,
             whatsappGroupLink: s.payment.whatsappGroupLink ?? null,
             completionMessage: s.payment.completionMessage,
             eventPdfUrl: s.payment.eventPdfStorageId
@@ -152,6 +168,31 @@ export const getPublicForm = query({
         : null,
       hasAssignment: Boolean(s.assignment),
     };
+  },
+});
+
+/**
+ * First active form attached to an event/organization entity slug, for
+ * detail-page registration CTAs. Returns only slug + title.
+ */
+export const getPublicFormByContext = query({
+  args: {
+    kind: v.union(v.literal("event"), v.literal("organization")),
+    refId: v.string(),
+  },
+  returns: v.union(
+    v.object({ slug: v.string(), title: localizedStringValidator }),
+    v.null(),
+  ),
+  handler: async (ctx, { kind, refId }) => {
+    const forms = await ctx.db.query("forms").take(200);
+    const found = forms.find(
+      (f) =>
+        f.status === "active" &&
+        f.context?.kind === kind &&
+        f.context.refId === refId,
+    );
+    return found ? { slug: found.slug, title: found.title } : null;
   },
 });
 

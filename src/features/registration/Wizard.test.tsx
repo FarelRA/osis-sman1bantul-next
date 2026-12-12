@@ -72,7 +72,7 @@ function baseForm(overrides: Partial<PublicForm> = {}): PublicForm {
 
 function paymentForm(overrides: Partial<NonNullable<PublicForm["payment"]>> = {}): PublicForm {
   return baseForm({
-    documentVerification: { title: { id: "Kartu Pelajar" }, timeoutSec: 3600 },
+    documentVerification: { title: { id: "Kartu Pelajar" }, timeoutSec: 3600, aiVerify: true, maxAttempts: 3 },
     payment: {
       feeIDR: 10000,
       onlineEnabled: true,
@@ -80,6 +80,8 @@ function paymentForm(overrides: Partial<NonNullable<PublicForm["payment"]>> = {}
       accounts: [{ bankName: "BNI", accountNumber: "123-456", accountHolder: "OSIS" }],
       offline: { location: "Lobi Sekolah", hours: "08.00-15.00", deadline: Date.now() + 86400000 },
       timeoutSec: 7200,
+      aiVerify: true,
+      maxAttempts: 2,
       whatsappGroupLink: null,
       completionMessage: { id: "Pendaftaran selesai" },
       eventPdfUrl: null,
@@ -108,6 +110,7 @@ function baseMine(overrides: Record<string, unknown> = {}) {
     assignedGate: null,
     reviewerNote: null,
     aiAttempts: { document: 0, payment: 0 },
+    latestAi: { document: null, payment: null },
     expiresAt: null,
     remainingSec: null,
     createdAt: 0,
@@ -522,6 +525,25 @@ describe("Wizard document stage", () => {
     expect(screen.getByText(new RegExp(idMessages.Register.processingAi))).toBeInTheDocument();
   });
 
+  it("shows the failed AI verdict with issues and attempts left", () => {
+    seedClaim();
+    mocks.getMine.current = documentMine({
+      hasDocument: true,
+      aiAttempts: { document: 1, payment: 0 },
+      latestAi: {
+        document: { status: "failed", confidence: 40, issues: ["Foto buram"], createdAt: 1 },
+        payment: null,
+      },
+    });
+    renderWizard(paymentForm());
+    expect(screen.getByText(new RegExp(idMessages.Register.aiFailed))).toBeInTheDocument();
+    expect(screen.getByText(/Foto buram/)).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(idMessages.Register.attemptsLeft.replace("{count}", "2"))),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(idMessages.Register.processingAi))).not.toBeInTheDocument();
+  });
+
   it("falls back to the stage translation when the form has no document config", () => {
     seedClaim();
     mocks.getMine.current = documentMine();
@@ -603,6 +625,14 @@ describe("Wizard payment stage", () => {
     mocks.getMine.current = paymentMine({ paymentMethod: "online", hasPaymentProof: true });
     renderWizard(paymentForm());
     expect(screen.getByText(new RegExp(idMessages.Register.processingAi))).toBeInTheDocument();
+  });
+
+  it("without AI, an existing proof shows awaiting-review copy instead of processing", () => {
+    seedClaim();
+    mocks.getMine.current = paymentMine({ paymentMethod: "online", hasPaymentProof: true });
+    renderWizard(paymentForm({ aiVerify: false }));
+    expect(screen.getByText(new RegExp(idMessages.Register.paymentAwaitingReview))).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(idMessages.Register.processingAi))).not.toBeInTheDocument();
   });
 
   it("offline method shows place, hours, and deadline", () => {

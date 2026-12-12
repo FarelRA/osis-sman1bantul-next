@@ -74,6 +74,85 @@ describe("media library", () => {
     expect(await admin.query(api.media.listAssets, { search: "tidakada" })).toEqual([]);
   });
 
+  it("deleteAsset refuses while content still references the file", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["img"], { type: "image/png" })),
+    );
+    const assetId = await admin.mutation(api.media.registerAsset, {
+      storageId,
+      name: "cover-dipakai.png",
+    });
+    const postId = await t.run(async (ctx) =>
+      ctx.db.insert("posts", {
+        category: "berita",
+        authorName: "Redaksi",
+        coverStorageId: storageId,
+        tags: [],
+      }),
+    );
+    await expect(admin.mutation(api.media.deleteAsset, { id: assetId })).rejects.toThrow(
+      /still used in 1 place/,
+    );
+    expect(await admin.query(api.media.listAssets, {})).toHaveLength(1);
+    expect(await blobUrl(t, storageId)).not.toBeNull();
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(postId, { coverStorageId: undefined });
+    });
+    await admin.mutation(api.media.deleteAsset, { id: assetId });
+    expect(await admin.query(api.media.listAssets, {})).toEqual([]);
+    expect(await blobUrl(t, storageId)).toBeNull();
+  });
+
+  it("sweep keeps a form event PDF blob referenced only from form settings", async () => {
+    const t = setupAuthTest();
+    const admin = await signInAsRole(t, "sa@example.com", "site_admin");
+    const now = Date.now();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(now);
+      const pdfId = await t.run(async (ctx) =>
+        ctx.storage.store(new Blob(["pdf"], { type: "application/pdf" })),
+      );
+      const me = await admin.query(api.users.getMe, {});
+      await t.run(async (ctx) => {
+        await ctx.db.insert("forms", {
+          slug: "pdf-form",
+          title: { id: "PDF Form" },
+          status: "active",
+          quota: 0,
+          steps: [],
+          settings: {
+            uniqueFieldKeys: [],
+            identityFieldKeys: { name: "full_name" },
+            stepTimeoutSec: 900,
+            payment: {
+              feeIDR: 1000,
+              onlineEnabled: true,
+              offlineEnabled: false,
+              accounts: [],
+              timeoutSec: 7200,
+              aiVerify: false,
+              maxAttempts: 2,
+              completionMessage: { id: "Selesai" },
+              eventPdfStorageId: pdfId,
+            },
+          } as never,
+          createdBy: me!._id as never,
+          createdAt: now,
+          updatedAt: now,
+        });
+      });
+      vi.setSystemTime(now + 2 * 60 * 60 * 1000);
+      expect(await admin.query(api.media.listUnusedStorage, {})).toEqual({ count: 0, totalBytes: 0 });
+      expect(await blobUrl(t, pdfId)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("deleteAsset removes row and blob; second delete is a no-op null", async () => {
     const t = setupAuthTest();
     const admin = await signInAsRole(t, "sa@example.com", "site_admin");

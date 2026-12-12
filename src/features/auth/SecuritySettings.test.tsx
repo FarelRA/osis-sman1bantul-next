@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   startEnroll: vi.fn(),
   finishEnroll: vi.fn(),
   removePasskey: vi.fn(),
+  changePassword: vi.fn(),
+  startChangeEmail: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   createCredential: vi.fn(),
@@ -24,6 +26,8 @@ vi.mock("convex/react", async () => {
       if (name === "passkeyEnroll:startEnrollPasskey") return mocks.startEnroll;
       if (name === "passkeyEnroll:finishEnrollPasskey") return mocks.finishEnroll;
       if (name === "passkeyEnroll:removeMyPasskey") return mocks.removePasskey;
+      if (name === "auth:changePassword") return mocks.changePassword;
+      if (name === "auth:startChangeEmail") return mocks.startChangeEmail;
       throw new Error(`unexpected mutation ${name}`);
     },
   };
@@ -57,6 +61,11 @@ beforeEach(() => {
   mocks.startEnroll.mockReset();
   mocks.finishEnroll.mockReset();
   mocks.removePasskey.mockReset();
+  mocks.changePassword.mockReset();
+  mocks.startChangeEmail.mockReset();
+  mocks.changePassword.mockResolvedValue({ success: true });
+  mocks.startChangeEmail.mockResolvedValue({ success: true, browserSecret: "secret-9" });
+  localStorage.clear();
   mocks.toastSuccess.mockReset();
   mocks.toastError.mockReset();
   mocks.createCredential.mockReset();
@@ -220,5 +229,65 @@ describe("SecuritySettings", () => {
     await vi.waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith("Password verification failed"),
     );
+  });
+
+  it("change password validates confirmation locally, then calls the mutation", async () => {
+    mocks.passkeys.current = [];
+    const user = userEvent.setup();
+    renderSecurity();
+    await user.type(screen.getAllByLabelText(idMessages.Auth.currentPasswordLabel)[0] as HTMLElement, "lama12345");
+    await user.type(screen.getByLabelText(idMessages.Auth.newPasswordLabel), "baru12345");
+    await user.type(screen.getByLabelText(idMessages.Auth.confirmPasswordLabel), "beda12345");
+    await user.click(screen.getByRole("button", { name: idMessages.Auth.changePasswordButton }));
+    expect(mocks.toastError).toHaveBeenCalledWith(idMessages.Auth.passwordMismatch);
+    expect(mocks.changePassword).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText(idMessages.Auth.confirmPasswordLabel));
+    await user.type(screen.getByLabelText(idMessages.Auth.confirmPasswordLabel), "baru12345");
+    await user.click(screen.getByRole("button", { name: idMessages.Auth.changePasswordButton }));
+    await vi.waitFor(() =>
+      expect(mocks.changePassword).toHaveBeenCalledWith({
+        currentPassword: "lama12345",
+        newPassword: "baru12345",
+        signOutOtherSessions: true,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Auth.passwordChanged),
+    );
+  });
+
+  it("change password failure maps wrong current password", async () => {
+    mocks.passkeys.current = [];
+    mocks.changePassword.mockResolvedValue({
+      success: false,
+      userError: { error: "INVALID_CREDENTIALS" },
+    });
+    const user = userEvent.setup();
+    renderSecurity();
+    await user.type(screen.getAllByLabelText(idMessages.Auth.currentPasswordLabel)[0] as HTMLElement, "salah123");
+    await user.type(screen.getByLabelText(idMessages.Auth.newPasswordLabel), "baru12345");
+    await user.type(screen.getByLabelText(idMessages.Auth.confirmPasswordLabel), "baru12345");
+    await user.click(screen.getByRole("button", { name: idMessages.Auth.changePasswordButton }));
+    await vi.waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(idMessages.Auth.errWrongPassword),
+    );
+  });
+
+  it("change email stores the browser secret and shows the sent note", async () => {
+    mocks.passkeys.current = [];
+    const user = userEvent.setup();
+    renderSecurity();
+    await user.type(screen.getByLabelText(idMessages.Auth.newEmailLabel), "baru@example.com");
+    await user.type(screen.getAllByLabelText(idMessages.Auth.currentPasswordLabel)[1] as HTMLElement, "lama12345");
+    await user.click(screen.getByRole("button", { name: idMessages.Auth.changeEmailButton }));
+    await vi.waitFor(() =>
+      expect(mocks.startChangeEmail).toHaveBeenCalledWith({
+        newEmail: "baru@example.com",
+        currentPassword: "lama12345",
+      }),
+    );
+    expect(await screen.findByText(idMessages.Auth.changeEmailSent)).toBeInTheDocument();
+    expect(localStorage.getItem("osis:change-email-secret")).toBe("secret-9");
   });
 });

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { KeyRound, Trash2 } from "lucide-react";
+import { KeyRound, Mail, Trash2 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 
 function bytesToArrayBuffer(bytes: ArrayBuffer): Uint8Array<ArrayBuffer> {
@@ -22,8 +22,70 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
   const startEnroll = useMutation(api.passkeyEnroll.startEnrollPasskey);
   const finishEnroll = useMutation(api.passkeyEnroll.finishEnrollPasskey);
   const removePasskey = useMutation(api.passkeyEnroll.removeMyPasskey);
+  const changePassword = useMutation(api.auth.changePassword);
+  const startChangeEmail = useMutation(api.auth.startChangeEmail);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPw, setEmailPw] = useState("");
+  const [emailSent, setEmailSent] = useState(false);
+
+  async function submitChangePassword() {
+    if (newPw !== confirmPw) {
+      toast.error(t("passwordMismatch"));
+      return;
+    }
+    try {
+      const res = await changePassword({
+        currentPassword: currentPw,
+        newPassword: newPw,
+        signOutOtherSessions: true,
+      });
+      if (res.success) {
+        toast.success(t("passwordChanged"));
+        setCurrentPw("");
+        setNewPw("");
+        setConfirmPw("");
+        return;
+      }
+      const err = res.userError;
+      if (err.error === "INVALID_CREDENTIALS") toast.error(t("errWrongPassword"));
+      else if (err.error === "RATE_LIMITED") toast.error(t("rateLimited"));
+      else if (err.error === "PASSWORD_TOO_SHORT")
+        toast.error(t("errPasswordTooShort", { min: String(err.minimumLength ?? 8) }));
+      else toast.error(t("genericError"));
+    } catch {
+      toast.error(t("genericError"));
+    }
+  }
+
+  async function submitChangeEmail() {
+    try {
+      const res = await startChangeEmail({ newEmail, currentPassword: emailPw });
+      if (res.success) {
+        // Completion happens from the emailed link in this same browser;
+        // the library binds the challenge to this stored secret.
+        try {
+          localStorage.setItem("osis:change-email-secret", res.browserSecret);
+        } catch {
+          // Storage unavailable: completion will report the wrong browser.
+        }
+        setEmailSent(true);
+        return;
+      }
+      const err = res.userError;
+      if (err.error === "INVALID_CREDENTIALS") toast.error(t("errWrongPassword"));
+      else if (err.error === "RATE_LIMITED") toast.error(t("rateLimited"));
+      else if (err.error === "EMAIL_TAKEN") toast.error(t("errEmailTaken"));
+      else if (err.error === "INVALID_EMAIL") toast.error(t("invalidEmail"));
+      else toast.error(t("genericError"));
+    } catch {
+      toast.error(t("genericError"));
+    }
+  }
 
   async function enroll() {
     setBusy(true);
@@ -145,6 +207,96 @@ export function SecuritySettings({ locale }: { locale: "id" | "en" }) {
           </div>
           <Button type="button" onClick={enroll} disabled={busy || !password}>
             <KeyRound className="mr-2 size-4" /> {t("enrollButton")}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <KeyRound className="size-5" /> {t("changePasswordTitle")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="space-y-2">
+            <Label htmlFor="chg-current">{t("currentPasswordLabel")}</Label>
+            <Input
+              id="chg-current"
+              type="password"
+              autoComplete="current-password"
+              value={currentPw}
+              onChange={(e) => setCurrentPw(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="chg-new">{t("newPasswordLabel")}</Label>
+            <Input
+              id="chg-new"
+              type="password"
+              autoComplete="new-password"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="chg-confirm">{t("confirmPasswordLabel")}</Label>
+            <Input
+              id="chg-confirm"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPw}
+              onChange={(e) => setConfirmPw(e.target.value)}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">{t("passwordMinHint")}</p>
+          <Button
+            type="button"
+            onClick={() => void submitChangePassword()}
+            disabled={!currentPw || !newPw || !confirmPw}
+          >
+            {t("changePasswordButton")}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Mail className="size-5" /> {t("changeEmailTitle")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="space-y-2">
+            <Label htmlFor="chg-email">{t("newEmailLabel")}</Label>
+            <Input
+              id="chg-email"
+              type="email"
+              autoComplete="email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="chg-email-pw">{t("currentPasswordLabel")}</Label>
+            <Input
+              id="chg-email-pw"
+              type="password"
+              autoComplete="current-password"
+              value={emailPw}
+              onChange={(e) => setEmailPw(e.target.value)}
+            />
+          </div>
+          {emailSent ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("changeEmailSent")}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            onClick={() => void submitChangeEmail()}
+            disabled={!newEmail || !emailPw}
+          >
+            {t("changeEmailButton")}
           </Button>
         </CardContent>
       </Card>

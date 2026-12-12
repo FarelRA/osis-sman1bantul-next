@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation } from "convex/react";
@@ -18,7 +18,17 @@ import {
 import { Loader2 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 
-/** Landing page for the registration validation email (?code=…). */
+export const CHANGE_EMAIL_SECRET_KEY = "osis:change-email-secret";
+
+function readChangeEmailSecret(): string | null {
+  try {
+    return localStorage.getItem(CHANGE_EMAIL_SECRET_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Landing page for validation and email-change links (?code=…). */
 export function VerificationLink() {
   return (
     <Suspense fallback={null}>
@@ -34,7 +44,87 @@ function Inner() {
   if (emailCode === null) {
     return <ErrorCard title={t("linkIncomplete")} body={null} />;
   }
+  // A stored change-email secret means this code completes an email
+  // change for the signed-in account; otherwise it is a sign-up code.
+  const secret = readChangeEmailSecret();
+  if (secret) {
+    return <CompleteEmailChange emailCode={emailCode} browserSecret={secret} />;
+  }
   return <CompleteWithCode emailCode={emailCode} />;
+}
+
+function CompleteEmailChange({
+  emailCode,
+  browserSecret,
+}: {
+  emailCode: string;
+  browserSecret: string;
+}) {
+  const t = useTranslations("Auth");
+  const completeChangeEmail = useMutation(api.auth.completeChangeEmail);
+  const ranRef = useRef(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (ranRef.current) return;
+    ranRef.current = true;
+    void (async () => {
+      try {
+        const res = await completeChangeEmail({ emailCode, browserSecret });
+        if (res.success) {
+          try {
+            localStorage.removeItem(CHANGE_EMAIL_SECRET_KEY);
+          } catch {
+            // Storage unavailable; secret is single-use server-side anyway.
+          }
+          setDone(true);
+          return;
+        }
+        const err = res.userError.error;
+        setErrorMessage(
+          err === "INVALID_CHALLENGE"
+            ? t("linkInvalid")
+            : err === "INCORRECT_CODE"
+              ? t("linkNotLatest")
+              : err === "EMAIL_TAKEN"
+                ? t("errEmailTaken")
+                : err === "WRONG_USER" || err === "NOT_LOGGED_IN"
+                  ? t("emailChangeWrongUser")
+                  : t("genericError"),
+        );
+      } catch {
+        setErrorMessage(t("genericError"));
+      }
+    })();
+  }, [completeChangeEmail, emailCode, browserSecret, t]);
+
+  if (done) {
+    return (
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle>{t("emailChanged")}</CardTitle>
+          <CardDescription>{t("emailChangedBody")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline">
+            <Link href="/dashboard/security">{t("backToSecurity")}</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (errorMessage) {
+    return <ErrorCard title={t("title")} body={errorMessage} />;
+  }
+  return (
+    <Card className="w-full max-w-md">
+      <CardContent className="flex items-center gap-3 py-10">
+        <Loader2 className="size-5 animate-spin" />
+        <p>{t("completingChange")}</p>
+      </CardContent>
+    </Card>
+  );
 }
 
 function ErrorCard({ title, body }: { title: string; body: string | null }) {

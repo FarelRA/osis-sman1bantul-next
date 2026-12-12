@@ -37,7 +37,9 @@ function toLocalInput(ts: number) {
 
 export function EventsDashboard() {
   const t = useTranslations("Admin");
+  const rsvpT = useTranslations("Rsvp");
   const events = useQuery(api.content.events.listAdmin);
+  const allForms = useQuery(api.forms.forms.listForms);
   const upsert = useMutation(api.content.events.upsert);
   const remove = useMutation(api.content.events.remove);
 
@@ -52,6 +54,10 @@ export function EventsDashboard() {
   const [rsvpEnabled, setRsvpEnabled] = useState(false);
   const [trId, setTrId] = useState<Tr>(emptyTr());
   const [trEn, setTrEn] = useState<Tr>(emptyTr());
+  const rsvps = useQuery(
+    api.content.events.listRsvpsAdmin,
+    selectedId && selectedId !== "new" ? { eventId: selectedId } : "skip",
+  );
 
   const selected = events?.find((e) => e._id === selectedId);
 
@@ -165,7 +171,24 @@ export function EventsDashboard() {
                     </SelectContent>
                   </Select>
                 </div>
-                <TextField id="ev-form" label={t("formSlug")} value={formSlug} onChange={setFormSlug} />
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="ev-form">{t("formSlug")}</label>
+                  <Select
+                    value={formSlug || "__none__"}
+                    onValueChange={(v) => setFormSlug(v === "__none__" ? "" : v)}
+                  >
+                    <SelectTrigger id="ev-form"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">-</SelectItem>
+                      {(allForms ?? []).map((f) => (
+                        <SelectItem key={f._id} value={f.slug}>{f.slug}</SelectItem>
+                      ))}
+                      {formSlug && !(allForms ?? []).some((f) => f.slug === formSlug) ? (
+                        <SelectItem value={formSlug}>{formSlug}</SelectItem>
+                      ) : null}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <ImageUploadField id="ev-image" label={t("image")} storageId={imageStorageId} onChange={setImageStorageId} />
               <SwitchField id="ev-pub" label={t("published")} checked={published} onCheckedChange={setPublished} />
@@ -185,6 +208,71 @@ export function EventsDashboard() {
                 />
               ) : null}
             </div>
+            {selectedId !== "new" ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between text-base">
+                    <span>{t("rsvps")}</span>
+                    <Button
+                      type="button" size="sm" variant="outline"
+                      disabled={!rsvps || rsvps.length === 0}
+                      onClick={() => {
+                        if (!rsvps) return;
+                        const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+                        const csv = "\uFEFF" + [
+                          ["name", "attendance", "guests", "phone", "message", "createdAt"].map(esc).join(","),
+                          ...rsvps.map((r) =>
+                            [r.name, r.attendance, String(r.guests), r.phone ?? "", r.message ?? "", new Date(r.createdAt).toISOString()].map(esc).join(","),
+                          ),
+                        ].join("\n");
+                        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "rsvps.csv";
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      {t("rsvpExport")}
+                    </Button>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {rsvps === undefined ? (
+                    <p className="text-sm text-muted-foreground">{t("loading")}</p>
+                  ) : rsvps.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t("noRsvps")}</p>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap gap-2 text-sm">
+                        {(["yes", "maybe", "no"] as const).map((a) => (
+                          <Badge key={a} variant="secondary">
+                            {rsvpT(a)}: {rsvps.filter((r) => r.attendance === a).length}
+                          </Badge>
+                        ))}
+                        <Badge variant="secondary">
+                          {rsvpT("guests")}:{" "}
+                          {rsvps.filter((r) => r.attendance !== "no").reduce((sum, r) => sum + r.guests, 0)}
+                        </Badge>
+                      </div>
+                      <ul className="space-y-1 text-sm">
+                        {rsvps.map((r) => (
+                          <li key={r._id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
+                            <span className="font-medium">{r.name}</span>
+                            <Badge variant="secondary">{rsvpT(r.attendance)}</Badge>
+                            <span className="text-muted-foreground">
+                              {rsvpT("guests")}: {r.guests}
+                            </span>
+                            {r.phone ? <span className="text-muted-foreground">{r.phone}</span> : null}
+                            {r.message ? <span className="text-muted-foreground">{r.message}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
           </div>
         ) : (
           <Card>

@@ -79,6 +79,10 @@ export async function OrganizationDetailPage({
     setRequestLocale(org.resolvedLocale);
     t = await getTranslations("Organizations");
   }
+  const joinForm = await serverQuery(api.forms.forms.getPublicFormByContext, {
+    kind: "organization",
+    refId: org.slug,
+  }).catch(() => null);
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 pt-28 pb-16">
@@ -117,6 +121,17 @@ export async function OrganizationDetailPage({
       ) : null}
       {org.membersNote ? (
         <p className="mt-8 rounded-lg bg-muted p-4 text-sm">{org.membersNote}</p>
+      ) : null}
+      {joinForm ? (
+        <section className="mt-10 rounded-2xl border bg-muted/40 p-6">
+          <h2 className="text-lg font-semibold">{t("joinTitle")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("joinText")}</p>
+          <Button asChild className="mt-4">
+            <Link href={{ pathname: "/register/[formSlug]", params: { formSlug: joinForm.slug } }}>
+              {t("joinButton")}
+            </Link>
+          </Button>
+        </section>
       ) : null}
       {org.socials.length > 0 ? (
         <div className="mt-6 flex flex-wrap gap-2">

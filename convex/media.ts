@@ -3,7 +3,12 @@ import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import { mutation, query } from "./_generated/server";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { requireSiteAdmin } from "./lib/authz";
-import { findUnusedStorageIds, getStorageMetadata, referencedStorageIds } from "./lib/storage";
+import {
+  findUnusedStorageIds,
+  getStorageMetadata,
+  referencedStorageIds,
+  storageReferenceCount,
+} from "./lib/storage";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "application/pdf"];
@@ -148,6 +153,15 @@ export const deleteAsset = mutation({
     await requireSiteAdmin(ctx);
     const row = await ctx.db.get("mediaAssets", id);
     if (!row) return null;
+    // The library row itself counts as one reference; anything beyond
+    // that is live content (cover, frame, document, event PDF) that
+    // would break if the blob vanished.
+    const references = await storageReferenceCount(ctx, row.storageId);
+    if (references > 1) {
+      throw new Error(
+        `File is still used in ${references - 1} place(s). Remove those references first.`,
+      );
+    }
     await ctx.storage.delete(row.storageId);
     await ctx.db.delete(id);
     return null;

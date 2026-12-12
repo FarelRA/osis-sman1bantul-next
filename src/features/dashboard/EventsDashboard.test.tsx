@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   events: { current: undefined as unknown },
+  forms: { current: [] as unknown },
+  rsvps: { current: [] as unknown },
   upsert: vi.fn(),
   remove: vi.fn(),
   toastSuccess: vi.fn(),
@@ -16,7 +18,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: () => mocks.events.current,
+    useQuery: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "content/events:listAdmin") return mocks.events.current;
+      if (name === "forms/forms:listForms") return mocks.forms.current;
+      if (name === "content/events:listRsvpsAdmin") return mocks.rsvps.current;
+      throw new Error(`unexpected query ${name}`);
+    },
     useMutation: (ref: unknown) => {
       const name = getFunctionName(ref as never);
       if (name === "content/events:upsert") return mocks.upsert;
@@ -55,6 +63,8 @@ const existingEvent = {
 
 beforeEach(() => {
   mocks.events.current = undefined;
+  mocks.forms.current = [];
+  mocks.rsvps.current = [];
   mocks.upsert.mockReset();
   mocks.remove.mockReset();
   mocks.toastSuccess.mockReset();
@@ -99,13 +109,14 @@ describe("EventsDashboard", () => {
     expect(screen.getByRole("switch", { name: idMessages.Admin.rsvpEnabled })).toHaveAttribute("data-state", "checked");
   });
 
-  it("new event save defaults the date a week out and trims formSlug", async () => {
+  it("new event save defaults the date a week out and picks formSlug from the picker", async () => {
     mocks.events.current = [];
+    mocks.forms.current = [{ _id: "fx", slug: "form-baru" }];
     const user = userEvent.setup();
     renderEvents();
     await user.click(screen.getByRole("button", { name: new RegExp(idMessages.Admin.newItem) }));
     await user.type(screen.getByLabelText(idMessages.Admin.title), "Acara Baru");
-    await user.type(screen.getByLabelText(idMessages.Admin.formSlug), "  form-baru  ");
+    await user.selectOptions(screen.getByLabelText(idMessages.Admin.formSlug), "form-baru");
     const before = Date.now();
     await user.click(screen.getByRole("button", { name: idMessages.Admin.save }));
     await waitFor(() => expect(mocks.upsert).toHaveBeenCalled());
@@ -123,6 +134,22 @@ describe("EventsDashboard", () => {
     expect(arg.base.status).toBe("upcoming");
     expect(arg.translations).toHaveLength(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(idMessages.Admin.saved);
+  });
+
+  it("lists RSVPs with attendance and guest counts for the selected event", async () => {
+    mocks.events.current = [existingEvent];
+    mocks.rsvps.current = [
+      { _id: "r1", _creationTime: 2, eventId: "ev1", name: "Budi", attendance: "yes", guests: 2, phone: "0812", createdAt: 2 },
+      { _id: "r2", _creationTime: 1, eventId: "ev1", name: "Sari", attendance: "no", guests: 1, createdAt: 1 },
+    ];
+    const user = userEvent.setup();
+    renderEvents();
+    await user.click(screen.getByText("Acara Satu"));
+    expect(screen.getByText(idMessages.Admin.rsvps)).toBeInTheDocument();
+    expect(screen.getByText("Budi")).toBeInTheDocument();
+    expect(screen.getByText("Sari")).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${idMessages.Rsvp.yes}: 1`))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: idMessages.Admin.rsvpExport })).toBeEnabled();
   });
 
   it("status select changes the saved status", async () => {

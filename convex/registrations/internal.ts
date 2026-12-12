@@ -23,6 +23,7 @@ export const getForAi = internalQuery({
       ),
       documentStorageId: v.union(v.id("_storage"), v.null()),
       paymentProofStorageId: v.union(v.id("_storage"), v.null()),
+      identityName: v.string(),
       formSlug: v.string(),
       feeIDR: v.union(v.number(), v.null()),
       bankAccounts: v.array(
@@ -45,6 +46,7 @@ export const getForAi = internalQuery({
       data: reg.data,
       documentStorageId: reg.documentStorageId ?? null,
       paymentProofStorageId: reg.paymentProofStorageId ?? null,
+      identityName: reg.identity.name,
       formSlug: form.slug,
       feeIDR: form.settings.payment?.feeIDR ?? null,
       bankAccounts: form.settings.payment?.accounts ?? [],

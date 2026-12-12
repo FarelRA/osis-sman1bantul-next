@@ -238,6 +238,38 @@ describe("runStudentIdVerification action", () => {
     expect(rows[0]?.detected).toEqual({ name: "Budi Santoso", school: "SMPN 1 Bantul" });
   });
 
+  it("uses the configured identity name even when the name field key is custom", async () => {
+    const t = setup();
+    stubFetchOk();
+    mocks.generateText.mockResolvedValue({
+      text: JSON.stringify({
+        valid: true,
+        confidence: 90,
+        name_match: true,
+        school_match: true,
+        is_physical_card: true,
+        detected_name: "Sari Dewi",
+        detected_school: null,
+        issues: [],
+      }),
+    });
+    const registrationId = await seedForAi(t, {
+      data: { nama_lengkap: "Sari Dewi", asal_sekolah: "SMPN 2 Bantul" },
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(registrationId, { identity: { name: "Sari Dewi" } });
+    });
+    await t.action(internal.ai.verify.runStudentIdVerification, { registrationId });
+    const call = mocks.generateText.mock.calls[0]?.[0] as {
+      messages: Array<{ content: Array<{ type: string; text?: string }> }>;
+    };
+    const prompt = call.messages[0]?.content[0]?.text ?? "";
+    expect(prompt).toContain('"Sari Dewi"');
+    expect(prompt).toContain('"SMPN 2 Bantul"');
+    const rows = await aiRows(t, registrationId);
+    expect(rows[0]?.status).toBe("passed");
+  });
+
   it("gateway failure records an error row and leaves the registration untouched for humans", async () => {
     const t = setup();
     stubFetchOk();

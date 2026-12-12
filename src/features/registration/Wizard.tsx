@@ -31,7 +31,12 @@ export type PublicForm = {
   quota: number;
   isOpen: boolean;
   closedReason: "paused" | "window" | "full" | null;
-  documentVerification: { title: LocalizedString; timeoutSec: number } | null;
+  documentVerification: {
+    title: LocalizedString;
+    timeoutSec: number;
+    aiVerify: boolean;
+    maxAttempts: number;
+  } | null;
   payment: {
     feeIDR: number;
     onlineEnabled: boolean;
@@ -39,6 +44,8 @@ export type PublicForm = {
     accounts: Array<{ bankName: string; accountNumber: string; accountHolder: string }>;
     offline: { location: string; hours: string; deadline: number } | null;
     timeoutSec: number;
+    aiVerify: boolean;
+    maxAttempts: number;
     whatsappGroupLink: string | null;
     completionMessage: LocalizedString;
     eventPdfUrl: string | null;
@@ -232,6 +239,10 @@ type Mine = {
   assignedGate: string | null;
   reviewerNote: string | null;
   aiAttempts: { document: number; payment: number };
+  latestAi: {
+    document: { status: "passed" | "failed" | "error"; confidence: number; issues: string[]; createdAt: number } | null;
+    payment: { status: "passed" | "failed" | "error"; confidence: number; issues: string[]; createdAt: number } | null;
+  };
   expiresAt: number | null;
   remainingSec: number | null;
   createdAt: number;
@@ -409,6 +420,58 @@ function FormStage({
   );
 }
 
+function AiVerdictNote({
+  kind,
+  verdict,
+  attemptsUsed,
+  maxAttempts,
+  aiEnabled,
+  hasFile,
+}: {
+  kind: "document" | "payment";
+  verdict: Mine["latestAi"]["document"];
+  attemptsUsed: number;
+  maxAttempts?: number;
+  aiEnabled: boolean;
+  hasFile: boolean;
+}) {
+  const t = useTranslations("Register");
+  if (!hasFile) return null;
+  if (verdict?.status === "failed") {
+    const left =
+      maxAttempts !== undefined ? Math.max(0, maxAttempts - attemptsUsed) : null;
+    return (
+      <div role="alert" className="space-y-1 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p>{t("aiFailed")}</p>
+        {verdict.issues.length > 0 ? <p>{verdict.issues.join("; ")}</p> : null}
+        {left !== null ? <p>{t("attemptsLeft", { count: left })}</p> : null}
+      </div>
+    );
+  }
+  if (verdict?.status === "error") {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Upload className="size-4" /> {t("aiManualReview")}
+      </p>
+    );
+  }
+  if (aiEnabled) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Upload className="size-4" /> {t("processingAi")}
+      </p>
+    );
+  }
+  if (kind === "payment") {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Upload className="size-4" /> {t("paymentAwaitingReview")}
+      </p>
+    );
+  }
+  return null;
+}
+
 function DocumentStage({
   form,
   locale,
@@ -443,9 +506,14 @@ function DocumentStage({
                 <img src={mine.documentUrl} alt="" className="max-h-64 rounded-lg object-contain" />
               </a>
             ) : null}
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Upload className="size-4" /> {t("processingAi")}
-            </p>
+            <AiVerdictNote
+              kind="document"
+              verdict={mine.latestAi.document}
+              attemptsUsed={mine.aiAttempts.document}
+              maxAttempts={form.documentVerification?.maxAttempts}
+              aiEnabled={form.documentVerification?.aiVerify ?? false}
+              hasFile={mine.hasDocument}
+            />
           </div>
         ) : null}
         {uploadError ? (
@@ -555,11 +623,14 @@ function PaymentStage({
                 </li>
               ))}
             </ul>
-            {mine.hasPaymentProof ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Upload className="size-4" /> {t("processingAi")}
-              </p>
-            ) : null}
+            <AiVerdictNote
+              kind="payment"
+              verdict={mine.latestAi.payment}
+              attemptsUsed={mine.aiAttempts.payment}
+              maxAttempts={payment.maxAttempts}
+              aiEnabled={payment.aiVerify}
+              hasFile={mine.hasPaymentProof}
+            />
             {uploadError ? (
               <p role="alert" className="text-sm text-destructive">
                 {uploadError}

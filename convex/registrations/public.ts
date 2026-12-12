@@ -571,6 +571,26 @@ const mineValidator = v.object({
   assignedGate: v.union(v.string(), v.null()),
   reviewerNote: v.union(v.string(), v.null()),
   aiAttempts: v.object({ document: v.number(), payment: v.number() }),
+  latestAi: v.object({
+    document: v.union(
+      v.object({
+        status: v.union(v.literal("passed"), v.literal("failed"), v.literal("error")),
+        confidence: v.number(),
+        issues: v.array(v.string()),
+        createdAt: v.number(),
+      }),
+      v.null(),
+    ),
+    payment: v.union(
+      v.object({
+        status: v.union(v.literal("passed"), v.literal("failed"), v.literal("error")),
+        confidence: v.number(),
+        issues: v.array(v.string()),
+        createdAt: v.number(),
+      }),
+      v.null(),
+    ),
+  }),
   expiresAt: v.union(v.number(), v.null()),
   remainingSec: v.union(v.number(), v.null()),
   createdAt: v.number(),
@@ -603,6 +623,22 @@ export const getMine = query({
       reg.expiresAt !== undefined
         ? Math.max(0, Math.floor((reg.expiresAt - Date.now()) / 1000))
         : null;
+    const aiRows = await ctx.db
+      .query("aiVerifications")
+      .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
+      .order("desc")
+      .take(20);
+    const latestOf = (kind: "student_id" | "payment") => {
+      const row = aiRows.find((r) => r.kind === kind);
+      return row
+        ? {
+            status: row.status,
+            confidence: row.confidence,
+            issues: row.issues,
+            createdAt: row.createdAt,
+          }
+        : null;
+    };
     return {
       code: reg.code,
       slug: form.slug,
@@ -629,6 +665,10 @@ export const getMine = query({
       assignedGate: reg.assignedGate ?? null,
       reviewerNote: reg.reviewerNote ?? null,
       aiAttempts: reg.aiAttempts,
+      latestAi: {
+        document: latestOf("student_id"),
+        payment: latestOf("payment"),
+      },
       expiresAt: reg.expiresAt ?? null,
       remainingSec,
       createdAt: reg.createdAt,

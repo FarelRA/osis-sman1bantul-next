@@ -200,4 +200,26 @@ describe("content/events submitRsvp", () => {
       t.mutation(api.content.events.submitRsvp, { eventId: draft.id, name: "Budi", attendance: "yes", guests: 1, phone: "0812" }),
     ).rejects.toThrow(/RSVP is not open/);
   });
+
+  it("listRsvpsAdmin is site-admin only and returns newest first", async () => {
+    const t = setupAuthTest();
+    const { id } = await seedEvent(t);
+    await t.mutation(api.content.events.submitRsvp, {
+      eventId: id, name: "Pertama", attendance: "yes", guests: 2, phone: "0812",
+    });
+    await t.mutation(api.content.events.submitRsvp, {
+      eventId: id, name: "Kedua", attendance: "no", guests: 1,
+    });
+    await expect(t.query(api.content.events.listRsvpsAdmin, { eventId: id })).rejects.toThrow(
+      /Sign in required/,
+    );
+    const formAdmin = await signInAsRole(t, "fa2@example.com", "form_admin");
+    await expect(formAdmin.query(api.content.events.listRsvpsAdmin, { eventId: id })).rejects.toThrow(
+      /Requires role/,
+    );
+    const admin = await signInAsRole(t, "rsvp-admin@example.com", "site_admin");
+    const rows = await admin.query(api.content.events.listRsvpsAdmin, { eventId: id });
+    expect(rows.map((r) => r.name)).toEqual(["Kedua", "Pertama"]);
+    expect(rows[1]?.guests).toBe(2);
+  });
 });

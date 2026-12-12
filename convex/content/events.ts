@@ -270,3 +270,29 @@ export const submitRsvp = mutation({
   },
 });
 
+/** Admin RSVP inbox for one event (site admins only), newest first. */
+export const listRsvpsAdmin = query({
+  args: { eventId: v.id("events") },
+  returns: v.array(
+    v.object({
+      _id: v.id("eventRsvps"),
+      _creationTime: v.number(),
+      eventId: v.id("events"),
+      name: v.string(),
+      attendance: v.union(v.literal("yes"), v.literal("maybe"), v.literal("no")),
+      guests: v.number(),
+      phone: v.optional(v.string()),
+      message: v.optional(v.string()),
+      createdAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, { eventId }) => {
+    await requireSiteAdmin(ctx);
+    return await ctx.db
+      .query("eventRsvps")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .order("desc")
+      .take(500);
+  },
+});
+

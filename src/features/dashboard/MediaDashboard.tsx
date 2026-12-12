@@ -88,6 +88,16 @@ export function MediaDashboard() {
               {a.mimeType.startsWith("image/") && a.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={a.url} alt={a.name} className="aspect-[4/3] w-full object-cover" />
+              ) : a.url ? (
+                <a
+                  href={a.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={a.name}
+                  className="flex aspect-[4/3] items-center justify-center bg-muted"
+                >
+                  <FileText className="size-10 text-muted-foreground" />
+                </a>
               ) : (
                 <div className="flex aspect-[4/3] items-center justify-center bg-muted">
                   <FileText className="size-10 text-muted-foreground" />

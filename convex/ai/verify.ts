@@ -117,12 +117,20 @@ export const runStudentIdVerification = internalAction({
         { registrationId },
       );
       if (!reg?.documentStorageId) throw new Error("No document uploaded");
-      const fullNameRaw = reg.data.full_name ?? reg.data.name;
+      // Identity name comes from the registration identity (derived from
+      // the form's configured identityFieldKeys at save time), so custom
+      // field keys work; legacy full_name/name keys are only a fallback.
+      const fullNameRaw =
+        reg.identityName?.trim() ||
+        reg.data.full_name ||
+        reg.data.name;
       if (typeof fullNameRaw !== "string" || fullNameRaw.trim() === "") {
         throw new Error("Identity name field is missing from the submission");
       }
       const fullName = fullNameRaw;
-      const school = String(reg.data.school_origin ?? "Unknown");
+      const schoolRaw =
+        reg.data.school_origin ?? reg.data.school ?? reg.data.asal_sekolah ?? reg.data.school_name;
+      const school = typeof schoolRaw === "string" && schoolRaw.trim() ? schoolRaw : "Unknown";
       const prompt = `You are verifying a student or child ID card image. Check: (1) real physical card, not screenshot/photocopy/edited; (2) student/child ID; (3) readable name matches "${fullName}" (minor spelling/order differences OK); (4) readable school matches "${school}" (child IDs may omit school). Be lenient about abbreviations. Reply with ONLY a JSON object (no markdown fences) with keys: valid (boolean), confidence (number 0-100), name_match (boolean), school_match (boolean), is_physical_card (boolean), detected_name (string or null), detected_school (string or null), issues (array of strings).`;
       const { bytes, mime } = await fetchImageBytes(ctx, reg.documentStorageId);
       const modelId = process.env.AI_MODEL;

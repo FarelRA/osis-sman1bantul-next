@@ -168,6 +168,44 @@ describe("getPublicForm", () => {
     expect(pub?.steps[0]?.fields).toHaveLength(2);
   });
 
+  it("public projection exposes AI flags and attempt caps for wizard copy", async () => {
+    const t = setupAuthTest();
+    const admin = await asRole(t, "sa@example.com", "site_admin");
+    await admin.mutation(api.forms.forms.upsertForm, {
+      form: {
+        ...structuredClone(validForm),
+        settings: {
+          ...structuredClone(validForm).settings,
+          documentVerification: {
+            title: { id: "Dokumen" },
+            aiVerify: true,
+            maxAttempts: 3,
+            timeoutSec: 3600,
+          },
+          payment: {
+            feeIDR: 5000,
+            onlineEnabled: true,
+            offlineEnabled: false,
+            accounts: [],
+            timeoutSec: 7200,
+            aiVerify: false,
+            maxAttempts: 2,
+            completionMessage: { id: "Selesai" },
+          },
+        } as never,
+      },
+    });
+    const pub = await t.query(api.forms.forms.getPublicForm, { slug: "uji-coba" });
+    expect(pub?.documentVerification).toEqual({
+      title: { id: "Dokumen" },
+      timeoutSec: 3600,
+      aiVerify: true,
+      maxAttempts: 3,
+    });
+    expect(pub?.payment?.aiVerify).toBe(false);
+    expect(pub?.payment?.maxAttempts).toBe(2);
+  });
+
   it("paused form reports closedReason paused", async () => {
     const t = setupAuthTest();
     const admin = await asRole(t, "sa@example.com", "site_admin");
@@ -177,6 +215,43 @@ describe("getPublicForm", () => {
     const pub = await t.query(api.forms.forms.getPublicForm, { slug: "uji-coba" });
     expect(pub?.isOpen).toBe(false);
     expect(pub?.closedReason).toBe("paused");
+  });
+
+  it("getPublicFormByContext finds the active attached form only", async () => {
+    const t = setupAuthTest();
+    const admin = await asRole(t, "sa@example.com", "site_admin");
+    await admin.mutation(api.forms.forms.upsertForm, {
+      form: {
+        ...structuredClone(validForm),
+        context: { kind: "organization", refId: "sabaexploit" },
+      },
+    });
+    await admin.mutation(api.forms.forms.upsertForm, {
+      form: {
+        ...structuredClone(validForm),
+        slug: "uji-paused",
+        status: "paused",
+        context: { kind: "organization", refId: "pstt-club" },
+      },
+    });
+    const found = await t.query(api.forms.forms.getPublicFormByContext, {
+      kind: "organization",
+      refId: "sabaexploit",
+    });
+    expect(found?.slug).toBe("uji-coba");
+    expect(found?.title).toEqual({ id: "Uji Coba", en: "Trial" });
+    expect(
+      await t.query(api.forms.forms.getPublicFormByContext, {
+        kind: "organization",
+        refId: "pstt-club",
+      }),
+    ).toBeNull();
+    expect(
+      await t.query(api.forms.forms.getPublicFormByContext, {
+        kind: "event",
+        refId: "sabaexploit",
+      }),
+    ).toBeNull();
   });
 
   it("window: future opensAt and past closesAt report closedReason window", async () => {
@@ -230,7 +305,7 @@ describe("getPublicForm", () => {
     expect(pub?.isOpen).toBe(true);
   });
 
-  it("advanced form projection strips aiVerify and maxAttempts, exposes accounts and pdf url", async () => {
+  it("advanced form projection exposes aiVerify and maxAttempts for wizard copy, plus accounts and pdf url", async () => {
     const t = setupAuthTest();
     const admin = await asRole(t, "sa@example.com", "site_admin");
     const pdfId = await t.run(async (ctx) =>
@@ -270,7 +345,11 @@ describe("getPublicForm", () => {
     expect(pub?.documentVerification).toEqual({
       title: { id: "Kartu Pelajar" },
       timeoutSec: 1800,
+      aiVerify: true,
+      maxAttempts: 7,
     });
+    expect(pub?.payment?.aiVerify).toBe(true);
+    expect(pub?.payment?.maxAttempts).toBe(4);
     expect(pub?.payment?.feeIDR).toBe(50000);
     expect(pub?.payment?.accounts).toEqual([
       { bankName: "BNI", accountNumber: "123", accountHolder: "OSIS" },

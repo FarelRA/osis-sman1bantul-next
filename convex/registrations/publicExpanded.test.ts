@@ -169,6 +169,66 @@ describe("quota and step-zero expiry", () => {
   });
 });
 
+describe("getMine latest AI verdicts", () => {
+  it("returns the newest verdict per kind", async () => {
+    const t = setup();
+    await insertForm(t, { settings: paymentSettings });
+    const started = await t.mutation(api.registrations.public.startRegistration, {
+      formSlug: "uji-expanded",
+    });
+    const regId = await t.run(async (ctx) => {
+      const rows = await ctx.db.query("registrations").withIndex("by_code", (q) => q.eq("code", started.code)).collect();
+      return rows[0]!._id;
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("aiVerifications", {
+        registrationId: regId,
+        kind: "student_id",
+        status: "passed",
+        confidence: 90,
+        checks: {},
+        detected: {},
+        issues: [],
+        model: "m1",
+        createdAt: 1000,
+      });
+      await ctx.db.insert("aiVerifications", {
+        registrationId: regId,
+        kind: "student_id",
+        status: "failed",
+        confidence: 30,
+        checks: {},
+        detected: {},
+        issues: ["buram"],
+        model: "m1",
+        createdAt: 2000,
+      });
+      await ctx.db.insert("aiVerifications", {
+        registrationId: regId,
+        kind: "payment",
+        status: "error",
+        confidence: 0,
+        checks: {},
+        detected: {},
+        issues: ["gateway down"],
+        model: "m1",
+        createdAt: 1500,
+      });
+    });
+    const mine = await t.query(api.registrations.public.getMine, {
+      code: started.code,
+      claimToken: started.claimToken,
+    });
+    expect(mine?.latestAi.document).toEqual({
+      status: "failed",
+      confidence: 30,
+      issues: ["buram"],
+      createdAt: 2000,
+    });
+    expect(mine?.latestAi.payment?.status).toBe("error");
+  });
+});
+
 describe("claim guard on every public mutation", () => {
   it("wrong claim token is refused by saveStep, attachDocument, savePaymentMethod, attachPaymentProof, mintRestoreToken, generateUploadUrl", async () => {
     const t = setup();

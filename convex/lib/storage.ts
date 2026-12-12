@@ -82,5 +82,43 @@ export async function referencedStorageIds(
       if (typeof value === "string") referenced.add(value);
     }
   }
+  for (const r of await ctx.db.query("forms").collect()) {
+    add(r.settings.payment?.eventPdfStorageId);
+  }
   return referenced;
+}
+
+/** How many app rows reference one storage id (delete-guard messaging). */
+export async function storageReferenceCount(
+  ctx: GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>,
+  storageId: string,
+): Promise<number> {
+  let count = 0;
+  const hit = (id: string | undefined) => {
+    if (id === storageId) count += 1;
+  };
+  for (const r of await ctx.db.query("mediaAssets").collect()) hit(r.storageId);
+  for (const r of await ctx.db.query("divisions").collect()) {
+    hit(r.imageStorageId);
+    hit(r.teamPhotoStorageId);
+  }
+  for (const r of await ctx.db.query("members").collect()) hit(r.photoStorageId);
+  for (const r of await ctx.db.query("organizations").collect()) {
+    hit(r.imageStorageId);
+    hit(r.logoStorageId);
+  }
+  for (const r of await ctx.db.query("events").collect()) hit(r.imageStorageId);
+  for (const r of await ctx.db.query("posts").collect()) hit(r.coverStorageId);
+  for (const r of await ctx.db.query("twibbons").collect()) hit(r.frameStorageId);
+  for (const r of await ctx.db.query("registrations").collect()) {
+    hit(r.documentStorageId);
+    hit(r.paymentProofStorageId);
+    for (const value of Object.values(r.data)) {
+      if (value === storageId) count += 1;
+    }
+  }
+  for (const r of await ctx.db.query("forms").collect()) {
+    hit(r.settings.payment?.eventPdfStorageId);
+  }
+  return count;
 }

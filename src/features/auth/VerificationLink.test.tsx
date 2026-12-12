@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   code: { current: null as string | null },
   completeState: { current: { status: "loading" } as Record<string, unknown> },
   claimRole: vi.fn(),
+  completeChangeEmail: vi.fn(),
   replace: vi.fn(),
 }));
 
@@ -21,10 +22,18 @@ vi.mock("next/navigation", () => ({
 vi.mock("@convex-dev/auth/methods/email-password/react", () => ({
   useCompleteSignUpWithEmailPassword: () => mocks.completeState.current,
 }));
-vi.mock("convex/react", () => ({
-  useMutation: () => mocks.claimRole,
-  useQuery: vi.fn(),
-}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useMutation: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "users:claimRole") return mocks.claimRole;
+      if (name === "auth:completeChangeEmail") return mocks.completeChangeEmail;
+      throw new Error(`unexpected mutation ${name}`);
+    },
+    useQuery: vi.fn(),
+  };
+});
 vi.mock("@/i18n/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace, push: vi.fn() }),
   Link: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
@@ -46,10 +55,13 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  localStorage.clear();
   mocks.code.current = "code-123";
   mocks.completeState.current = { status: "loading" };
   mocks.claimRole.mockReset();
   mocks.claimRole.mockResolvedValue("pending");
+  mocks.completeChangeEmail.mockReset();
+  mocks.completeChangeEmail.mockResolvedValue({ success: true });
   mocks.replace.mockReset();
 });
 
@@ -96,6 +108,28 @@ describe("VerificationLink", () => {
     mocks.claimRole.mockRejectedValue(new Error("claim down"));
     rerenderWith({ status: "complete" });
     await vi.waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/dashboard"));
+  });
+
+  it("with a stored change-email secret, completes the email change and clears it", async () => {
+    localStorage.setItem("osis:change-email-secret", "secret-1");
+    renderVerify();
+    await screen.findByText(idMessages.Auth.emailChanged);
+    expect(mocks.completeChangeEmail).toHaveBeenCalledWith({
+      emailCode: "code-123",
+      browserSecret: "secret-1",
+    });
+    expect(localStorage.getItem("osis:change-email-secret")).toBeNull();
+    expect(mocks.claimRole).not.toHaveBeenCalled();
+  });
+
+  it("email-change failure shows the mapped message", async () => {
+    localStorage.setItem("osis:change-email-secret", "secret-1");
+    mocks.completeChangeEmail.mockResolvedValue({
+      success: false,
+      userError: { error: "INCORRECT_CODE" },
+    });
+    renderVerify();
+    expect(await screen.findByText(idMessages.Auth.linkNotLatest)).toBeInTheDocument();
   });
 
   it.each([
