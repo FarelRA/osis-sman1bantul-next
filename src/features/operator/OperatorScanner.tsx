@@ -107,7 +107,7 @@ export function OperatorScanner({ formId }: { formId: Id<"forms"> }) {
     (l) =>
       staff?.isLead ||
       !staff ||
-      staff.allowedLocationIds.length === 0 ||
+      staff.allStations ||
       staff.allowedLocationIds.includes(l._id),
   );
   const visibleIdsKey = visibleLocations.map((l) => l._id).join(",");

@@ -47,9 +47,7 @@ export type PublicForm = {
     timeoutSec: number;
     aiVerify: boolean;
     maxAttempts: number;
-    whatsappGroupLink: string | null;
-    completionMessage: LocalizedString;
-    eventPdfUrl: string | null;
+
   } | null;
   hasAssignment: boolean;
   completionMessage: LocalizedString | null;
@@ -145,9 +143,11 @@ function formatRemaining(totalSec: number): string {
 export function Wizard({
   form,
   locale,
+  seedClaim,
 }: {
   form: PublicForm;
   locale: "id" | "en";
+  seedClaim?: Claim | null;
 }) {
   const router = useRouter();
   const t = useTranslations("Register");
@@ -156,11 +156,14 @@ export function Wizard({
   // version counter to re-read the snapshot.
   const [, setClaimVersion] = useState(0);
   const bumpClaim = () => setClaimVersion((v) => v + 1);
-  const claim = useSyncExternalStore(
+  const storedClaim = useSyncExternalStore(
     subscribeNoop,
     () => claimSnapshot(storageKey(form.slug)),
     () => null,
   );
+  // Server-side claim cookie (seeded by the register page) is the
+  // primary source; localStorage remains as a legacy fallback.
+  const claim = seedClaim ?? storedClaim;
   const claimLoaded = useSyncExternalStore(
     subscribeNoop,
     () => true,
@@ -180,10 +183,15 @@ export function Wizard({
       attemptKey: attempt.key,
       claimToken: attempt.claimToken,
     })
-      .then((res) => {
+      .then(async (res) => {
         const next = { code: res.code, claimToken: res.claimToken };
         localStorage.setItem(storageKey(form.slug), JSON.stringify(next));
         bumpClaim();
+        await fetch("/api/claim-cookie", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ value: res.claimCookie }),
+        }).catch(() => undefined);
       })
       .catch(() => {
         startedRef.current = false;
@@ -232,6 +240,7 @@ export function Wizard({
       locale={locale}
       claim={claim}
       onReset={() => {
+        void fetch("/api/claim-cookie", { method: "DELETE" }).catch(() => undefined);
         localStorage.removeItem(storageKey(form.slug));
         // The attempt key must go too, or the idempotent start returns
         // the same (terminal) registration forever.
@@ -240,6 +249,7 @@ export function Wizard({
         startedRef.current = false;
       }}
       onClearDevice={() => {
+        void fetch("/api/claim-cookie", { method: "DELETE" }).catch(() => undefined);
         localStorage.removeItem(storageKey(form.slug));
         localStorage.removeItem(attemptStorageKey(form.slug));
         router.push("/");
@@ -1103,7 +1113,7 @@ function Completion({
   }
 
   const completionMessage: LocalizedString | undefined =
-    form.completionMessage ?? form.payment?.completionMessage ?? undefined;
+    form.completionMessage ?? undefined;
 
   return (
     <Card>
@@ -1146,10 +1156,10 @@ function Completion({
           <Button type="button" variant="outline" onClick={downloadQr}>
             {t("downloadQr")}
           </Button>
-          {(form.whatsappGroupLink ?? form.payment?.whatsappGroupLink) ? (
+          {form.whatsappGroupLink ? (
             <Button asChild>
               <a
-                href={(form.whatsappGroupLink ?? form.payment?.whatsappGroupLink) as string}
+                href={form.whatsappGroupLink}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -1157,10 +1167,10 @@ function Completion({
               </a>
             </Button>
           ) : null}
-          {(form.eventPdfUrl ?? form.payment?.eventPdfUrl) ? (
+          {form.eventPdfUrl ? (
             <Button asChild variant="outline">
               <a
-                href={(form.eventPdfUrl ?? form.payment?.eventPdfUrl) as string}
+                href={form.eventPdfUrl}
                 target="_blank"
                 rel="noreferrer"
               >

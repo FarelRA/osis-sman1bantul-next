@@ -5,7 +5,16 @@ import { internal } from "../_generated/api";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
 import { countForQuota } from "../lib/assignment";
-import { hashToken, newRawToken, newRegistrationCode, requireClaim } from "../lib/claims";
+import { adjustCountedQuota, quotaDelta } from "../lib/formQuotaCounters";
+import {
+  claimCookieValue,
+  getRegistrationByCode,
+  hashToken,
+  newRawToken,
+  newRegistrationCode,
+  requireClaim,
+  verifyClaimCookie,
+} from "../lib/claims";
 import {
   fieldByKey,
   normalizeValueForIndex,
@@ -238,6 +247,7 @@ export const startRegistration = mutation({
     code: v.string(),
     claimToken: v.string(),
     slug: v.string(),
+    claimCookie: v.string(),
   }),
   handler: async (ctx, { formSlug, attemptKey, claimToken: suppliedToken }) => {
     const form = await ctx.db
@@ -264,7 +274,16 @@ export const startRegistration = mutation({
             message: "Registration attempt mismatch",
           });
         }
-        return { code: existing.code, claimToken: suppliedToken, slug: form.slug };
+        return {
+          code: existing.code,
+          claimToken: suppliedToken,
+          slug: form.slug,
+          claimCookie: await claimCookieValue(
+            existing.code,
+            suppliedToken,
+            existing.claimTokenHash,
+          ),
+        };
       }
       // A terminal registration under this attempt (rejected/expired/
       // failed restart) falls through to a fresh registration; the old
@@ -313,6 +332,7 @@ export const startRegistration = mutation({
       data: {},
       identity: { name: "" },
       aiAttempts: { document: 0, payment: 0 },
+      stageEnteredAt: now,
       createdAt: now,
       updatedAt: now,
     });
@@ -325,7 +345,12 @@ export const startRegistration = mutation({
       });
       await scheduleExpiry(ctx, reg, expiresAtForStage(form, 0, now));
     }
-    return { code, claimToken, slug: form.slug };
+    return {
+      code,
+      claimToken,
+      slug: form.slug,
+      claimCookie: await claimCookieValue(code, claimToken, claimTokenHash),
+    };
   },
 });
 
@@ -448,6 +473,7 @@ export const saveStep = mutation({
       }
     }
     const identity = identityFrom(form, merged, reg.identity);
+    const countedBefore = countsTowardQuota(reg);
     await ctx.db.patch(reg._id, {
       data: merged as never,
       identity,
@@ -456,6 +482,12 @@ export const saveStep = mutation({
         : {}),
       updatedAt: Date.now(),
     });
+    {
+      const afterSubmit = { ...reg, data: merged, step0Submitted: reg.step0Submitted || (args.stepIndex === 0 && !args.autosave) };
+      const delta = quotaDelta(reg, afterSubmit);
+      if (delta !== 0) await adjustCountedQuota(ctx, reg.formId, delta);
+      void countedBefore;
+    }
     await rewriteValues(ctx, reg, form, merged);
 
     // A replaced or cleared file field leaves the previous blob behind
@@ -500,14 +532,13 @@ export const saveStep = mutation({
         actorKind: "public",
         detail: `autosave step ${args.stepIndex}`,
       });
-      // Autosave is activity: re-arm the current stage deadline from now
-      // (inactivity-based expiry, matching the old last_activity model).
-      const expiresAt = expiresAtForStage(form, reg.currentStepIndex, Date.now());
-      await scheduleExpiry(ctx, fresh, expiresAt);
+      // Autosave persists data only. The stage deadline is a hard cap
+      // anchored at stage entry (owner decision 2026-12-15): autosave
+      // never re-arms it.
       return {
         status: fresh.status,
         currentStepIndex: fresh.currentStepIndex,
-        expiresAt,
+        expiresAt: fresh.expiresAt ?? null,
       };
     }
 
@@ -563,10 +594,12 @@ export const saveStep = mutation({
     }
 
     const nextStatus = statusForStage(nextStage);
+    const enteredAt = Date.now();
     await ctx.db.patch(reg._id, {
       currentStepIndex: nextIndex,
       status: nextStatus,
-      updatedAt: Date.now(),
+      stageEnteredAt: enteredAt,
+      updatedAt: enteredAt,
     });
     await appendRegistrationEvent(ctx, fresh, {
       type: "status_changed",
@@ -575,7 +608,7 @@ export const saveStep = mutation({
       toStatus: nextStatus,
       detail: `advanced to stage ${nextIndex}`,
     });
-    const expiresAt = expiresAtForStage(form, nextIndex, Date.now());
+    const expiresAt = expiresAtForStage(form, nextIndex, enteredAt, enteredAt);
     await scheduleExpiry(ctx, fresh, expiresAt);
     return { status: nextStatus, currentStepIndex: nextIndex, expiresAt };
   },
@@ -621,10 +654,12 @@ export const goBack = mutation({
     if (targetIndex === null) {
       throw new ConvexError({ code: "VALIDATION", message: "Step not found" });
     }
+    const enteredAt = Date.now();
     await ctx.db.patch(reg._id, {
       currentStepIndex: targetIndex,
       status: "in_progress",
-      updatedAt: Date.now(),
+      stageEnteredAt: enteredAt,
+      updatedAt: enteredAt,
     });
     const fresh = await ctx.db.get("registrations", reg._id);
     if (fresh) {
@@ -636,7 +671,7 @@ export const goBack = mutation({
         detail: `went back to step ${args.stepIndex}`,
       });
     }
-    const expiresAt = expiresAtForStage(form, targetIndex, Date.now());
+    const expiresAt = expiresAtForStage(form, targetIndex, enteredAt, enteredAt);
     if (fresh) await scheduleExpiry(ctx, fresh, expiresAt);
     return { status: "in_progress" as const, currentStepIndex: targetIndex, expiresAt };
   },
@@ -662,12 +697,14 @@ async function advanceFromDocument(ctx: MutationCtx, reg: Doc<"registrations">, 
     return;
   }
   const nextStatus = statusForStage(nextStage);
+  const enteredAt = Date.now();
   await ctx.db.patch(reg._id, {
     currentStepIndex: nextIndex,
     status: nextStatus,
-    updatedAt: Date.now(),
+    stageEnteredAt: enteredAt,
+    updatedAt: enteredAt,
   });
-  const expiresAt = expiresAtForStage(form, nextIndex, Date.now());
+  const expiresAt = expiresAtForStage(form, nextIndex, enteredAt, enteredAt);
   await scheduleExpiry(ctx, reg, expiresAt);
 }
 
@@ -792,7 +829,7 @@ export const savePaymentMethod = mutation({
     const expiresAt =
       args.method === "offline"
         ? (payment.offline?.deadline ?? null)
-        : expiresAtForStage(form, reg.currentStepIndex, now);
+        : expiresAtForStage(form, reg.currentStepIndex, now, reg.stageEnteredAt);
     await appendRegistrationEvent(ctx, reg, {
       type: "status_changed",
       actorKind: "public",
@@ -1153,7 +1190,12 @@ export const mintRestoreToken = mutation({
 
 export const redeemRestoreToken = mutation({
   args: { token: v.string() },
-  returns: v.object({ code: v.string(), claimToken: v.string(), slug: v.string() }),
+  returns: v.object({
+    code: v.string(),
+    claimToken: v.string(),
+    slug: v.string(),
+    claimCookie: v.string(),
+  }),
   handler: async (ctx, { token }) => {
     const hash = await hashToken(token);
     const row = await ctx.db
@@ -1180,8 +1222,39 @@ export const redeemRestoreToken = mutation({
     if (!reg) throw new Error("Registration not found");
     const form = await ctx.db.get("forms", reg.formId);
     const claimToken = newRawToken();
-    await ctx.db.patch(reg._id, { claimTokenHash: await hashToken(claimToken) });
-    return { code: reg.code, claimToken, slug: form?.slug ?? "" };
+    const newHash = await hashToken(claimToken);
+    await ctx.db.patch(reg._id, { claimTokenHash: newHash });
+    return {
+      code: reg.code,
+      claimToken,
+      slug: form?.slug ?? "",
+      claimCookie: await claimCookieValue(reg.code, claimToken, newHash),
+    };
   },
 });
 
+
+/**
+ * Resolve a registration from its signed claim cookie (set by the
+ * Next.js route handler after start/redeem). Returns the raw claim
+ * token only on HMAC match against the current claim hash.
+ */
+export const resolveClaimByCookie = query({
+  args: { cookieValue: v.string() },
+  returns: v.union(
+    v.object({ code: v.string(), claimToken: v.string(), slug: v.string() }),
+    v.null(),
+  ),
+  handler: async (ctx, { cookieValue }) => {
+    const verified = await verifyClaimCookie(ctx, cookieValue);
+    if (!verified) return null;
+    const reg = await getRegistrationByCode(ctx, verified.code);
+    if (!reg) return null;
+    const form = await ctx.db.get("forms", reg.formId);
+    return {
+      code: verified.code,
+      claimToken: verified.claimToken,
+      slug: form?.slug ?? "",
+    };
+  },
+});

@@ -1,7 +1,11 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { DataModel, Id } from "../_generated/dataModel";
-import { requireFormAdminOrSite } from "../lib/authz";
+import {
+  assignedFormIdsFor,
+  requireFormAdminForForm,
+  requireFormAdminOrSite,
+} from "../lib/authz";
 import { countForQuota } from "../lib/assignment";
 import { validateFormDefinition } from "../lib/formValidation";
 import {
@@ -39,10 +43,15 @@ export const listForms = query({
   args: {},
   returns: v.array(formDoc),
   handler: async (ctx) => {
-    await requireFormAdminOrSite(ctx);
+    const me = await requireFormAdminOrSite(ctx);
+    const assigned = await assignedFormIdsFor(ctx, me._id, me.role);
     const forms = await ctx.db.query("forms").order("desc").take(200);
+    const visible =
+      assigned === null
+        ? forms
+        : forms.filter((f) => assigned.includes(f._id));
     const out = [];
-    for (const f of forms) {
+    for (const f of visible) {
       out.push({
         ...f,
         registrationCount: await countForQuota(ctx, f._id),
@@ -88,9 +97,6 @@ const publicForm = v.object({
       timeoutSec: v.number(),
       aiVerify: v.boolean(),
       maxAttempts: v.number(),
-      whatsappGroupLink: v.union(v.string(), v.null()),
-      completionMessage: localizedStringValidator,
-      eventPdfUrl: v.union(v.string(), v.null()),
     }),
     v.null(),
   ),
@@ -155,25 +161,13 @@ export const getPublicForm = query({
             timeoutSec: s.payment.timeoutSec,
             aiVerify: s.payment.aiVerify,
             maxAttempts: s.payment.maxAttempts,
-            whatsappGroupLink:
-              s.whatsappGroupLink ?? s.payment.whatsappGroupLink ?? null,
-            completionMessage: s.completionMessage ?? s.payment.completionMessage,
-            eventPdfUrl: (s.eventPdfStorageId ?? s.payment.eventPdfStorageId)
-              ? await ctx.storage.getUrl(
-                  (s.eventPdfStorageId ?? s.payment.eventPdfStorageId) as Id<"_storage">,
-                )
-              : null,
           }
         : null,
       hasAssignment: Boolean(s.assignment),
-      completionMessage:
-        s.completionMessage ?? s.payment?.completionMessage ?? null,
-      whatsappGroupLink:
-        s.whatsappGroupLink ?? s.payment?.whatsappGroupLink ?? null,
-      eventPdfUrl: (s.eventPdfStorageId ?? s.payment?.eventPdfStorageId)
-        ? await ctx.storage.getUrl(
-            (s.eventPdfStorageId ?? s.payment?.eventPdfStorageId) as Id<"_storage">,
-          )
+      completionMessage: s.completionMessage ?? null,
+      whatsappGroupLink: s.whatsappGroupLink ?? null,
+      eventPdfUrl: s.eventPdfStorageId
+        ? await ctx.storage.getUrl(s.eventPdfStorageId)
         : null,
     };
   },
@@ -276,7 +270,7 @@ export const deleteForm = mutation({
   args: { id: v.id("forms") },
   returns: v.null(),
   handler: async (ctx, { id }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, id);
     const hasRegs =
       (await ctx.db
         .query("registrations")
@@ -295,6 +289,9 @@ export const upsertForm = mutation({
   returns: v.id("forms"),
   handler: async (ctx, { id, form }) => {
     const me = await requireFormAdminOrSite(ctx);
+    if (id) {
+      await requireFormAdminForForm(ctx, id);
+    }
     const errors = validateFormDefinition(form);
     if (errors.length > 0) throw new Error(errors.join("; "));
     const clash = await ctx.db
@@ -318,50 +315,26 @@ export const upsertForm = mutation({
 
     const now = Date.now();
     if (id) {
-      // Structural edits (step/field shape, doc/payment presence) while
-      // registrations are in flight reinterpret their currentStepIndex
-      // against the new definition and corrupt them. Block those edits
-      // until the queue drains; cosmetic edits stay allowed.
-      const existing = await ctx.db.get("forms", id);
-      if (existing) {
-        const signature = (f: typeof form) =>
-          JSON.stringify({
-            steps: f.steps.map((s) => ({
-              title: s.title.id,
-              fields: s.fields.map((fld) => [fld.key, fld.type, fld.required]),
-            })),
-            doc: Boolean(f.settings.documentVerification),
-            pay: Boolean(f.settings.payment),
-          });
-        if (signature(existing) !== signature(form)) {
-          const inFlight = (
-            await ctx.db
-              .query("registrations")
-              .withIndex("by_form_created", (q) => q.eq("formId", id))
-              .take(500)
-          ).filter(
-            (r) =>
-              r.status === "in_progress" ||
-              r.status === "awaiting_document" ||
-              r.status === "awaiting_payment_online" ||
-              r.status === "awaiting_payment_offline",
-          );
-          if (inFlight.length > 0) {
-            throw new Error(
-              "This form has registrations in progress. Archive new submissions first or wait for them to finish before restructuring steps.",
-            );
-          }
-        }
-      }
       await ctx.db.patch(id, { ...form, updatedAt: now });
       return id;
     }
-    return await ctx.db.insert("forms", {
+    const formId = await ctx.db.insert("forms", {
       ...form,
       createdBy: me._id,
       createdAt: now,
       updatedAt: now,
     });
+    // A form_admin creator owns the new form; site_admin creates stay
+    // unassigned (site bypass) unless assigned explicitly later.
+    if (me.role === "form_admin") {
+      await ctx.db.insert("formAdmins", {
+        formId,
+        userId: me._id,
+        createdBy: me._id,
+        createdAt: now,
+      });
+    }
+    return formId;
   },
 });
 
@@ -372,7 +345,7 @@ export const setFormStatus = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { id, status }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, id);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     return null;
   },

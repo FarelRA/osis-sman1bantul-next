@@ -28,7 +28,6 @@ const advancedSettings = {
     timeoutSec: 7200,
     aiVerify: true,
     maxAttempts: 2,
-    completionMessage: { id: "Selesai" },
   },
 };
 

@@ -1111,6 +1111,9 @@ function SettingsSection({
       </FormSection>
 
       <PaymentSection form={form} setForm={setForm} />
+      {isSiteAdmin && selectedId !== "new" && selectedId !== null ? (
+        <FormAdminsSection formId={selectedId} />
+      ) : null}
       <CompletionSection form={form} setForm={setForm} isSiteAdmin={isSiteAdmin} formId={selectedId !== "new" && selectedId !== null ? selectedId : undefined} />
       <AssignmentSection form={form} setForm={setForm} />
     </div>
@@ -1168,7 +1171,6 @@ function PaymentSection({
             <TextField id="pay-fee" label={t("feeIdr")} type="number" value={String(payment.feeIDR)} onChange={(v) => setPayment({ feeIDR: Number(v) || 0 })} />
             <TextField id="pay-timeout" label={t("timeoutSec")} type="number" value={String(payment.timeoutSec)} onChange={(v) => setPayment({ timeoutSec: Number(v) || 0 })} />
             <TextField id="pay-attempts" label={t("maxAttempts")} type="number" value={String(payment.maxAttempts)} onChange={(v) => setPayment({ maxAttempts: Number(v) || 1 })} />
-            <TextField id="pay-wa" label={t("whatsappGroupLink")} value={payment.whatsappGroupLink ?? ""} onChange={(v) => setPayment({ whatsappGroupLink: v || undefined })} />
           </div>
           <SwitchField id="pay-online" label={t("onlineTransfer")} checked={payment.onlineEnabled} onCheckedChange={(v) => setPayment({ onlineEnabled: v })} />
           <SwitchField id="pay-offline" label={t("offlinePayment")} checked={payment.offlineEnabled} onCheckedChange={(v) => setPayment({ offlineEnabled: v })} />
@@ -1222,8 +1224,8 @@ function CompletionSection({
   const s = form.settings;
   const setSettings = (patch: Partial<FormSettings>) =>
     setForm((f) => ({ ...f, settings: { ...f.settings, ...patch } }));
-  const completion = s.completionMessage ?? s.payment?.completionMessage ?? { id: "" };
-  const pdfStorageId = s.eventPdfStorageId ?? s.payment?.eventPdfStorageId;
+  const completion = s.completionMessage ?? { id: "" };
+  const pdfStorageId = s.eventPdfStorageId;
   const pdfUrl = useQuery(
     api.media.formPdfUrl,
     formId && pdfStorageId ? { formId } : "skip",
@@ -1235,7 +1237,7 @@ function CompletionSection({
         <TextareaField id="complete-id" label={`${t("completionMessage")} (ID)`} value={completion.id} onChange={(v) => setSettings({ completionMessage: { ...completion, id: v } })} />
         <TextareaField id="complete-en" label={`${t("completionMessage")} (EN)`} value={completion.en ?? ""} onChange={(v) => setSettings({ completionMessage: { ...completion, en: v } })} />
       </div>
-      <TextField id="complete-wa" label={t("whatsappGroupLink")} value={s.whatsappGroupLink ?? s.payment?.whatsappGroupLink ?? ""} onChange={(v) => setSettings({ whatsappGroupLink: v || undefined })} />
+      <TextField id="complete-wa" label={t("whatsappGroupLink")} value={s.whatsappGroupLink ?? ""} onChange={(v) => setSettings({ whatsappGroupLink: v || undefined })} />
       <div className="space-y-2">
         <Label>{t("eventPdf")}</Label>
         <div className="flex flex-wrap items-center gap-2">
@@ -1403,6 +1405,77 @@ function AssignmentSection({
           ) : null}
         </div>
       ) : null}
+    </FormSection>
+  );
+}
+
+function FormAdminsSection({ formId }: { formId: Id<"forms"> }) {
+  const t = useTranslations("Forms");
+  const common = useTranslations("Common");
+  const assigned = useQuery(api.users.listFormAdmins, { formId });
+  const candidates = useQuery(api.users.listFormAdminCandidates);
+  const assign = useMutation(api.users.assignFormAdmin);
+  const remove = useMutation(api.users.removeFormAdmin);
+  const [candidateId, setCandidateId] = useState("");
+  return (
+    <FormSection title={t("formAdmins")}>
+      {assigned === undefined ? (
+        <p className="text-sm text-muted-foreground">{common("loading")}</p>
+      ) : assigned.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("noFormAdmins")}</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {assigned.map((a) => (
+            <li key={a._id} className="flex items-center justify-between rounded-lg border px-3 py-2">
+              <span>{a.name ?? a.email ?? String(a.userId)}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await remove({ id: a._id });
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Failed");
+                  }
+                }}
+              >
+                {common("delete")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <Select value={candidateId} onValueChange={setCandidateId}>
+          <SelectTrigger aria-label={t("assignFormAdmin")} className="max-w-xs flex-1">
+            <SelectValue placeholder={t("assignFormAdmin")} />
+          </SelectTrigger>
+          <SelectContent>
+            {(candidates ?? []).map((u) => (
+              <SelectItem key={u._id} value={u._id}>
+                {u.name ?? u.email ?? u._id} ({u.role})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!candidateId}
+          onClick={async () => {
+            try {
+              await assign({ formId, userId: candidateId as Id<"users"> });
+              setCandidateId("");
+              toast.success(common("save"));
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Failed");
+            }
+          }}
+        >
+          {t("assignFormAdmin")}
+        </Button>
+      </div>
     </FormSection>
   );
 }

@@ -25,8 +25,16 @@ import { ConfirmDeleteButton } from "@/features/dashboard/fields";
 
 export function AnalyticsDashboard() {
   const t = useTranslations("Admin");
-  const [rangeDays, setRangeDays] = useState(7);
-  const stats = useQuery(api.analytics.getDashboardStats, { rangeDays });
+  const [rangeValue, setRangeValue] = useState("7");
+  const stats = useQuery(
+    api.analytics.getDashboardStats,
+    rangeValue === "12h"
+      ? { rangeHours: 12 }
+      : rangeValue === "24h"
+        ? { rangeHours: 24 }
+        : { rangeDays: Number(rangeValue) },
+  );
+  const recentVisits = useQuery(api.analytics.listRecentVisits, { limit: 50 });
   const clearViews = useMutation(api.analytics.clearPageViews);
 
   if (stats === undefined) {
@@ -40,9 +48,11 @@ export function AnalyticsDashboard() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{t("analytics")}</h1>
         <span className="ml-auto flex items-center gap-2">
-          <Select value={String(rangeDays)} onValueChange={(v) => setRangeDays(Number(v))}>
+          <Select value={rangeValue} onValueChange={setRangeValue}>
             <SelectTrigger aria-label={t("viewsSeries")} className="w-36"><SelectValue /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="12h">{t("range12Hours")}</SelectItem>
+              <SelectItem value="24h">{t("range24Hours")}</SelectItem>
               <SelectItem value="7">{t("range7Days")}</SelectItem>
               <SelectItem value="30">{t("range30Days")}</SelectItem>
               <SelectItem value="90">{t("range90Days")}</SelectItem>
@@ -72,6 +82,7 @@ export function AnalyticsDashboard() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label={t("viewsToday")} value={stats.viewsToday} />
+        <StatCard label={t("uniqueVisitors")} value={stats.uniqueVisitors} />
         <StatCard label={t("registrationsToday")} value={stats.registrationsToday} />
         <StatCard label={t("pendingVerification")} value={stats.pendingVerification} />
         <StatCard label={t("upcomingEvents")} value={stats.upcomingEvents} />
@@ -113,6 +124,43 @@ export function AnalyticsDashboard() {
                   <TableRow key={p.path}>
                     <TableCell className="font-mono text-xs">{p.path}</TableCell>
                     <TableCell className="text-right tabular-nums">{p.count}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+      {stats.truncated ? (
+        <p role="status" className="text-xs text-amber-600 dark:text-amber-400">
+          {t("analyticsTruncated")}
+        </p>
+      ) : null}
+
+      <Card>
+        <CardHeader><CardTitle>{t("recentVisits")}</CardTitle></CardHeader>
+        <CardContent>
+          {recentVisits === undefined ? (
+            <p className="text-sm text-muted-foreground">{t("loading")}</p>
+          ) : recentVisits.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("noDataYet")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("path")}</TableHead>
+                  <TableHead>IP</TableHead>
+                  <TableHead>User agent</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recentVisits.map((v, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-mono text-xs">
+                      {v.day} {v.hour ?? ""} {v.path}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{v.ip ?? "-"}</TableCell>
+                    <TableCell className="max-w-xs truncate text-xs">{v.userAgent ?? "-"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

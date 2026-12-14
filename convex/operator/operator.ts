@@ -12,6 +12,8 @@ import {
 import { normalizeValueForIndex } from "../lib/formValidation";
 import { consume } from "../lib/rateLimits";
 import { getStorageMetadata, storageReferenceCount } from "../lib/storage";
+import { countsTowardQuota } from "../lib/registrationMachine";
+import { adjustCountedQuota } from "../lib/formQuotaCounters";
 import {
   operatorActionValidator,
   registrationStatusValidator,
@@ -252,13 +254,21 @@ export const searchParticipants = query({
         if (reg) matched.set(String(reg._id), reg);
       }
     }
-    // Fallback substring scan over identity (bounded).
+    // Fallback substring scan over identity and all values. Paginated
+    // so large forms do not silently truncate at the old 5000 cap.
     if (matched.size < 20) {
-      const all = await ctx.db
-        .query("registrations")
-        .withIndex("by_form_created", (qq) => qq.eq("formId", form._id))
-        .order("desc")
-        .take(5000);
+      const all: Array<Doc<"registrations">> = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 20 && all.length < 5000; page += 1) {
+        const result = await ctx.db
+          .query("registrations")
+          .withIndex("by_form_created", (qq) => qq.eq("formId", form._id))
+          .order("desc")
+          .paginate({ numItems: 500, cursor });
+        all.push(...result.page);
+        cursor = result.continueCursor;
+        if (result.isDone) break;
+      }
       for (const reg of all) {
         const dataText = Object.values(reg.data)
           .flatMap((v) => (Array.isArray(v) ? v : [v]))
@@ -380,7 +390,7 @@ async function loadRegForOperator(
     if (
       access.staff &&
       !access.isLead &&
-      access.staff.allowedLocationIds.length > 0 &&
+      !access.staff.allStations &&
       !access.staff.allowedLocationIds.includes(stationId)
     ) {
       throw new ConvexError({
@@ -476,7 +486,7 @@ export const setLocation = mutation({
       if (
         access.staff &&
         !access.isLead &&
-        access.staff.allowedLocationIds.length > 0 &&
+        !access.staff.allStations &&
         !access.staff.allowedLocationIds.includes(locationId)
       ) {
         throw new ConvexError({ code: "FORBIDDEN", message: "Location not allowed for this operator" });
@@ -548,9 +558,10 @@ export const denyPayment = mutation({
     if (reg.status !== "awaiting_payment_online" && reg.status !== "awaiting_payment_offline") {
       throw new Error("Only pending payments can be denied");
     }
-    // Denial rejects the proof, not the registration: the registrant stays
-    // awaiting payment and can upload a correct proof. The rejected blob
-    // is deleted so it cannot linger as an orphan.
+    // Owner decision 2026-12-15: door denial is terminal rejection of
+    // the registration (old scanner parity). The proof blob is deleted
+    // only when solely referenced; the note lands on reviewerNote and
+    // the registration can be reopened by an admin via status correction.
     if (reg.paymentProofStorageId) {
       const refs = await storageReferenceCount(ctx, reg.paymentProofStorageId, {
         excludeUploadIntents: true,
@@ -563,18 +574,24 @@ export const denyPayment = mutation({
         await ctx.storage.delete(reg.paymentProofStorageId).catch(() => undefined);
       }
     }
+    if (countsTowardQuota(reg)) {
+      await adjustCountedQuota(ctx, reg.formId, -1);
+    }
     await ctx.db.patch(reg._id, {
-      // An omitted note preserves any existing reviewer note.
+      status: "rejected",
+      completedAt: Date.now(),
+      expiresAt: undefined,
+      expiryJobId: undefined,
       ...(note !== undefined ? { reviewerNote: note } : {}),
       paymentProofStorageId: undefined,
       updatedAt: Date.now(),
     });
     await appendRegistrationEvent(ctx, reg, {
-      type: "note",
+      type: "rejected",
       actorKind: "operator",
       actorId: access.profile._id,
       fromStatus: reg.status,
-      toStatus: reg.status,
+      toStatus: "rejected",
       detail: note ? `payment denied: ${note}` : "payment denied",
     });
     await logOperatorEvent(ctx, reg, access, "payment_denied", stationId, note);
@@ -811,6 +828,7 @@ export const listStaff = query({
       role: v.union(v.literal("operator"), v.literal("lead")),
       allowedActions: v.array(operatorActionValidator),
       allowedLocationIds: v.array(v.id("formLocations")),
+      allStations: v.optional(v.boolean()),
       active: v.boolean(),
       name: v.union(v.string(), v.null()),
       email: v.union(v.string(), v.null()),
@@ -835,6 +853,7 @@ export const listStaff = query({
         role: r.role,
         allowedActions: r.allowedActions,
         allowedLocationIds: r.allowedLocationIds,
+        allStations: r.allStations,
         active: r.active,
         name: user?.name ?? null,
         email,
@@ -852,6 +871,7 @@ export const upsertStaff = mutation({
     role: v.union(v.literal("operator"), v.literal("lead")),
     allowedActions: v.array(operatorActionValidator),
     allowedLocationIds: v.array(v.id("formLocations")),
+    allStations: v.optional(v.boolean()),
     active: v.optional(v.boolean()),
   },
   returns: v.id("formStaff"),
@@ -876,6 +896,7 @@ export const upsertStaff = mutation({
       role: args.role,
       allowedActions: args.allowedActions,
       allowedLocationIds: args.allowedLocationIds,
+      allStations: args.allStations ?? false,
       active: args.active ?? true,
     };
     if (args.id) {
@@ -936,6 +957,7 @@ export const inviteOperator = mutation({
     staffRole: v.union(v.literal("operator"), v.literal("lead")),
     allowedActions: v.array(operatorActionValidator),
     allowedLocationIds: v.array(v.id("formLocations")),
+    allStations: v.optional(v.boolean()),
   },
   returns: v.id("invites"),
   handler: async (ctx, args) => {
@@ -969,6 +991,7 @@ export const inviteOperator = mutation({
       operatorStaffRole: args.staffRole,
       operatorAllowedActions: args.allowedActions,
       operatorAllowedLocationIds: args.allowedLocationIds,
+      operatorAllStations: args.allStations ?? false,
       createdBy: access.profile._id,
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
@@ -978,6 +1001,91 @@ export const inviteOperator = mutation({
       locale: access.profile.preferredLocale,
     });
     return inviteId;
+  },
+});
+
+/**
+ * Bulk operator invites: one assignment payload applied to many emails.
+ * Each invite is created and mailed independently; per-email failures
+ * (invalid address, duplicate active invite) are reported, not fatal.
+ * Capped at 100 emails per call.
+ */
+export const bulkInviteOperators = mutation({
+  args: {
+    formId: v.id("forms"),
+    emails: v.array(v.string()),
+    staffRole: v.union(v.literal("operator"), v.literal("lead")),
+    allowedActions: v.array(operatorActionValidator),
+    allowedLocationIds: v.array(v.id("formLocations")),
+    allStations: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    created: v.array(v.id("invites")),
+    failed: v.array(v.object({ email: v.string(), reason: v.string() })),
+  }),
+  handler: async (ctx, args) => {
+    const access = await requireStaffManager(ctx, args.formId);
+    if (args.emails.length > 100) {
+      throw new Error("At most 100 emails per bulk invite");
+    }
+    for (const locationId of args.allowedLocationIds) {
+      const loc = await ctx.db.get("formLocations", locationId);
+      if (!loc || loc.formId !== args.formId) {
+        throw new Error("Allowed location does not belong to this form");
+      }
+    }
+    const created: Array<Id<"invites">> = [];
+    const failed: Array<{ email: string; reason: string }> = [];
+    const seen = new Set<string>();
+    for (const raw of args.emails) {
+      const email = raw.trim().toLowerCase();
+      if (!email) continue;
+      if (seen.has(email)) {
+        failed.push({ email, reason: "duplicate in list" });
+        continue;
+      }
+      seen.add(email);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        failed.push({ email, reason: "invalid email" });
+        continue;
+      }
+      const existing = (
+        await ctx.db
+          .query("invites")
+          .withIndex("by_email", (q) => q.eq("email", email))
+          .collect()
+      ).filter((r) => r.acceptedAt === undefined);
+      let blocked = false;
+      for (const inv of existing) {
+        if (inv.expiresAt > Date.now()) {
+          blocked = true;
+          break;
+        }
+        await ctx.db.delete(inv._id);
+      }
+      if (blocked) {
+        failed.push({ email, reason: "active invite already exists" });
+        continue;
+      }
+      const inviteId = await ctx.db.insert("invites", {
+        email,
+        role: "operator",
+        operatorFormId: args.formId,
+        operatorStaffRole: args.staffRole,
+        operatorAllowedActions: args.allowedActions,
+        operatorAllowedLocationIds: args.allowedLocationIds,
+        operatorAllStations: args.allStations ?? false,
+        createdBy: access.profile._id,
+        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      });
+      created.push(inviteId);
+      await ctx.scheduler.runAfter(0, internal.email.sendInviteEmail, {
+        to: email,
+        role: "operator",
+        locale: access.profile.preferredLocale,
+      });
+    }
+    return { created, failed };
   },
 });
 
@@ -1175,6 +1283,7 @@ export const myStaff = query({
       merchEnabled: v.boolean(),
       allowedActions: v.array(operatorActionValidator),
       allowedLocationIds: v.array(v.id("formLocations")),
+      allStations: v.boolean(),
     }),
     v.null(),
   ),
@@ -1194,6 +1303,7 @@ export const myStaff = query({
         "location",
       ],
       allowedLocationIds: access.staff?.allowedLocationIds ?? [],
+      allStations: access.staff === null || access.staff.allStations === true,
     };
   },
 });

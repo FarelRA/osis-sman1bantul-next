@@ -9,12 +9,20 @@ const mocks = vi.hoisted(() => ({
   clearViews: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  recent: { current: [] as unknown },
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: () => mocks.stats.current,
-  useMutation: () => mocks.clearViews,
-}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useQuery: (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "analytics:listRecentVisits") return mocks.recent.current;
+      return mocks.stats.current;
+    },
+    useMutation: () => mocks.clearViews,
+  };
+});
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 vi.mock("@/components/ui/select", async () => await import("@/test/selectMock"));
 
@@ -41,6 +49,8 @@ function renderAnalytics() {
 
 const stats = {
   viewsToday: 42,
+  uniqueVisitors: 17,
+  truncated: false,
   series: [
     { day: "2026-12-06", count: 10 },
     { day: "2026-12-07", count: 20 },
@@ -89,7 +99,7 @@ describe("AnalyticsDashboard", () => {
   it("empty top paths shows the localized no-data note", () => {
     mocks.stats.current = { ...stats, topPaths: [] };
     renderAnalytics();
-    expect(screen.getByText(idMessages.Admin.noDataYet)).toBeInTheDocument();
+    expect(screen.getAllByText(idMessages.Admin.noDataYet).length).toBeGreaterThan(0);
   });
 
   it("all-zero week still renders bars at 0% without dividing by zero", () => {

@@ -50,3 +50,37 @@ export async function requireClaim(
   }
   return reg;
 }
+
+/**
+ * Server-side claim cookie (owner decision 2026-12-15): value is
+ * `code.claimToken.mac` where mac = SHA-256(claimTokenHash:code:token)
+ * truncated. The Next.js server sets it httpOnly after start/redeem
+ * and reads it back to seed the wizard; Convex verifies the mac
+ * against the current claim hash, so claim rotation (restore redeem)
+ * invalidates outstanding cookies automatically. The token inside
+ * the cookie is never trusted without the mac check.
+ */
+export async function claimCookieValue(
+  code: string,
+  claimToken: string,
+  claimTokenHash: string,
+): Promise<string> {
+  const mac = await hashToken(`${claimTokenHash}:${code}:${claimToken}`);
+  return `${code}.${claimToken}.${mac.slice(0, 32)}`;
+}
+
+export async function verifyClaimCookie(
+  ctx: Ctx,
+  cookieValue: string | undefined,
+): Promise<{ code: string; claimToken: string } | null> {
+  if (!cookieValue) return null;
+  const parts = cookieValue.split(".");
+  if (parts.length !== 3) return null;
+  const [code, claimToken, mac] = parts as [string, string, string];
+  const reg = await getRegistrationByCode(ctx, code);
+  if (!reg) return null;
+  const expected = (await claimCookieValue(code, claimToken, reg.claimTokenHash)).split(".")[2];
+  if (!expected || mac !== expected) return null;
+  if ((await hashToken(claimToken)) !== reg.claimTokenHash) return null;
+  return { code, claimToken };
+}

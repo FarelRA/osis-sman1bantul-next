@@ -190,7 +190,6 @@ describe("getPublicForm", () => {
             timeoutSec: 7200,
             aiVerify: false,
             maxAttempts: 2,
-            completionMessage: { id: "Selesai" },
           },
         } as never,
       },
@@ -333,11 +332,10 @@ describe("getPublicForm", () => {
             timeoutSec: 3600,
             aiVerify: true,
             maxAttempts: 4,
-            whatsappGroupLink: "https://chat.whatsapp.com/x",
-            completionMessage: { id: "Selesai" },
-            eventPdfStorageId: pdfId,
           },
           assignment: { classes: [{ name: "A", max: 10 }], gates: [{ name: "G", max: 10 }] },
+          whatsappGroupLink: "https://chat.whatsapp.com/x",
+          eventPdfStorageId: pdfId,
         },
       },
     });
@@ -355,8 +353,8 @@ describe("getPublicForm", () => {
       { bankName: "BNI", accountNumber: "123", accountHolder: "OSIS" },
     ]);
     expect(pub?.payment?.offline?.location).toBe("Lobi");
-    expect(pub?.payment?.whatsappGroupLink).toBe("https://chat.whatsapp.com/x");
-    expect(typeof pub?.payment?.eventPdfUrl).toBe("string");
+    expect(pub?.whatsappGroupLink).toBe("https://chat.whatsapp.com/x");
+    expect(typeof pub?.eventPdfUrl).toBe("string");
     expect(pub?.hasAssignment).toBe(true);
     const serialized = JSON.stringify(pub);
     expect(serialized).not.toContain("eventPdfStorageId");
@@ -481,37 +479,5 @@ describe("event context locale matching", () => {
       refId: "summit",
     });
     expect(byEn?.slug).toBe("join-puncak");
-  });
-});
-
-describe("structural edit guard", () => {
-  it("blocks step restructuring while registrations are in flight", async () => {
-    const t = setupAuthTest();
-    const admin = await asRole(t, "sa@example.com", "site_admin");
-    const formId = await admin.mutation(api.forms.forms.upsertForm, {
-      form: validForm,
-    });
-    await insertRegistration(t, formId, "in_progress", "REG-STRUCT01");
-    const restructured = {
-      ...validForm,
-      steps: [
-        ...validForm.steps,
-        {
-          id: "step-2",
-          title: { id: "Extra" },
-          fields: [
-            { id: "f9", key: "city", label: { id: "Kota" }, type: "text" as const, required: false },
-          ],
-        },
-      ],
-    };
-    await expect(
-      admin.mutation(api.forms.forms.upsertForm, { id: formId, form: restructured }),
-    ).rejects.toThrow(/registrations in progress/);
-    // Cosmetic edits (title) still pass.
-    await admin.mutation(api.forms.forms.upsertForm, {
-      id: formId,
-      form: { ...validForm, title: { id: "Judul Baru" } },
-    });
   });
 });

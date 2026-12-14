@@ -156,6 +156,7 @@ export const claimRole = mutation({
           role: invite.operatorStaffRole ?? "operator",
           allowedActions: invite.operatorAllowedActions ?? [],
           allowedLocationIds: invite.operatorAllowedLocationIds ?? [],
+          allStations: invite.operatorAllStations ?? false,
           active: true,
         };
         if (existing === null) {
@@ -382,11 +383,12 @@ export const createInvite = mutation({
     operatorStaffRole: v.optional(v.union(v.literal("operator"), v.literal("lead"))),
     operatorAllowedActions: v.optional(v.array(operatorActionValidator)),
     operatorAllowedLocationIds: v.optional(v.array(v.id("formLocations"))),
+    operatorAllStations: v.optional(v.boolean()),
   },
   returns: v.id("invites"),
   handler: async (
     ctx,
-    { email, role, operatorFormId, operatorStaffRole, operatorAllowedActions, operatorAllowedLocationIds },
+    { email, role, operatorFormId, operatorStaffRole, operatorAllowedActions, operatorAllowedLocationIds, operatorAllStations },
   ) => {
     const me = await requireSiteAdmin(ctx);
     const normalized = normalizeEmail(email);
@@ -426,6 +428,8 @@ export const createInvite = mutation({
         role === "operator" ? operatorAllowedActions : undefined,
       operatorAllowedLocationIds:
         role === "operator" ? operatorAllowedLocationIds : undefined,
+      operatorAllStations:
+        role === "operator" ? (operatorAllStations ?? false) : undefined,
       createdBy: me._id,
       expiresAt: Date.now() + 30 * DAY_MS,
     });
@@ -499,5 +503,104 @@ export const revokeInvite = mutation({
     await requireSiteAdmin(ctx);
     await ctx.db.delete(inviteId);
     return null;
+  },
+});
+
+/** Form admins assigned to one form (site admins only manage assignments). */
+export const listFormAdmins = query({
+  args: { formId: v.id("forms") },
+  returns: v.array(
+    v.object({
+      _id: v.id("formAdmins"),
+      userId: v.id("users"),
+      name: v.union(v.string(), v.null()),
+      email: v.union(v.string(), v.null()),
+    }),
+  ),
+  handler: async (ctx, { formId }) => {
+    await requireSiteAdmin(ctx);
+    const rows = await ctx.db
+      .query("formAdmins")
+      .withIndex("by_form_user", (q) => q.eq("formId", formId))
+      .take(200);
+    const out = [];
+    for (const r of rows) {
+      const user = await ctx.db.get("users", r.userId);
+      out.push({
+        _id: r._id,
+        userId: r.userId,
+        name: user?.name ?? null,
+        email: await primaryEmail(ctx, r.userId),
+      });
+    }
+    return out;
+  },
+});
+
+/** Assign a form_admin (or pending user being promoted) to one form. */
+export const assignFormAdmin = mutation({
+  args: { formId: v.id("forms"), userId: v.id("users") },
+  returns: v.id("formAdmins"),
+  handler: async (ctx, { formId, userId }) => {
+    const me = await requireSiteAdmin(ctx);
+    if ((await ctx.db.get("forms", formId)) === null) {
+      throw new Error("Form not found");
+    }
+    const user = await ctx.db.get("users", userId);
+    if (!user) throw new Error("User not found");
+    if (user.role === "pending") {
+      await ctx.db.patch(userId, { role: "form_admin" });
+    } else if (user.role !== "form_admin") {
+      throw new Error("User must be a form admin or pending account");
+    }
+    const existing = await ctx.db
+      .query("formAdmins")
+      .withIndex("by_form_user", (q) => q.eq("formId", formId).eq("userId", userId))
+      .unique();
+    if (existing) return existing._id;
+    return await ctx.db.insert("formAdmins", {
+      formId,
+      userId,
+      createdBy: me._id,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+export const removeFormAdmin = mutation({
+  args: { id: v.id("formAdmins") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    await requireSiteAdmin(ctx);
+    await ctx.db.delete(id);
+    return null;
+  },
+});
+
+/** Users eligible for form-admin assignment (form_admin or pending). */
+export const listFormAdminCandidates = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      _id: v.id("users"),
+      name: v.optional(v.string()),
+      email: v.union(v.string(), v.null()),
+      role: roleValidator,
+    }),
+  ),
+  handler: async (ctx) => {
+    await requireSiteAdmin(ctx);
+    const rows = await ctx.db.query("users").take(500);
+    const out = [];
+    for (const u of rows) {
+      if (u.role !== "form_admin" && u.role !== "pending") continue;
+      out.push({
+        _id: u._id,
+        name: u.name,
+        email: await primaryEmail(ctx, u._id),
+        role: u.role,
+      });
+    }
+    return out;
   },
 });

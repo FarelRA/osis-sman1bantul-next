@@ -2,11 +2,13 @@ import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "../schema";
 import {
+  claimCookieValue,
   getRegistrationByCode,
   hashToken,
   newRawToken,
   newRegistrationCode,
   requireClaim,
+  verifyClaimCookie,
 } from "./claims";
 import type { Ctx } from "./authz";
 
@@ -104,5 +106,22 @@ describe("requireClaim via convex-test", () => {
       getRegistrationByCode(ctx as unknown as Ctx, "REG-ZZZZZZZZZZ"),
     );
     expect(found).toBeNull();
+  });
+});
+
+describe("claim cookie", () => {
+  it("round-trips and rejects tampered values", async () => {
+    const { t, registrationId } = await setup();
+    const reg = await t.run(async (ctx) => ctx.db.get("registrations", registrationId));
+    if (!reg) throw new Error("seed missing");
+    const cookie = await claimCookieValue(reg.code, "good-token", reg.claimTokenHash);
+    const verified = await t.run(async (ctx) => verifyClaimCookie(ctx, cookie));
+    expect(verified).toEqual({ code: reg.code, claimToken: "good-token" });
+    const tampered = cookie.replace("good-token", "token-999");
+    expect(
+      await t.run(async (ctx) => verifyClaimCookie(ctx, tampered)),
+    ).toBeNull();
+    expect(await t.run(async (ctx) => verifyClaimCookie(ctx, undefined))).toBeNull();
+    expect(await t.run(async (ctx) => verifyClaimCookie(ctx, "junk"))).toBeNull();
   });
 });

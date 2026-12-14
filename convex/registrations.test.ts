@@ -288,7 +288,6 @@ describe("registration engine (public flow)", () => {
           timeoutSec: 7200,
           aiVerify: false,
           maxAttempts: 2,
-          completionMessage: { id: "Selesai" },
         },
       },
     });

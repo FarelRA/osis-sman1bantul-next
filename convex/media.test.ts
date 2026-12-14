@@ -137,9 +137,8 @@ describe("media library", () => {
               timeoutSec: 7200,
               aiVerify: false,
               maxAttempts: 2,
-              completionMessage: { id: "Selesai" },
-              eventPdfStorageId: pdfId,
             },
+            eventPdfStorageId: pdfId,
           } as never,
           createdBy: me!._id as never,
           createdAt: now,
@@ -301,10 +300,10 @@ describe("storage reference scanning", () => {
           uniqueFieldKeys: [],
           identityFieldKeys: { name: "full_name" },
           stepTimeoutSec: 900,
+          eventPdfStorageId: sid,
           payment: {
             feeIDR: 1, onlineEnabled: true, offlineEnabled: false, accounts: [],
             timeoutSec: 1, aiVerify: false, maxAttempts: 1,
-            completionMessage: { id: "ok" }, eventPdfStorageId: sid,
           },
         } as never,
         createdBy: me._id,
@@ -399,7 +398,6 @@ describe("media reaudit hardening", () => {
             timeoutSec: 7200,
             aiVerify: false,
             maxAttempts: 2,
-            completionMessage: { id: "Selesai" },
           },
         },
         createdBy: me!._id,
@@ -408,6 +406,15 @@ describe("media reaudit hardening", () => {
       }),
     );
     const formAdmin = await signInAsRole(t, "fa2@example.com", "form_admin");
+    const faMe = await formAdmin.query(api.users.getMe, {});
+    await t.run(async (ctx) => {
+      await ctx.db.insert("formAdmins", {
+        formId,
+        userId: faMe!._id,
+        createdBy: me!._id,
+        createdAt: Date.now(),
+      });
+    });
     const url = await formAdmin.mutation(api.media.generateFormPdfUploadUrl, { formId });
     expect(typeof url).toBe("string");
     const storageId = await t.run(async (ctx) =>

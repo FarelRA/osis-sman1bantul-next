@@ -111,11 +111,9 @@ function paymentForm(overrides: Partial<NonNullable<PublicForm["payment"]>> = {}
       timeoutSec: 7200,
       aiVerify: true,
       maxAttempts: 2,
-      whatsappGroupLink: null,
-      completionMessage: { id: "Pendaftaran selesai" },
-      eventPdfUrl: null,
       ...overrides,
     },
+    completionMessage: { id: "Pendaftaran selesai" },
   });
 }
 
@@ -749,12 +747,11 @@ describe("Wizard completion and terminal statuses", () => {
   it("verified shows QR code, code, assignment, message, and conditional links", () => {
     seedClaim();
     mocks.getMine.current = completeMine({ assignedClass: "XII-A", assignedGate: "Utara" });
-    const { container } = renderWizard(
-      paymentForm({
-        whatsappGroupLink: "https://chat.whatsapp.com/grup",
-        eventPdfUrl: "https://files.example/acara.pdf",
-      }),
-    );
+    const { container } = renderWizard({
+      ...paymentForm(),
+      whatsappGroupLink: "https://chat.whatsapp.com/grup",
+      eventPdfUrl: "https://files.example/acara.pdf",
+    });
     expect(screen.getByText(idMessages.Register.verified)).toBeInTheDocument();
     expect(screen.getAllByText(claim.code).length).toBeGreaterThan(0);
     expect(screen.getByText(/XII-A/)).toBeInTheDocument();

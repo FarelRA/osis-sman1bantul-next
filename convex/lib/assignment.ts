@@ -79,6 +79,17 @@ export async function countForQuota(
   formId: Id<"forms">,
   limit = 5000,
 ): Promise<number> {
+  // Fast path: denormalized counter when a row exists. Callers that
+  // only compare against quota get the capped value either way.
+  const counterRow = await ctx.db
+    .query("quotaCounters")
+    .withIndex("by_form", (q) => q.eq("formId", formId))
+    .unique();
+  if (counterRow) {
+    return limit >= 5000
+      ? counterRow.counted
+      : Math.min(counterRow.counted, Math.max(1, limit));
+  }
   const cap = Math.max(1, Math.min(limit, 5000));
   let total = 0;
   for (const status of [

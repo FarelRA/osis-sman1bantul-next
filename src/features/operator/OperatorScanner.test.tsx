@@ -95,7 +95,7 @@ const leadStaff = {
   isAdminScope: true,
   isLead: true,
   allowedActions: ["check_in", "payment", "merch", "location"],
-  allowedLocationIds: [] as string[],
+  allowedLocationIds: [] as string[], allStations: true,
 };
 
 beforeEach(() => {
@@ -182,7 +182,7 @@ describe("OperatorScanner", () => {
   });
 
   it("disables action buttons the operator is not allowed to perform", () => {
-    mocks.staff.current = { isLead: false, allowedActions: ["merch"], allowedLocationIds: [] };
+    mocks.staff.current = { isLead: false, allowedActions: ["merch"], allowedLocationIds: [], allStations: true };
     mocks.locations.current = [];
     mocks.lookup.current = participant;
     renderScanner();

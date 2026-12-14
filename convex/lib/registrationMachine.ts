@@ -57,10 +57,13 @@ export function expiresAtForStage(
   form: MachineForm,
   index: number,
   now: number,
+  stageEnteredAt?: number,
 ): number | null {
   const timeout = timeoutForStage(form, index);
   if (timeout === 0) return null;
-  return now + timeout * 1000;
+  // Hard cap (owner decision 2026-12-15): the deadline is anchored at
+  // stage entry. Autosaves persist data without re-arming it.
+  return (stageEnteredAt ?? now) + timeout * 1000;
 }
 
 export function statusForStage(stage: Stage): RegistrationStatus {

@@ -20,12 +20,12 @@ describe("Markdown", () => {
     expect(screen.getByRole("cell", { name: "2" })).toBeInTheDocument();
   });
 
-  it("strips raw HTML and scripts", () => {
+  it("renders admin-authored raw HTML (owner decision 2026-12-15)", () => {
     const { container } = render(
-      <Markdown>{"Aman <script>alert(1)</script> <b>berani</b> <img src=x onerror=alert(2)>"}</Markdown>,
+      <Markdown>{"Aman <b>berani</b> <img src=x alt='gambar'>"}</Markdown>,
     );
-    expect(container.querySelector("script")).toBeNull();
-    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("b")?.textContent).toBe("berani");
+    expect(container.querySelector("img")).not.toBeNull();
     expect(container.textContent).toContain("Aman");
   });
 

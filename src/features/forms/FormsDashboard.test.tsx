@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   setStatus: vi.fn(),
   uploadPdf: vi.fn(),
   deleteForm: vi.fn(),
+  formAdmins: { current: [] as unknown },
+  assignFormAdmin: vi.fn(),
+  removeFormAdmin: vi.fn(),
   generateFormPdfUrl: vi.fn(),
   setEventPdf: vi.fn(),
   toastSuccess: vi.fn(),
@@ -32,6 +35,8 @@ vi.mock("convex/react", async () => {
       if (name === "content/organizations:listAdmin") return mocks.adminOrgs.current;
       if (name === "media:getUrl") return null;
       if (name === "media:formPdfUrl") return null;
+      if (name === "users:listFormAdmins") return mocks.formAdmins.current;
+      if (name === "users:listFormAdminCandidates") return [];
       throw new Error(`unexpected query ${name}`);
     },
     useMutation: (ref: unknown) => {
@@ -41,6 +46,8 @@ vi.mock("convex/react", async () => {
       if (name === "forms/forms:deleteForm") return mocks.deleteForm;
       if (name === "media:generateFormPdfUploadUrl") return mocks.generateFormPdfUrl;
       if (name === "media:setEventPdf") return mocks.setEventPdf;
+      if (name === "users:assignFormAdmin") return mocks.assignFormAdmin;
+      if (name === "users:removeFormAdmin") return mocks.removeFormAdmin;
       throw new Error(`unexpected mutation ${name}`);
     },
   };

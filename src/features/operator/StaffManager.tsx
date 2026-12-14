@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -52,6 +53,9 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
   const upsertStaff = useMutation(api.operator.operator.upsertStaff);
   const removeStaff = useMutation(api.operator.operator.removeStaff);
   const inviteOperator = useMutation(api.operator.operator.inviteOperator);
+  const bulkInviteOperators = useMutation(api.operator.operator.bulkInviteOperators);
+  const [bulkEmails, setBulkEmails] = useState("");
+  const [inviteAllStations, setInviteAllStations] = useState(false);
   const pendingInvites = useQuery(
     api.operator.operator.listPendingInvites,
     staffScope?.isLead ? { formId } : "skip",
@@ -64,6 +68,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
   const [editActions, setEditActions] = useState<string[]>([]);
   const [editLocIds, setEditLocIds] = useState<string[]>([]);
   const [editActive, setEditActive] = useState(true);
+  const [editAllStations, setEditAllStations] = useState(false);
   const [editingLocId, setEditingLocId] = useState<string | null>(null);
   const [locEditName, setLocEditName] = useState("");
 
@@ -72,6 +77,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
   const [role, setRole] = useState<StaffRole>("operator");
   const [actions, setActions] = useState<string[]>(["check_in", "merch", "location"]);
   const [locIds, setLocIds] = useState<string[]>([]);
+  const [assignAllStations, setAssignAllStations] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<StaffRole>("operator");
   const [inviteActions, setInviteActions] = useState<string[]>([
@@ -301,6 +307,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                       setEditRole(s.role);
                       setEditActions(s.allowedActions);
                       setEditLocIds(s.allowedLocationIds);
+                      setEditAllStations(s.allStations === true);
                       setEditActive(s.active);
                     }}
                   >
@@ -333,6 +340,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                           role: editRole,
                           allowedActions: editActions as never,
                           allowedLocationIds: editLocIds as Id<"formLocations">[],
+                          allStations: editAllStations,
                           active: editActive,
                         });
                         setEditingStaffId(null);
@@ -369,7 +377,14 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                     <div className="space-y-2">
                       <Label>{t("locationsTitle")}</Label>
                       {locationCheckboxes(editLocIds, (u) => setEditLocIds(u(editLocIds)), `edit-${s._id}-loc`)}
-                      <p className="text-xs text-muted-foreground">{t("allStationsHint")}</p>
+                      <label className="flex items-center gap-2 text-sm" htmlFor={`edit-all-stations-${s._id}`}>
+                        <Checkbox
+                          id={`edit-all-stations-${s._id}`}
+                          checked={editAllStations}
+                          onCheckedChange={(c) => setEditAllStations(c === true)}
+                        />
+                        {t("allStations")}
+                      </label>
                     </div>
                     <div className="flex gap-2">
                       <Button type="submit" size="sm">{t("save")}</Button>
@@ -396,6 +411,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                     role,
                     allowedActions: actions as never,
                     allowedLocationIds: locIds as Id<"formLocations">[],
+                    allStations: assignAllStations,
                   });
                   toast.success(adminT("saved"));
                 } catch (err) {
@@ -435,7 +451,14 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
               <div className="space-y-2">
                 <Label>{t("locationsTitle")}</Label>
                 {locationCheckboxes(locIds, (u) => setLocIds(u(locIds)), "assign-loc")}
-                <p className="text-xs text-muted-foreground">{t("allStationsHint")}</p>
+                <label className="flex items-center gap-2 text-sm" htmlFor="assign-all-stations">
+                  <Checkbox
+                    id="assign-all-stations"
+                    checked={assignAllStations}
+                    onCheckedChange={(c) => setAssignAllStations(c === true)}
+                  />
+                  {t("allStations")}
+                </label>
               </div>
               <Button type="submit" size="sm">{t("saveStaff")}</Button>
             </form>
@@ -453,6 +476,7 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
                   staffRole: inviteRole,
                   allowedActions: inviteActions as never,
                   allowedLocationIds: inviteLocIds as Id<"formLocations">[],
+                  allStations: inviteAllStations,
                 });
                 setInviteEmail("");
                 toast.success(adminT("saved"));
@@ -494,7 +518,57 @@ export function StaffManager({ formId }: { formId: Id<"forms"> }) {
               {locationCheckboxes(inviteLocIds, (u) => setInviteLocIds(u(inviteLocIds)), "invite-loc")}
               <p className="text-xs text-muted-foreground">{t("allStationsHint")}</p>
             </div>
+            <label className="flex items-center gap-2 text-sm" htmlFor="invite-all-stations">
+              <Checkbox
+                id="invite-all-stations"
+                checked={inviteAllStations}
+                onCheckedChange={(c) => setInviteAllStations(c === true)}
+              />
+              {t("allStations")}
+            </label>
             <Button type="submit" size="sm">{t("inviteOperator")}</Button>
+          </form>
+
+          <form
+            className="space-y-3 border-t pt-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const emails = bulkEmails
+                .split(/[\s,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (emails.length === 0) return;
+              try {
+                const res = await bulkInviteOperators({
+                  formId,
+                  emails,
+                  staffRole: inviteRole,
+                  allowedActions: inviteActions as never,
+                  allowedLocationIds: inviteLocIds as Id<"formLocations">[],
+                  allStations: inviteAllStations,
+                });
+                toast.success(
+                  res.failed.length > 0
+                    ? `${t("bulkInvited")} (${res.created.length}) · ${t("bulkFailed", { count: res.failed.length })}`
+                    : `${t("bulkInvited")} (${res.created.length})`,
+                );
+                if (res.failed.length === 0) setBulkEmails("");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Failed");
+              }
+            }}
+          >
+            <p className="text-sm font-medium">{t("bulkInvite")}</p>
+            <Textarea
+              aria-label={t("bulkEmails")}
+              placeholder={t("bulkEmails")}
+              value={bulkEmails}
+              onChange={(e) => setBulkEmails(e.target.value)}
+              rows={4}
+            />
+            <Button type="submit" size="sm" variant="outline">
+              {t("bulkInvite")}
+            </Button>
           </form>
 
           {pendingInvites && pendingInvites.length > 0 ? (

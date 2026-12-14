@@ -76,7 +76,7 @@ vi.mock("@/i18n/navigation", () => ({
 import { OperatorConsole } from "./OperatorConsole";
 import idMessages from "../../../messages/id.json";
 
-const leadStaff = { isLead: true, allowedActions: ["check_in"], allowedLocationIds: [] };
+const leadStaff = { isLead: true, allowedActions: ["check_in"], allowedLocationIds: [], allStations: true };
 
 beforeEach(() => {
   mocks.staff.current = undefined;
@@ -211,7 +211,7 @@ describe("OperatorConsole reaudit filters", () => {
   });
 
   it("filters the feed by operator name and hides exports from non-leads", async () => {
-    mocks.staff.current = { isLead: false, allowedActions: ["check_in"], allowedLocationIds: [] };
+    mocks.staff.current = { isLead: false, allowedActions: ["check_in"], allowedLocationIds: [], allStations: true };
     mocks.broadcasts.current = [];
     mocks.deskCount.current = 0;
     mocks.stats.current = {

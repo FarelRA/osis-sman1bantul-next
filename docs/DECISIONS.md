@@ -179,3 +179,35 @@ The gateway's Cloudflare bot rules initially rejected Convex datacenter egress o
 ### Amendment 2026-12-12 (owner-directed): operator console restored under /dashboard
 
 The owner directive behind the earlier cleanup was to remove the `/operator` **route** (all non-public actions belong in `/dashboard`); the executing agent misread it as deleting the whole operator domain. Owner correction (2026-12-12): surgically restore the full operator console **without** any `/operator` route. Restored adapted to current principles: single identity system (operators are normal users with the `operator` role plus per-form `formStaff` assignments with permission level, allowed actions, and allowed stations; no separate operator passwords), routes `/dashboard/forms/[formId]/operator` (console), `/operator/scan` (camera QR, photo QR, AI OCR lookup, manual code/search, check-in, merch, payment verify/deny, location enter/exit), and `/operator/accounts` (stations, staff, invites). Committee desk-number CSV import, broadcasts, occupancy, recent-activity feed, and CSV exports are included. OCR essence is preserved via the configured AI gateway (`convex/operator/ocr.ts`); on-device Tesseract is not re-added. The same parity round restored usefulness gaps from the legacy site (quota step-0 semantics, team photos, org registration CTAs, RSVP admin, inbox share links/value editing/manual add, wizard AI feedback, builder completeness, change password/email UI, home/SEO/polish items); full parity is usefulness parity adapted to this stack, not byte or UI copying. Old production content was diffed against new prod from the nodus bind mount (`podman@nodus:services/data/osis/data`); repairs applied: club socials, event form links for sintesa/pstt, operator stations seeded from old forms, dev core team photos. Prod sekretaris/bendahara team photos remain an owner upload task (media library, then Divisions editor team photo fields) because valid new storage IDs cannot be forged via import and no prod sign-in exists yet. Registrations/submissions/analytics runtime data was not migrated (existing owner decision stands).
+
+### Amendment 2026-12-15 (owner-directed): post-final-round decision set
+
+The owner answered the 25-question decision round and directed implementation ("NOW IMPLEMENT BUILD!"). Recorded verbatim policy for this build:
+
+1. **Access model:** password-first. Forgot Password sets the first prod password; passkeys remain available but are not the required standard.
+2. **Hardware acceptance:** postponed until the owner rates the build good enough ("until I tested it, I'll not test it until I rate it good enough"). No launch gate may block on hardware passkey or device testing until then; a simple browser smoke check only.
+3. **Prod team photos:** use the old site's assets from the nodus data mount (`podman@nodus:services/data/osis/data/...`); upload the real sekretaris/bendahara team photos to prod media and assign them (closes the long-standing owner task).
+4. **Operator onboarding:** invite-only, plus a bulk-invite feature (multiple emails at once, one assignment payload per batch).
+5. **Manual approval:** opt-in per form (`requireApproval`), unchanged.
+6. **Operator privacy:** all form staff see all submitted values (unchanged, deliberate).
+7. **Payment denial:** terminal door rejection — deny rejects the whole registration (proof blob deleted under the reference guard, status becomes `rejected` with the operator note; reversible later by an admin via status correction).
+8. **Broadcasts:** any form staff may post (unchanged).
+9. **Station default:** fail closed — empty `allowedLocationIds` means no stations; unrestricted requires an explicit all-stations grant (`allStations: true` on the staff row/invite payload).
+10. **Restore links:** single-use with the 5-minute grace re-redeem (unchanged).
+11. **Autosave/deadline:** hard cap plus warnings — autosave persists data but does not re-arm the stage deadline; the final submit enforces the absolute stage deadline.
+12. **Event-form linkage:** form context is authoritative. Event `formSlug` is derived from context on save and no longer an independent input; the public CTA resolves by context only.
+13. **Shared-PC claims:** server-side claim cookie (httpOnly), replacing localStorage claim storage; completion keeps the clear-this-device action backed by cookie clearing.
+14. **Form-admin scope:** per-form ownership (`formAdmins` assignments) with scoped dashboard gates; registration deletion stays site-admin-only.
+15. **Live structural edits:** allowed freely. The in-flight restructuring guard from round 5 is removed; stage reinterpretation risk is accepted by owner decision.
+16. **AI strictness:** confidence floor raised to **90** (owner-specified), mandatory checks unchanged.
+17. **Analytics:** restore IP analytics (owner-explicit reversal of the earlier privacy-light decision): store IP hash/address, recent-visits list, sub-day ranges (12h/24h hourly buckets). Retention stays 180 days unless stated otherwise.
+18. **Markdown:** raw HTML allowed for admin-authored content (dangerouslySetInnerHTML path for CMS markdown bodies; sanitisation removed).
+19. **Assignment overflow:** leave blank and alert admins (unchanged).
+20. **Retention/queues:** keep 180d analytics, 90d terminal purge, 30d invites; add ageing escalation for `pending_review` (dashboard count/alert surface, no auto-delete).
+21. **Scale caps:** harden immediately — quota counter table, paginated scans where silent truncation existed, raised export/list caps with surfaced truncation.
+22. **School-proxy redirects:** accept the document-only conversion; RSC/server-action 3xx passthrough risk accepted.
+23. **Coverage gates:** restore original stronger thresholds (global 85/86/78/75; Convex 92/95/90/85) with explicit RSC-page exclusions instead of lowered numbers.
+24. **Completion fallbacks:** migrate properly — verify every prod/dev form has top-level completion fields, backfill from legacy payment-nested copies where missing, then remove payment-nested fields from schema/validator/projection/builder.
+25. **Pace:** lean on hardening; occasional features allowed (no strict freeze).
+
+Implementation proceeds under this amendment; the earlier "never ask again" posture stands for everything not listed here.

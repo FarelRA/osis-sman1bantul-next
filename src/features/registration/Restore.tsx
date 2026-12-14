@@ -20,11 +20,16 @@ export function Restore({ token }: { token: string }) {
     if (doneRef.current) return;
     doneRef.current = true;
     redeem({ token })
-      .then((res) => {
+      .then(async (res) => {
         localStorage.setItem(
           `osis:claim:${res.slug}`,
           JSON.stringify({ code: res.code, claimToken: res.claimToken }),
         );
+        await fetch("/api/claim-cookie", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ value: res.claimCookie }),
+        }).catch(() => undefined);
         // The pre-restore wizard attempt no longer matches the rotated
         // claim; drop it so the next start is a fresh attempt.
         localStorage.removeItem(`osis:attempt:${res.slug}`);

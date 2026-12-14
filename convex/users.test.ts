@@ -210,3 +210,225 @@ describe("listAssignableUsers filter", () => {
     expect(ids).not.toContain(adminMe!._id);
   });
 });
+
+describe("form-admin scoping", () => {
+  test("assignment grants scoped access and removal revokes it", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const adminMe = await asAdmin.query(api.users.getMe, {});
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "scoped-form",
+        title: { id: "Scoped" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const asUser = await signInAs(t, "scoped-admin@example.com");
+    await asUser.mutation(api.users.claimRole, {});
+    const me = await asUser.query(api.users.getMe, {});
+    await asAdmin.mutation(api.users.assignFormAdmin, {
+      formId,
+      userId: me!._id,
+    });
+    expect((await asUser.query(api.users.getMe, {}))?.role).toBe("form_admin");
+    const forms = await asUser.query(api.forms.forms.listForms, {});
+    expect(forms.map((f) => f._id)).toContain(formId);
+    const assigned = await asAdmin.query(api.users.listFormAdmins, { formId });
+    expect(assigned).toHaveLength(1);
+    await asAdmin.mutation(api.users.removeFormAdmin, { id: assigned[0]!._id });
+    const after = await asUser.query(api.forms.forms.listForms, {});
+    expect(after.map((f) => f._id)).not.toContain(formId);
+  });
+});
+
+describe("form-admin candidates", () => {
+  test("listFormAdminCandidates includes form_admin and pending only", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const asUser = await signInAs(t, "cand@example.com");
+    await asUser.mutation(api.users.claimRole, {});
+    const list = await asAdmin.query(api.users.listFormAdminCandidates, {});
+    expect(list.map((u) => u.email)).toContain("cand@example.com");
+    expect(list.map((u) => u.email)).not.toContain(ADMIN_EMAIL);
+  });
+});
+
+describe("form-admin assignment guards", () => {
+  test("assignFormAdmin rejects missing forms, missing users, and wrong roles", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const adminMe = await asAdmin.query(api.users.getMe, {});
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "guard2-form",
+        title: { id: "G" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const missingFormId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("forms", {
+        slug: "to-delete",
+        title: { id: "Tmp" },
+        status: "archived",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.delete(id);
+      return id;
+    });
+    await expect(
+      asAdmin.mutation(api.users.assignFormAdmin, {
+        formId: missingFormId,
+        userId: adminMe!._id,
+      }),
+    ).rejects.toThrow(/Form not found/);
+    const missingUserId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("users", {
+        role: "pending",
+        preferredLocale: "id",
+      });
+      await ctx.db.delete(id);
+      return id;
+    });
+    await expect(
+      asAdmin.mutation(api.users.assignFormAdmin, {
+        formId,
+        userId: missingUserId,
+      }),
+    ).rejects.toThrow(/User not found/);
+    await expect(
+      asAdmin.mutation(api.users.assignFormAdmin, {
+        formId,
+        userId: adminMe!._id,
+      }),
+    ).rejects.toThrow(/form admin or pending/);
+  });
+});
+
+describe("createInvite operator guards", () => {
+  test("operator invite rejects foreign location ids", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    const adminMe = await asAdmin.query(api.users.getMe, {});
+    const formId = await t.run(async (ctx) =>
+      ctx.db.insert("forms", {
+        slug: "inv-guard",
+        title: { id: "G" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const foreignLocId = await t.run(async (ctx) => {
+      const otherForm = await ctx.db.insert("forms", {
+        slug: "inv-other",
+        title: { id: "O" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: adminMe!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("formLocations", {
+        formId: otherForm,
+        name: "Asing",
+        sortOrder: 1,
+      });
+    });
+    await expect(
+      asAdmin.mutation(api.users.createInvite, {
+        email: "guard-op@example.com",
+        role: "operator",
+        operatorFormId: formId,
+        operatorAllowedLocationIds: [foreignLocId],
+      }),
+    ).rejects.toThrow(/does not belong/);
+  });
+});
+
+describe("createInvite form guards", () => {
+  test("operator invite without a form and with a missing form both fail", async () => {
+    const t = setup();
+    const asAdmin = await signInAs(t, ADMIN_EMAIL);
+    await asAdmin.mutation(api.users.claimRole, {});
+    await expect(
+      asAdmin.mutation(api.users.createInvite, {
+        email: "noform@example.com",
+        role: "operator",
+      }),
+    ).rejects.toThrow(/need a form/);
+    const missingFormId = await t.run(async (ctx) => {
+      const me = (await ctx.db.query("users").take(1))[0];
+      const id = await ctx.db.insert("forms", {
+        slug: "inv-missing",
+        title: { id: "Tmp" },
+        status: "archived",
+        quota: 0,
+        steps: [],
+        settings: {
+          uniqueFieldKeys: [],
+          identityFieldKeys: { name: "full_name" },
+          stepTimeoutSec: 900,
+        },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.delete(id);
+      return id;
+    });
+    await expect(
+      asAdmin.mutation(api.users.createInvite, {
+        email: "noform2@example.com",
+        role: "operator",
+        operatorFormId: missingFormId,
+      }),
+    ).rejects.toThrow(/Form not found/);
+  });
+});

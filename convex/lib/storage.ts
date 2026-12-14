@@ -90,7 +90,6 @@ export async function referencedStorageIds(
   }
   for (const r of await ctx.db.query("forms").collect()) {
     add(r.settings.eventPdfStorageId);
-    add(r.settings.payment?.eventPdfStorageId);
   }
   const now = Date.now();
   for (const r of await ctx.db.query("uploadIntents").collect()) {
@@ -131,7 +130,6 @@ export async function storageReferenceCount(
   }
   for (const r of await ctx.db.query("forms").collect()) {
     hit(r.settings.eventPdfStorageId);
-    hit(r.settings.payment?.eventPdfStorageId);
   }
   if (!opts.excludeUploadIntents) {
     const now = Date.now();

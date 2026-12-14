@@ -44,7 +44,6 @@ const advanced: MachineForm = {
       timeoutSec: 7200,
       aiVerify: false,
       maxAttempts: 2,
-      completionMessage: { id: "Selesai" },
     },
   },
 };
@@ -141,7 +140,6 @@ describe("timeoutForStage", () => {
           accounts: [],
           aiVerify: false,
           maxAttempts: 2,
-          completionMessage: { id: "Selesai" },
         },
       } as unknown as FormSettings,
     };

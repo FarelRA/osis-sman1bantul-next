@@ -281,3 +281,32 @@ describe("retention crons", () => {
     expect(after.verified?.identity.name).toBe("Rahasia");
   });
 });
+
+describe("IP analytics restoration", () => {
+  it("stores ip hash, raw ip, user agent, and jakarta hour; recent list exposes them", async () => {
+    const t = setup();
+    const client = t.withRequestMetadata({
+      ip: "203.0.113.7",
+      userAgent: "TestAgent/1.0",
+    });
+    await client.mutation(api.analytics.recordPageView, { path: "/acara" });
+    await client.mutation(api.analytics.recordPageView, { path: "/blog" });
+    const rows = await pageViewRows(t);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.ip).toBe("203.0.113.7");
+    expect(rows[0]?.ipHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(rows[0]?.userAgent).toBe("TestAgent/1.0");
+    expect(rows[0]?.hour).toMatch(/^\d{2}$/);
+
+    const admin = await signInAsRole(t, TEST_ADMIN_EMAIL, "site_admin");
+    const recent = await admin.query(api.analytics.listRecentVisits, { limit: 10 });
+    expect(recent).toHaveLength(2);
+    expect(recent[0]?.ip).toBe("203.0.113.7");
+
+    const hourly = await admin.query(api.analytics.getDashboardStats, { rangeHours: 24 });
+    expect(hourly.series).toHaveLength(24);
+    expect(hourly.uniqueVisitors).toBe(1);
+    const daily = await admin.query(api.analytics.getDashboardStats, { rangeDays: 7 });
+    expect(daily.uniqueVisitors).toBe(1);
+  });
+});

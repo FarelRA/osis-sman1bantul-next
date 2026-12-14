@@ -12,14 +12,51 @@ function jakartaDay(ts: number): string {
   }).format(new Date(ts));
 }
 
+function jakartaHour(ts: number): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta",
+    hour: "2-digit",
+    hour12: false,
+  }).format(new Date(ts));
+  return parts.padStart(2, "0");
+}
+
+async function hashIp(ip: string): Promise<string> {
+  const data = new TextEncoder().encode(`pageview:${ip}`);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function requestMeta(ctx: unknown): {
+  getRequestMetadata: () => Promise<{
+    ip: string | null;
+    userAgent: string | null;
+  }>;
+} {
+  return (
+    ctx as {
+      meta?: {
+        getRequestMetadata: () => Promise<{
+          ip: string | null;
+          userAgent: string | null;
+        }>;
+      };
+    }
+  ).meta as never;
+}
+
 /**
  * Record one pageview. Public mutation called directly from the browser
  * (PageViewTracker over the app websocket): no shared secret and no proxy
  * hop, because the Convex deployment URL is public anyway, so a secret
  * forwarded through a Next.js route never authenticated anything. Abuse
  * control is the per-IP rate limit (real client IP from request metadata)
- * plus strict validators and server-side sanitization below. Only
- * privacy-light fields are stored: cleaned path, referrer host, UTM tags.
+ * plus strict validators and server-side sanitization below. IP and
+ * user-agent analytics were restored by owner decision (2026-12-15):
+ * the raw IP (admin log), its SHA-256 hash (unique-visitor counts),
+ * and the user agent are stored with a 180-day prune.
  */
 export const recordPageView = mutation({
   args: {
@@ -52,6 +89,17 @@ export const recordPageView = mutation({
     }
     const utmField = (v: string | undefined) => v?.slice(0, 80);
     await consume(ctx as never, "pageView", await clientKey(ctx as never));
+    const now = Date.now();
+    let ip: string | undefined;
+    let userAgent: string | undefined;
+    try {
+      const meta = requestMeta(ctx);
+      const got = await meta.getRequestMetadata();
+      ip = got.ip ?? undefined;
+      userAgent = got.userAgent?.slice(0, 300) ?? undefined;
+    } catch {
+      // Internal/test contexts without request metadata store no IP.
+    }
     await ctx.db.insert("pageViews", {
       path: cleanPath,
       referrerHost,
@@ -60,16 +108,22 @@ export const recordPageView = mutation({
         medium: utmField(args.utm?.medium),
         campaign: utmField(args.utm?.campaign),
       },
-      day: jakartaDay(Date.now()),
+      day: jakartaDay(now),
+      hour: jakartaHour(now),
+      ip,
+      ipHash: ip ? await hashIp(ip) : undefined,
+      userAgent,
     });
     return null;
   },
 });
 
 export const getDashboardStats = query({
-  args: { rangeDays: v.optional(v.number()) },
+  args: { rangeHours: v.optional(v.number()), rangeDays: v.optional(v.number()) },
   returns: v.object({
     viewsToday: v.number(),
+    uniqueVisitors: v.number(),
+    truncated: v.boolean(),
     series: v.array(v.object({ day: v.string(), count: v.number() })),
     topPaths: v.array(v.object({ path: v.string(), count: v.number() })),
     registrationsToday: v.number(),
@@ -77,9 +131,13 @@ export const getDashboardStats = query({
     upcomingEvents: v.number(),
     totalForms: v.number(),
   }),
-  handler: async (ctx, { rangeDays }) => {
+  handler: async (ctx, { rangeDays, rangeHours }) => {
     await requireSiteAdmin(ctx);
     const now = Date.now();
+    const hours =
+      rangeHours !== undefined
+        ? Math.min(48, Math.max(1, Math.floor(rangeHours) || 1))
+        : null;
     const days = Math.min(365, Math.max(1, Math.floor(rangeDays ?? 7) || 7));
     const today = jakartaDay(now);
     const rangeDaysList: string[] = [];
@@ -91,13 +149,86 @@ export const getDashboardStats = query({
       dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
       pathCounts.set(path, (pathCounts.get(path) ?? 0) + 1);
     };
+    const ipHashes = new Set<string>();
+    let viewsTruncated = false;
+    if (hours !== null) {
+      // Sub-day ranges (12h/24h): hourly buckets over today/yesterday.
+      const hourCounts = new Map<string, number>();
+      const wanted = new Set<string>();
+      for (let i = hours - 1; i >= 0; i -= 1) {
+        const ts = now - i * 3600000;
+        wanted.add(`${jakartaDay(ts)}T${jakartaHour(ts)}`);
+      }
+      const dayList = [...new Set([...wanted].map((k) => k.split("T")[0] as string))];
+      for (const day of dayList) {
+        const rows = await ctx.db
+          .query("pageViews")
+          .withIndex("by_day", (q) => q.eq("day", day))
+          .take(5000);
+        if (rows.length >= 5000) viewsTruncated = true;
+        for (const r of rows) {
+          const key = `${r.day}T${r.hour ?? "00"}`;
+          if (!wanted.has(key)) continue;
+          hourCounts.set(key, (hourCounts.get(key) ?? 0) + 1);
+          pathCounts.set(r.path, (pathCounts.get(r.path) ?? 0) + 1);
+          if (r.ipHash) ipHashes.add(r.ipHash);
+        }
+      }
+      const series = [...wanted]
+        .sort()
+        .map((day) => ({ day, count: hourCounts.get(day) ?? 0 }));
+      const dayStart = Date.parse(`${today}T00:00:00+07:00`);
+      const recentRegs = await ctx.db
+        .query("registrations")
+        .order("desc")
+        .take(5000);
+      let pendingVerification = 0;
+      for (const s of [
+        "awaiting_document",
+        "awaiting_payment_online",
+        "awaiting_payment_offline",
+        "pending_review",
+      ] as const) {
+        const rows = await ctx.db
+          .query("registrations")
+          .withIndex("by_status_created", (q) => q.eq("status", s))
+          .take(5000);
+        pendingVerification += rows.length;
+      }
+      const upcoming = await ctx.db
+        .query("events")
+        .withIndex("by_published_date", (q) => q.eq("published", true))
+        .take(1000);
+      const forms = await ctx.db.query("forms").take(500);
+      const topPaths = [...pathCounts.entries()]
+        .map(([path, count]) => ({ path, count }))
+        .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path))
+        .slice(0, 10);
+      return {
+        viewsToday: [...hourCounts.entries()]
+          .filter(([k]) => k.startsWith(`${today}T`))
+          .reduce((sum, [, c]) => sum + c, 0),
+        uniqueVisitors: ipHashes.size,
+        truncated: viewsTruncated,
+        series,
+        topPaths,
+        registrationsToday: recentRegs.filter((r) => r.createdAt >= dayStart).length,
+        pendingVerification,
+        upcomingEvents: upcoming.filter((e) => e.status === "upcoming").length,
+        totalForms: forms.length,
+      };
+    }
     if (days <= 31) {
       for (const day of rangeDaysList) {
         const rows = await ctx.db
           .query("pageViews")
           .withIndex("by_day", (q) => q.eq("day", day))
           .take(5000);
-        for (const r of rows) bucket(day, r.path);
+        if (rows.length >= 5000) viewsTruncated = true;
+        for (const r of rows) {
+          bucket(day, r.path);
+          if (r.ipHash) ipHashes.add(r.ipHash);
+        }
       }
     } else {
       const startDay = rangeDaysList[0] as string;
@@ -105,7 +236,11 @@ export const getDashboardStats = query({
         .query("pageViews")
         .withIndex("by_day", (q) => q.gte("day", startDay).lt("day", jakartaDay(now + 86400000)))
         .take(20000);
-      for (const r of rows) bucket(r.day, r.path);
+      if (rows.length >= 20000) viewsTruncated = true;
+      for (const r of rows) {
+        bucket(r.day, r.path);
+        if (r.ipHash) ipHashes.add(r.ipHash);
+      }
     }
 
     const series =
@@ -160,6 +295,8 @@ export const getDashboardStats = query({
 
     return {
       viewsToday: dayCounts.get(today) ?? 0,
+      uniqueVisitors: ipHashes.size,
+      truncated: viewsTruncated,
       series,
       topPaths,
       registrationsToday,
@@ -221,10 +358,18 @@ export const purgeTerminalRegistrations = internalMutation({
     const cutoff = Date.now() - 90 * 86400000;
     let purged = 0;
     for (const status of ["rejected", "expired", "failed"] as const) {
-      const rows = await ctx.db
-        .query("registrations")
-        .withIndex("by_status_created", (q) => q.eq("status", status))
-        .take(1000);
+      // Cursor-paginate so anonymized skeletons (status unchanged)
+      // cannot pin the first-1000 window forever (round-4 M8).
+      let cursor: string | null = null;
+      for (let page = 0; page < 10; page += 1) {
+        const result = await ctx.db
+          .query("registrations")
+          .withIndex("by_status_created", (q) => q.eq("status", status))
+          .order("asc")
+          .paginate({ numItems: 200, cursor });
+        const rows = result.page;
+        if (rows.length === 0) break;
+        cursor = result.continueCursor;
       for (const reg of rows) {
         if (reg.completedAt === undefined || reg.completedAt > cutoff) continue;
         const form = await ctx.db.get("forms", reg.formId);
@@ -263,8 +408,38 @@ export const purgeTerminalRegistrations = internalMutation({
           claimTokenHash: "",
         });
         purged += 1;
+        }
+        if (result.isDone) break;
       }
     }
     return purged;
+  },
+});
+
+const recentVisitValidator = v.object({
+  path: v.string(),
+  referrerHost: v.union(v.string(), v.null()),
+  ip: v.union(v.string(), v.null()),
+  userAgent: v.union(v.string(), v.null()),
+  day: v.string(),
+  hour: v.union(v.string(), v.null()),
+});
+
+/** Recent visits log for the admin analytics page (newest first). */
+export const listRecentVisits = query({
+  args: { limit: v.optional(v.number()) },
+  returns: v.array(recentVisitValidator),
+  handler: async (ctx, { limit }) => {
+    await requireSiteAdmin(ctx);
+    const take = Math.min(200, Math.max(1, Math.floor(limit ?? 50) || 50));
+    const rows = await ctx.db.query("pageViews").order("desc").take(take);
+    return rows.map((r) => ({
+      path: r.path,
+      referrerHost: r.referrerHost ?? null,
+      ip: r.ip ?? null,
+      userAgent: r.userAgent ?? null,
+      day: r.day,
+      hour: r.hour ?? null,
+    }));
   },
 });

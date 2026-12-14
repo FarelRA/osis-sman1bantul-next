@@ -2,7 +2,10 @@ import { v } from "convex/values";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import type { DataModel, Id } from "./_generated/dataModel";
-import { requireFormAdminOrSite, requireSiteAdmin } from "./lib/authz";
+import {
+  requireFormAdminForForm,
+  requireSiteAdmin,
+} from "./lib/authz";
 import {
   findUnusedStorageIds,
   getStorageMetadata,
@@ -189,7 +192,7 @@ export const generateFormPdfUploadUrl = mutation({
   args: { formId: v.id("forms") },
   returns: v.string(),
   handler: async (ctx, { formId }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
     if (!form) throw new Error("Form not found");
     return await ctx.storage.generateUploadUrl();
@@ -201,7 +204,7 @@ export const setEventPdf = mutation({
   args: { formId: v.id("forms"), storageId: v.id("_storage") },
   returns: v.null(),
   handler: async (ctx, { formId, storageId }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
     if (!form) throw new Error("Form not found");
     // Guide PDFs live at settings level (completion extras are not
@@ -234,10 +237,9 @@ export const formPdfUrl = query({
   args: { formId: v.id("forms") },
   returns: v.union(v.string(), v.null()),
   handler: async (ctx, { formId }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
-    const sid =
-      form?.settings.eventPdfStorageId ?? form?.settings.payment?.eventPdfStorageId;
+    const sid = form?.settings.eventPdfStorageId;
     return sid ? await ctx.storage.getUrl(sid) : null;
   },
 });

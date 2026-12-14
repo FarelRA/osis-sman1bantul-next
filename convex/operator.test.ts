@@ -154,7 +154,7 @@ describe("operator console", () => {
     expect(events.map((e) => e.type).sort()).toEqual(["check_in", "payment_verified"]);
   });
 
-  it("deny payment clears proof and blob, keeps awaiting status, records the note", async () => {
+  it("deny payment terminally rejects, clears proof and blob, records the note", async () => {
     const t = setup();
     const { admin, formId } = await adminAndForm(t);
     const { id: regId, storageId } = await insertRegistration(t, formId, {
@@ -175,7 +175,7 @@ describe("operator console", () => {
       registrationId: regId,
       note: "nominal tidak sesuai",
     });
-    expect(denied.status).toBe("awaiting_payment_online");
+    expect(denied.status).toBe("rejected");
     expect(denied.hasPaymentProof).toBe(false);
     expect(await t.run(async (ctx) => ctx.storage.getUrl(storageId))).toBeNull();
 
@@ -936,7 +936,7 @@ describe("reaudit operator action branches", () => {
       registrationId: regId,
       note: "Bukti salah nominal",
     });
-    expect(out.status).toBe("awaiting_payment_online");
+    expect(out.status).toBe("rejected");
     expect(out.hasPaymentProof).toBe(false);
     expect(await t.run(async (ctx) => ctx.storage.getUrl(storageId))).toBeNull();
     const info = await admin.query(api.operator.operator.getParticipantInfo, {
@@ -1146,8 +1146,192 @@ describe("reaudit deny offline branch", () => {
     const out = await admin.mutation(api.operator.operator.denyPayment, {
       registrationId: regId,
     });
-    expect(out.status).toBe("awaiting_payment_offline");
+    expect(out.status).toBe("rejected");
     const row = await t.run(async (ctx) => ctx.db.get("registrations", regId));
     expect(row?.reviewerNote).toBe("catatan awal");
+  });
+});
+
+describe("reaudit operator branches round5", () => {
+  it("upsertLocation rejects blank and duplicate names", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    await admin.mutation(api.operator.operator.upsertLocation, {
+      formId, name: "Aula", sortOrder: 1,
+    });
+    await expect(
+      admin.mutation(api.operator.operator.upsertLocation, {
+        formId, name: "  ", sortOrder: 2,
+      }),
+    ).rejects.toThrow(/name is required/);
+    await expect(
+      admin.mutation(api.operator.operator.upsertLocation, {
+        formId, name: "aula", sortOrder: 2,
+      }),
+    ).rejects.toThrow(/already exists/);
+    await expect(
+      admin.mutation(api.operator.operator.upsertLocation, {
+        formId, name: "Gerbang", sortOrder: -1,
+      }),
+    ).rejects.toThrow(/non-negative/);
+  });
+
+  it("fail-closed stations: empty allowlist denies, allStations grants", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId, name: "Gerbang", sortOrder: 1,
+    });
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-FC000001" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(regId, { status: "verified" });
+    });
+    const op = await signInAsRole(t, "fcop@example.com", "operator");
+    const me = await op.query(api.users.getMe, {});
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: me!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+      allStations: false,
+    });
+    await expect(
+      op.mutation(api.operator.operator.checkIn, { registrationId: regId, stationId: locId }),
+    ).rejects.toThrow(/Station not allowed/);
+    await admin.mutation(api.operator.operator.upsertStaff, {
+      formId,
+      userId: me!._id,
+      role: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+      allStations: true,
+    });
+    const out = await op.mutation(api.operator.operator.checkIn, {
+      registrationId: regId,
+      stationId: locId,
+    });
+    expect(out.checkedInAt).not.toBeNull();
+  });
+});
+
+describe("reaudit desk and OCR branches", () => {
+  it("desk re-import with blank cells preserves stored desk numbers", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    await admin.mutation(api.operator.operator.importDeskNumbers, {
+      formId,
+      rows: [{ name: "Peserta Uji", participantNumber: "P-9", deskNumber: "D-9" }],
+    });
+    const again = await admin.mutation(api.operator.operator.importDeskNumbers, {
+      formId,
+      rows: [{ name: "Peserta Uji", participantNumber: "", deskNumber: "" }],
+    });
+    expect(again.imported).toBe(1);
+    const { id: regId } = await insertRegistration(t, formId, { code: "REG-DESK0001" });
+    const found = await admin.query(api.operator.operator.lookup, {
+      formId,
+      code: "REG-DESK0001",
+    });
+    expect(found?.deskNumber).toBe("D-9");
+    void regId;
+  });
+
+  it("registerOcrIntent refuses already-referenced blobs", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["pub"], { type: "image/webp" })),
+    );
+    await t.run(async (ctx) => {
+      const users = await ctx.db.query("users").take(1);
+      await ctx.db.insert("mediaAssets", {
+        storageId,
+        name: "hero.webp",
+        mimeType: "image/webp",
+        size: 3,
+        uploadedBy: users[0]!._id,
+        createdAt: Date.now(),
+      });
+    });
+    await expect(
+      admin.mutation(api.operator.operator.registerOcrIntent, { formId, storageId }),
+    ).rejects.toThrow(/already in use/);
+  });
+});
+
+describe("reaudit location delete invite cleanup", () => {
+  it("removeLocation strips the location from pending invites", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const locId = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId, name: "Gerbang", sortOrder: 1,
+    });
+    const inviteId = await admin.mutation(api.operator.operator.inviteOperator, {
+      formId,
+      email: "strip-op@example.com",
+      staffRole: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [locId],
+    });
+    await admin.mutation(api.operator.operator.removeLocation, { id: locId });
+    const inv = await t.run(async (ctx) => ctx.db.get("invites", inviteId));
+    expect(inv?.operatorAllowedLocationIds).toEqual([]);
+  });
+});
+
+describe("reaudit swap guards", () => {
+  it("swapLocations refuses locations from another form", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const foreign = await t.run(async (ctx) => {
+      const me = (await ctx.db.query("users").take(1))[0];
+      const otherFormId = await ctx.db.insert("forms", {
+        slug: "swap-other",
+        title: { id: "Other" },
+        status: "active",
+        quota: 0,
+        steps: [],
+        settings: { uniqueFieldKeys: [], identityFieldKeys: { name: "full_name" }, stepTimeoutSec: 900 },
+        createdBy: me!._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("formLocations", { formId: otherFormId, name: "Asing", sortOrder: 1 });
+    });
+    const mine = await admin.mutation(api.operator.operator.upsertLocation, {
+      formId, name: "Milikku", sortOrder: 1,
+    });
+    await expect(
+      admin.mutation(api.operator.operator.swapLocations, {
+        formId, idA: mine, idB: foreign,
+      }),
+    ).rejects.toThrow(/does not belong/);
+  });
+});
+
+describe("reaudit bulk invite preconditions", () => {
+  it("listPendingInvites starts empty for a fresh form", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    expect(
+      await admin.query(api.operator.operator.listPendingInvites, { formId }),
+    ).toEqual([]);
+  });
+
+  it("bulkInviteOperators creates invites and reports per-email failures", async () => {
+    const t = setup();
+    const { admin, formId } = await adminAndForm(t);
+    const res = await admin.mutation(api.operator.operator.bulkInviteOperators, {
+      formId,
+      emails: ["bulk1@example.com", "bukan-email", "bulk1@example.com"],
+      staffRole: "operator",
+      allowedActions: ["check_in"],
+      allowedLocationIds: [],
+    });
+    expect(res.created).toHaveLength(1);
+    expect(res.failed).toHaveLength(2);
+    const pending = await admin.query(api.operator.operator.listPendingInvites, { formId });
+    expect(pending.map((p) => p.email)).toEqual(["bulk1@example.com"]);
   });
 });

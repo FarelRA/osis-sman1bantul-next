@@ -1,16 +1,23 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
+import type { GenericQueryCtx } from "convex/server";
 import { mutation, query } from "../_generated/server";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
 import { storageReferenceCount } from "../lib/storage";
-import { requireFormAdminOrSite, requireRole } from "../lib/authz";
+import { adjustCountedQuota, quotaDelta, reconcileFormQuota } from "../lib/formQuotaCounters";
+import {
+  requireFormAdminForForm,
+  requireFormAdminOrSite,
+  requireRole,
+} from "../lib/authz";
 import { hashToken, newRawToken, newRegistrationCode } from "../lib/claims";
 import {
   normalizeValueForIndex,
   validateStepValues,
 } from "../lib/formValidation";
 import {
+  countsTowardQuota,
   expiresAtForStage,
   isTerminalStatus,
   stageAt,
@@ -117,6 +124,30 @@ const STATUS_RANK: Record<string, number> = {
   failed: 8,
 };
 
+/**
+ * Collect every registration of a form via cursor pagination (no
+ * silent 5000-row truncation). Bounded at 100 pages of 500 (50k rows),
+ * far beyond school-event scale.
+ */
+async function collectAllFormRegistrations(
+  ctx: GenericQueryCtx<DataModel>,
+  formId: Id<"forms">,
+): Promise<Array<Doc<"registrations">>> {
+  const out: Array<Doc<"registrations">> = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 100; page += 1) {
+    const result = await ctx.db
+      .query("registrations")
+      .withIndex("by_form_created", (q) => q.eq("formId", formId))
+      .order("asc")
+      .paginate({ numItems: 500, cursor });
+    out.push(...result.page);
+    cursor = result.continueCursor;
+    if (result.isDone) break;
+  }
+  return out;
+}
+
 export const listRegistrations = query({
   args: {
     formId: v.id("forms"),
@@ -141,7 +172,7 @@ export const listRegistrations = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, { formId, status, search, sort, paginationOpts, duplicatesOnly }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
     if (!form) return { page: [], isDone: true, continueCursor: "" };
 
@@ -187,10 +218,7 @@ export const listRegistrations = query({
         // Substring fallback over code, identity, and every submitted
         // value, so middle-name words, partial codes, schools, and
         // emails all find their registration (bounded scan).
-        const all = await ctx.db
-          .query("registrations")
-          .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
-          .take(5000);
+        const all = await collectAllFormRegistrations(ctx, formId);
         for (const reg of all) {
           if (matchedIds.has(String(reg._id))) continue;
           const dataText = Object.values(reg.data)
@@ -205,18 +233,12 @@ export const listRegistrations = query({
           if (doc && (!status || doc.status === status)) docs.push(doc);
         }
         if (duplicatesOnly) {
-          const allRegs = await ctx.db
-            .query("registrations")
-            .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
-            .take(5000);
+          const allRegs = await collectAllFormRegistrations(ctx, formId);
           const dupIds = computeDuplicateIds(form, allRegs);
           docs = docs.filter((d) => dupIds.has(String(d._id)));
         }
       } else {
-        docs = await ctx.db
-          .query("registrations")
-          .withIndex("by_form_created", (qq) => qq.eq("formId", formId))
-          .take(5000);
+        docs = await collectAllFormRegistrations(ctx, formId);
         if (status) docs = docs.filter((d) => d.status === status);
         if (duplicatesOnly) {
           const dupIds = computeDuplicateIds(form, docs);
@@ -365,6 +387,7 @@ export const getRegistrationDetail = query({
     await requireFormAdminOrSite(ctx);
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg) return null;
+    await requireFormAdminForForm(ctx, reg.formId);
     const form = await ctx.db.get("forms", reg.formId);
     if (!form) return null;
     const values = [];
@@ -446,9 +469,9 @@ export const getRegistrationDetail = query({
 });
 
 async function loadForReview(ctx: Parameters<typeof requireFormAdminOrSite>[0], registrationId: Id<"registrations">) {
-  const me = await requireFormAdminOrSite(ctx);
   const reg = await ctx.db.get("registrations", registrationId);
   if (!reg) throw new Error("Registration not found");
+  const me = await requireFormAdminForForm(ctx, reg.formId);
   const form = await ctx.db.get("forms", reg.formId);
   if (!form) throw new Error("Form not found");
   return { me, reg, form };
@@ -491,6 +514,9 @@ export const rejectRegistration = mutation({
         code: "VALIDATION",
         message: "Registration is closed and cannot be rejected",
       });
+    }
+    if (countsTowardQuota(reg)) {
+      await adjustCountedQuota(ctx, reg.formId, -1);
     }
     await ctx.db.patch(reg._id, {
       status: "rejected",
@@ -589,7 +615,19 @@ export const setRegistrationStatus = mutation({
       patch.expiresAt = undefined;
       patch.expiryJobId = undefined;
     }
+    const quotaBeforeRow = { ...reg };
     await ctx.db.patch(reg._id, patch);
+    {
+      const afterRow = {
+        ...reg,
+        status,
+        currentStepIndex: targetIndex,
+        data: reg.data,
+        step0Submitted: reg.step0Submitted,
+      };
+      const delta = quotaDelta(quotaBeforeRow, afterRow);
+      if (delta !== 0) await adjustCountedQuota(ctx, reg.formId, delta);
+    }
     if (!terminal && status !== "pending_review") {
       const expiresAt = expiresAtForStage(form, targetIndex, Date.now());
       if (!expiresAt) {
@@ -653,6 +691,9 @@ export const deleteRegistration = mutation({
     await requireRole(ctx, ["site_admin"]);
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg) return null;
+    if (countsTowardQuota(reg)) {
+      await adjustCountedQuota(ctx, reg.formId, -1);
+    }
     const values = await ctx.db
       .query("registrationValues")
       .withIndex("by_registration", (q) => q.eq("registrationId", reg._id))
@@ -725,7 +766,7 @@ export const exportRows = query({
     truncated: v.boolean(),
   }),
   handler: async (ctx, { formId, status }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
     if (!form) return { headers: [], rows: [], truncated: false };
     const fields = form.steps.flatMap((s) => s.fields);
@@ -829,6 +870,7 @@ export const mintShareLink = mutation({
     await requireFormAdminOrSite(ctx);
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg) throw new Error("Registration not found");
+    await requireFormAdminForForm(ctx, reg.formId);
     const out = await mintRestoreTokenRow(ctx, registrationId, { bypassCap: true });
     await appendRegistrationEvent(ctx, reg, {
       type: "note",
@@ -950,7 +992,7 @@ export const addRegistration = mutation({
   },
   returns: v.object({ registrationId: v.id("registrations"), code: v.string() }),
   handler: async (ctx, { formId, values, verified }) => {
-    const admin = await requireFormAdminOrSite(ctx);
+    const admin = await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
     if (!form) throw new Error("Form not found");
     const fields = form.steps.flatMap((s) => s.fields);
@@ -1047,6 +1089,10 @@ export const addRegistration = mutation({
       formId,
       code,
       claimTokenHash: await hashToken(newRawToken()),
+      // Manual rows arrive with data already present; mark step 0 as
+      // submitted only for verified entries so partial drafts stay
+      // quota-free like wizard autosave drafts.
+      step0Submitted: verified ? true : false,
       status: "in_progress",
       currentStepIndex: 0,
       data: normalized as never,
@@ -1066,6 +1112,9 @@ export const addRegistration = mutation({
     }
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg) throw new Error("Registration vanished");
+    if (countsTowardQuota(reg)) {
+      await adjustCountedQuota(ctx, formId, 1);
+    }
     await rewriteValues(ctx, reg, form, normalized);
     await appendRegistrationEvent(ctx, reg, {
       type: "created",
@@ -1094,17 +1143,24 @@ export const getInboxStats = query({
     duplicates: v.number(),
   }),
   handler: async (ctx, { formId }) => {
-    await requireFormAdminOrSite(ctx);
+    await requireFormAdminForForm(ctx, formId);
     const form = await ctx.db.get("forms", formId);
     if (!form) return { total: 0, byStatus: {}, duplicates: 0 };
-    const regs = await ctx.db
-      .query("registrations")
-      .withIndex("by_form_created", (q) => q.eq("formId", formId))
-      .take(5000);
+    const regs = await collectAllFormRegistrations(ctx, formId);
     const byStatus: Record<string, number> = {};
     for (const r of regs) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
 
     const duplicateIds = computeDuplicateIds(form, regs);
     return { total: regs.length, byStatus, duplicates: duplicateIds.size };
+  },
+});
+
+/** Rebuild a form's quota counter from registrations (site admin). */
+export const reconcileQuota = mutation({
+  args: { formId: v.id("forms") },
+  returns: v.number(),
+  handler: async (ctx, { formId }) => {
+    await requireRole(ctx, ["site_admin"]);
+    return await reconcileFormQuota(ctx, formId);
   },
 });

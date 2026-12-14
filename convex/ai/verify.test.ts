@@ -151,7 +151,6 @@ async function seedForAi(
           timeoutSec: 7200,
           aiVerify: true,
           maxAttempts: 2,
-          completionMessage: { id: "Selesai" },
         };
     const formId = await ctx.db.insert("forms", {
       slug: "uji-ai",
@@ -328,7 +327,7 @@ describe("runPaymentVerification action", () => {
   const paymentVerdict = (valid: boolean) =>
     JSON.stringify({
       valid,
-      confidence: 88.6,
+      confidence: 94.6,
       amount_match: valid,
       account_match: valid,
       is_completed_transaction: valid,
@@ -346,7 +345,7 @@ describe("runPaymentVerification action", () => {
     const reg = await t.run(async (ctx) => ctx.db.get("registrations", registrationId));
     expect(reg?.status).toBe("verified");
     const rows = await aiRows(t, registrationId);
-    expect(rows[0]).toMatchObject({ kind: "payment", status: "passed", confidence: 89 });
+    expect(rows[0]).toMatchObject({ kind: "payment", status: "passed", confidence: 95 });
     expect(rows[0]?.detected.amount).toBe("75000");
   });
 

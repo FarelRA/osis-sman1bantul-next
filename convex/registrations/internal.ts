@@ -8,7 +8,8 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { appendRegistrationEvent } from "../lib/audit";
 import { applyAssignment } from "../lib/assignment";
-import { expiresAtForStage, isTerminalStatus, stageAt, statusForStage, totalStages } from "../lib/registrationMachine";
+import { countsTowardQuota, expiresAtForStage, isTerminalStatus, stageAt, statusForStage, totalStages } from "../lib/registrationMachine";
+import { adjustCountedQuota } from "../lib/formQuotaCounters";
 import { registrationStatusValidator } from "../lib/validators";
 
 /** Internal read used by AI actions (never client-callable). */
@@ -171,7 +172,7 @@ export const applyAiResult = internalMutation({
         : result.checks.amount_match === true &&
           result.checks.account_match === true &&
           result.checks.is_completed_transaction === true;
-    const pass = result.valid && result.confidence >= 50 && mandatoryOk;
+    const pass = result.valid && result.confidence >= 90 && mandatoryOk;
     const issues = pass
       ? result.issues
       : result.valid
@@ -300,12 +301,14 @@ async function advanceAfterDocument(
     await verifyRegistration(ctx, reg, form);
     return;
   }
+  const enteredAt = Date.now();
   await ctx.db.patch(reg._id, {
     currentStepIndex: nextIndex,
     status: statusForStage(nextStage),
-    updatedAt: Date.now(),
+    stageEnteredAt: enteredAt,
+    updatedAt: enteredAt,
   });
-  await scheduleExpiry(ctx, reg, expiresAtForStage(form, nextIndex, Date.now()));
+  await scheduleExpiry(ctx, reg, expiresAtForStage(form, nextIndex, enteredAt, enteredAt));
 }
 
 export async function verifyRegistration(
@@ -348,6 +351,9 @@ export const expireRegistration = internalMutation({
     const reg = await ctx.db.get("registrations", registrationId);
     if (!reg || isTerminalStatus(reg.status)) return null;
     if (reg.expiresAt === undefined || reg.expiresAt > Date.now()) return null;
+    if (countsTowardQuota(reg)) {
+      await adjustCountedQuota(ctx, reg.formId, -1);
+    }
     await ctx.db.patch(reg._id, {
       status: "expired",
       completedAt: Date.now(),
@@ -381,6 +387,9 @@ export const expireStaleSweep = internalMutation({
       );
       if (live.length === 0) break;
       for (const reg of live) {
+        if (countsTowardQuota(reg)) {
+          await adjustCountedQuota(ctx, reg.formId, -1);
+        }
         await ctx.db.patch(reg._id, {
           status: "expired",
           completedAt: Date.now(),

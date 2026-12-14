@@ -342,7 +342,13 @@
     "dismiss": "Dismiss",
     "whatsappLabel": "WhatsApp",
     "occupants": "Participants at this location",
-    "denyConfirm": "Reject this payment proof? The registrant will need to re-upload."
+    "denyConfirm": "Reject this payment proof? The registrant will need to re-upload.",
+    "allStations": "All stations",
+    "bulkInvite": "Bulk invite",
+    "bulkEmails": "Emails (one per line)",
+    "bulkInvited": "Bulk invites created",
+    "bulkFailed": "Failed: {count}",
+    "noStationsAssigned": "No station is assigned to you yet. Ask a lead to assign a station or all-stations access."
   },
   "Admin": {
     "dashboard": "Dashboard",
@@ -500,7 +506,12 @@
     "scanRsvpTicket": "Scan RSVP ticket",
     "noFilesToDownload": "No files to download.",
     "rsvpExportTruncated": "Export hit the 500-row cap and may be truncated. Narrow with search.",
-    "programRole": "Role / Sie"
+    "programRole": "Role / Sie",
+    "range12Hours": "12 hours",
+    "range24Hours": "24 hours",
+    "uniqueVisitors": "Unique visitors",
+    "recentVisits": "Recent visits",
+    "analyticsTruncated": "Some data hit the read cap; figures may undercount."
   },
   "Forms": {
     "title": "Forms",
@@ -583,7 +594,10 @@
     "deleteForm": "Delete form",
     "deleteFormConfirm": "Delete this form? Only works for forms without registrations.",
     "requireApproval": "Manual committee approval",
-    "completionExtras": "Completion & links"
+    "completionExtras": "Completion & links",
+    "formAdmins": "Form admins",
+    "assignFormAdmin": "Assign admin",
+    "noFormAdmins": "No separate admins yet; global form admins can still open this form until assignments are made."
   },
   "Register": {
     "steps": "Step",

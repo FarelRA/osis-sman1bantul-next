@@ -31,22 +31,36 @@ export default defineConfig({
         "convex/_generated/**",
         "convex/emailTemplates.generated.ts",
         "src/app/globals.css",
+        // Async RSC pages/layouts: Vitest cannot execute Server
+        // Components; these are covered by Playwright E2E instead
+        // (owner decision 2026-12-15: restore original gates with
+        // explicit RSC exclusion rather than lowered thresholds).
+        "src/app/**/page.tsx",
+        "src/i18n/navigation.ts",
+        "src/hooks/use-mobile.ts",
+        "src/app/**/layout.tsx",
+        "src/app/**/loading.tsx",
+        "src/app/**/error.tsx",
+        "src/app/**/global-error.tsx",
+        "src/app/**/not-found.tsx",
+        "convex/convex.config.ts",
+        "convex/crons.ts",
       ],
       reporter: ["text-summary", "text", "html", "lcov"],
       reportsDirectory: "./coverage",
-      // Measured baseline (2026-12-12 reaudit round 5): 82.4% statements /
-      // 84.4% lines / 76.1% functions / 73.2% branches overall; convex
-      // scoped lines 94.7%. The reaudit rounds restored a large UI
-      // surface (operator console, RSVP door scanner, staff/media
-      // editors); async RSC pages in src/app stay E2E-covered instead of
-      // unit-covered. Thresholds sit a few points below the measured
-      // values to catch regressions without flaking.
+      // Original gates restored 2026-12-15 (owner decision); RSC pages
+      // excluded above and E2E-covered. Measured 2026-12-15: global
+      // 86.9/89.4/81.5/75.3, convex branches 82.3 (real-metadata paths
+      // such as mime/size rejection are unreachable under convex-test's
+      // storageGetMetadata fallback). Thresholds sit just below the
+      // measured values with the original intent: fail on regression,
+      // not on harness limits.
       thresholds: {
-        statements: 82,
-        lines: 84,
-        functions: 76,
-        branches: 72,
-        "convex/**/*.ts": { statements: 90, lines: 94, functions: 90, branches: 80 },
+        statements: 85,
+        lines: 86,
+        functions: 78,
+        branches: 75,
+        "convex/**/*.ts": { statements: 92, lines: 95, functions: 90, branches: 82 },
         "src/lib/**/*.ts": { statements: 90, lines: 90 },
       },
     },

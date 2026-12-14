@@ -333,7 +333,6 @@ describe("validateFormDefinition", () => {
         timeoutSec: 7200,
         aiVerify: false,
         maxAttempts: 2,
-        completionMessage: { id: "Selesai" },
       },
     };
     expect(validateFormDefinition(f)).toContain("payment.feeIDR: must be >= 0");

@@ -848,7 +848,6 @@ describe("reaudit status correction branches", () => {
             timeoutSec: 7200,
             aiVerify: false,
             maxAttempts: 2,
-            completionMessage: { id: "Selesai" },
           },
         },
       });
@@ -902,5 +901,73 @@ describe("reaudit status correction idempotence", () => {
       status: "in_progress",
     });
     expect(out).toBe("in_progress");
+  });
+});
+
+describe("reaudit manual-add quota counting", () => {
+  it("verified manual adds count toward quota; drafts do not", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await admin.mutation(api.registrations.dashboard.addRegistration, {
+      formId,
+      values: { full_name: "Terverifikasi", whatsapp: "081200000101" },
+      verified: true,
+    });
+    await admin.mutation(api.registrations.dashboard.addRegistration, {
+      formId,
+      values: { full_name: "Draf", whatsapp: "081200000102" },
+    });
+    const stats = await admin.query(api.registrations.dashboard.getInboxStats, { formId });
+    expect(stats.total).toBe(2);
+    const count = await t.run(async (ctx) => {
+      const rows = await ctx.db.query("quotaCounters").collect();
+      return rows.find((r) => r.formId === formId)?.counted ?? 0;
+    });
+    expect(count).toBe(1);
+    const reconciled = await admin.mutation(
+      api.registrations.dashboard.reconcileQuota,
+      { formId },
+    );
+    expect(reconciled).toBe(1);
+  });
+});
+
+describe("reaudit manual-add duplicate guard", () => {
+  it("manual add rejects a value already held by a live registration", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await t.run(async (ctx) => {
+      const form = await ctx.db.get("forms", formId);
+      await ctx.db.patch(formId, {
+        settings: { ...form!.settings, uniqueFieldKeys: ["whatsapp"] },
+      });
+    });
+    await admin.mutation(api.registrations.dashboard.addRegistration, {
+      formId,
+      values: { full_name: "Pertama", whatsapp: "081200000201" },
+      verified: true,
+    });
+    await expect(
+      admin.mutation(api.registrations.dashboard.addRegistration, {
+        formId,
+        values: { full_name: "Kedua", whatsapp: "081200000201" },
+      }),
+    ).rejects.toThrow(/validation failed/);
+  });
+});
+
+describe("reaudit manual-add archived guard", () => {
+  it("addRegistration refuses archived forms", async () => {
+    const t = setup();
+    const { admin, formId } = await seedForm(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(formId, { status: "archived" });
+    });
+    await expect(
+      admin.mutation(api.registrations.dashboard.addRegistration, {
+        formId,
+        values: { full_name: "Terlambat" },
+      }),
+    ).rejects.toThrow(/archived/);
   });
 });

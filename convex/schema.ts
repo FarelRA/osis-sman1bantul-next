@@ -74,6 +74,7 @@ export default defineSchema({
     operatorStaffRole: v.optional(v.union(v.literal("operator"), v.literal("lead"))),
     operatorAllowedActions: v.optional(v.array(operatorActionValidator)),
     operatorAllowedLocationIds: v.optional(v.array(v.id("formLocations"))),
+    operatorAllStations: v.optional(v.boolean()),
     createdBy: v.id("users"),
     expiresAt: v.number(),
     acceptedAt: v.optional(v.number()),
@@ -296,6 +297,7 @@ export default defineSchema({
     assignedGate: v.optional(v.string()),
     reviewerNote: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
+    stageEnteredAt: v.optional(v.number()),
     expiryJobId: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -380,12 +382,29 @@ export default defineSchema({
   }).index("by_registration", ["registrationId", "createdAt"]),
 
   // --- operator domain (event-day console, under /dashboard) ------------------
+  // Per-form ownership for form_admin users (owner decision 2026-12-15).
+  // A form_admin may act only on forms they are assigned to; site_admin
+  // bypasses. Legacy behaviour was a global form_admin role.
+  formAdmins: defineTable({
+    formId: v.id("forms"),
+    userId: v.id("users"),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_form_user", ["formId", "userId"])
+    .index("by_user", ["userId"]),
+
   formStaff: defineTable({
     formId: v.id("forms"),
     userId: v.id("users"),
     role: v.union(v.literal("operator"), v.literal("lead")),
     allowedActions: v.array(operatorActionValidator),
     allowedLocationIds: v.array(v.id("formLocations")),
+    // Fail-closed stations: empty allowedLocationIds now means NO
+    // stations unless allStations is explicitly true (owner decision
+    // 2026-12-15). Legacy rows without the flag are treated as
+    // restricted and must be re-granted by a lead.
+    allStations: v.optional(v.boolean()),
     active: v.boolean(),
   })
     .index("by_form_user", ["formId", "userId"])
@@ -464,6 +483,15 @@ export default defineSchema({
     .index("by_created", ["createdAt"])
     .index("by_uploaded_by", ["uploadedBy"]),
 
+  // Denormalized quota counter per form (owner decision: harden
+  // immediately). `counted` = quota-consuming registrations; kept in
+  // sync on every status/entry transition. Rebuildable from registrations.
+  quotaCounters: defineTable({
+    formId: v.id("forms"),
+    counted: v.number(),
+    updatedAt: v.number(),
+  }).index("by_form", ["formId"]),
+
   pageViews: defineTable({
     path: v.string(),
     referrerHost: v.optional(v.string()),
@@ -475,7 +503,15 @@ export default defineSchema({
       }),
     ),
     day: v.string(),
+    // Restored IP analytics (owner decision 2026-12-15): hashed IP for
+    // unique-visitor counts plus the raw address and user agent for
+    // the admin recent-visits log. Pruned with the table at 180 days.
+    ipHash: v.optional(v.string()),
+    ip: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
+    hour: v.optional(v.string()),
   })
-    .index("by_day", ["day"]),
+    .index("by_day", ["day"])
+    .index("by_day_hour", ["day", "hour"]),
 
 });

@@ -25,6 +25,7 @@ import type * as lib_audit from "../lib/audit.js";
 import type * as lib_authz from "../lib/authz.js";
 import type * as lib_claims from "../lib/claims.js";
 import type * as lib_content from "../lib/content.js";
+import type * as lib_formQuotaCounters from "../lib/formQuotaCounters.js";
 import type * as lib_formValidation from "../lib/formValidation.js";
 import type * as lib_locale from "../lib/locale.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   "lib/authz": typeof lib_authz;
   "lib/claims": typeof lib_claims;
   "lib/content": typeof lib_content;
+  "lib/formQuotaCounters": typeof lib_formQuotaCounters;
   "lib/formValidation": typeof lib_formValidation;
   "lib/locale": typeof lib_locale;
   "lib/rateLimits": typeof lib_rateLimits;

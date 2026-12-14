@@ -342,7 +342,13 @@
     "dismiss": "Tutup",
     "whatsappLabel": "WhatsApp",
     "occupants": "Peserta di lokasi ini",
-    "denyConfirm": "Tolak bukti pembayaran ini? Peserta harus mengunggah ulang."
+    "denyConfirm": "Tolak bukti pembayaran ini? Peserta harus mengunggah ulang.",
+    "allStations": "Semua stasiun",
+    "bulkInvite": "Undang massal",
+    "bulkEmails": "Email (satu per baris)",
+    "bulkInvited": "Undangan massal dibuat",
+    "bulkFailed": "Gagal: {count}",
+    "noStationsAssigned": "Belum ada stasiun yang ditetapkan untukmu. Minta lead menetapkan stasiun atau akses semua stasiun."
   },
   "Admin": {
     "dashboard": "Dasbor",
@@ -500,7 +506,12 @@
     "scanRsvpTicket": "Pindai tiket RSVP",
     "noFilesToDownload": "Tidak ada berkas untuk diunduh.",
     "rsvpExportTruncated": "Ekspor mencapai batas 500 baris dan mungkin terpotong. Gunakan pencarian untuk mempersempit.",
-    "programRole": "Peran / Sie"
+    "programRole": "Peran / Sie",
+    "range12Hours": "12 jam",
+    "range24Hours": "24 jam",
+    "uniqueVisitors": "Pengunjung unik",
+    "recentVisits": "Kunjungan terakhir",
+    "analyticsTruncated": "Sebagian data terpotong pada batas baca; angka dapat kurang dari total sebenarnya."
   },
   "Forms": {
     "title": "Formulir",
@@ -583,7 +594,10 @@
     "deleteForm": "Hapus formulir",
     "deleteFormConfirm": "Hapus formulir ini? Hanya berlaku untuk formulir tanpa pendaftaran.",
     "requireApproval": "Persetujuan manual panitia",
-    "completionExtras": "Selesai & tautan"
+    "completionExtras": "Selesai & tautan",
+    "formAdmins": "Admin formulir",
+    "assignFormAdmin": "Tetapkan admin",
+    "noFormAdmins": "Belum ada admin terpisah; semua form_admin global masih dapat membuka formulir ini sampai ditetapkan."
   },
   "Register": {
     "steps": "Langkah",

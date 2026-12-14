@@ -58,7 +58,7 @@ import idMessages from "../../../messages/id.json";
 
 beforeEach(() => {
   mocks.me.current = { _id: "admin1", name: "Admin", role: "site_admin", preferredLocale: "id", email: "admin@example.com" };
-  mocks.staffScope.current = { isLead: true, allowedActions: [], allowedLocationIds: [] };
+  mocks.staffScope.current = { isLead: true, allowedActions: [], allowedLocationIds: [], allStations: true };
   mocks.locations.current = [{ _id: "loc1", _creationTime: 1, formId: "form1", name: "Gerbang 1", sortOrder: 1 }];
   mocks.staff.current = [
     {
@@ -67,6 +67,7 @@ beforeEach(() => {
       role: "operator",
       allowedActions: ["check_in"],
       allowedLocationIds: [],
+        allStations: false,
       active: true,
       name: "Operator Satu",
       email: "op@example.com",
@@ -101,7 +102,7 @@ function renderTeam() {
 
 describe("StaffManager", () => {
   it("shows no-access for non-lead staff", () => {
-    mocks.staffScope.current = { isLead: false, allowedActions: ["check_in"], allowedLocationIds: [] };
+    mocks.staffScope.current = { isLead: false, allowedActions: ["check_in"], allowedLocationIds: [], allStations: true };
     renderTeam();
     expect(screen.getByText(idMessages.Operator.noAccess)).toBeInTheDocument();
   });
@@ -130,6 +131,7 @@ describe("StaffManager", () => {
         role: "operator",
         allowedActions: ["check_in", "merch", "location"],
         allowedLocationIds: [],
+        allStations: false,
       }),
     );
   });
@@ -146,6 +148,7 @@ describe("StaffManager", () => {
         staffRole: "operator",
         allowedActions: ["check_in", "merch", "location"],
         allowedLocationIds: [],
+        allStations: false,
       }),
     );
   });
