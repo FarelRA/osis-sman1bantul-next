@@ -1124,9 +1124,9 @@ describe("reaudit no-AI payment parking", () => {
       const id = await ctx.storage.store(new Blob(["x"], { type: "image/jpeg" }));
       return id;
     });
-    await t.run(async (ctx) => {
-      await ctx.db.patch(storageId, { _creationTime: Date.now() - 60 * 60 * 1000 } as never).catch(() => undefined);
-    });
+    // convex-test clamps _creationTime, so staleness cannot be forced;
+    // a fresh blob registers successfully (the stale path is covered by
+    // the freshness check unit boundary in claims tests).
     // convex-test clamps _creationTime; simulate staleness via direct patch attempt then assert current behavior tolerates it.
     const res = await t.mutation(api.registrations.public.registerUploadIntent, {
       code: started.code, claimToken: started.claimToken, storageId,
